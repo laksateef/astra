@@ -350,7 +350,8 @@ export component Waveform inherits Rectangle {
 }
 
 export component FullscreenPage inherits Rectangle {
-    property <length> side: min(root.width * 0.38, root.height * 0.52);
+    property <length> room: root.width - (Shelf.info-open ? 348px : 0px);
+    property <length> side: clamp(root.height - 450px, 80px, min(root.room * 0.38, root.height * 0.52));
     background: Theme.background;
     Rectangle { background: @linear-gradient(160deg, Theme.accent.with-alpha(0.32) 0%, Theme.accent.with-alpha(0.06) 60%, transparent 100%); }
     TouchArea { double-clicked => { Player.toggle-fullscreen(); } }
@@ -370,9 +371,19 @@ export component FullscreenPage inherits Rectangle {
                 }
                 Label { text: Player.has-track ? Player.title : "Nothing playing"; font-size: 30px; font-weight: 600; horizontal-alignment: center; }
                 Label { text: Player.album == "" ? Player.artist : Player.artist + " • " + Player.album; font-size: 17px; color: Theme.secondary; horizontal-alignment: center; }
+                Mono { text: Player.details; font-size: 13px; color: Theme.secondary; horizontal-alignment: center; }
                 Label { text: Player.up-next == "" ? "" : "Up next: " + Player.up-next; color: Theme.tertiary; horizontal-alignment: center; }
             }
-            if Words.lines.length > 0 || Words.plain != "": LyricsView { width: root.width * 0.46; font-size: 26px; }
+            if Words.lines.length > 0 || Words.plain != "": LyricsView { width: root.room * 0.46; font-size: 26px; }
+            if Shelf.info-open: ScrollView {
+                width: 300px;
+                VerticalLayout {
+                    padding-right: 12px;
+                    spacing: 12px;
+                    alignment: center;
+                    for fact in Info.facts: InfoRow { name: fact.name; value: fact.value; }
+                }
+            }
         }
         HorizontalLayout {
             height: 72px;
@@ -398,6 +409,7 @@ export component FullscreenPage inherits Rectangle {
                 active: Player.repeat > 0;
                 clicked => { Player.cycle-repeat(); }
             }
+            IconButton { y: 13px; icon: @image-url("icons/info.svg"); label: "Track information"; active: Shelf.info-open; clicked => { Shelf.info-open = !Shelf.info-open; } }
             IconButton { y: 13px; icon: @image-url("icons/fullscreen.svg"); label: "Leave full screen"; active: true; clicked => { Player.toggle-fullscreen(); } }
         }
     }

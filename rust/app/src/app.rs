@@ -1129,6 +1129,11 @@ impl App {
             player.set_artist(track.map(|t| t.artist.as_str().into()).unwrap_or_default());
             player.set_album(track.map(|t| t.album.as_str().into()).unwrap_or_default());
             player.set_quality(track.map(|t| quality(t).into()).unwrap_or_default());
+            player.set_details(track.map(|t| {
+                let year = t.year.map(|year| year.to_string());
+                let known = [year, t.genre.clone(), Some(quality(t))].into_iter().flatten().filter(|part| !part.is_empty());
+                known.collect::<Vec<_>>().join(" · ").into()
+            }).unwrap_or_default());
             player.set_duration(track.map_or(0.0, |t| t.duration as f32));
         });
         self.show_up_next();
