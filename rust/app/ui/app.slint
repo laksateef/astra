@@ -1,11 +1,11 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Label, Mono, IconButton, PlayButton, Slider, ScrollingText, Cover, Stars, Heart } from "widgets.slint";
-import { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts } from "state.slint";
+import { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts } from "state.slint";
 import { LibraryPage } from "library.slint";
 import { LyricsPage, LyricsView, QueuePanel, InfoPanel, EqualizerPage, StatsPage, FullscreenPage, SettingsPage } from "pages.slint";
 import { DialogLayer, FinderLayer } from "dialogs.slint";
 
-export { Theme, Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts }
+export { Theme, Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts }
 
 component Meter inherits HorizontalLayout {
     in property <string> name;

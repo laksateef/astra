@@ -288,6 +288,10 @@ impl Library {
         &self.saved.tracks
     }
 
+    pub fn folder_paths(&self) -> impl Iterator<Item = &str> {
+        self.saved.folders.iter().map(String::as_str)
+    }
+
     pub fn folders(&self) -> Value {
         self.saved
             .folders

@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Label, Mono, IconButton, Button, PlayButton, Tab as TabButton, SearchField, Cover, Stars, Heart } from "widgets.slint";
-import { Shelf, Tab, Sort, GroupSort, DetailKind, TrackRow, Group, Player, Status } from "state.slint";
+import { Shelf, Tab, Sort, GroupSort, DetailKind, TrackRow, Group, BranchKind, Player, Status } from "state.slint";
 
 component Heading inherits TouchArea {
     in property <string> text;
@@ -267,6 +267,8 @@ component Albums inherits ListView {
 }
 
 component Names inherits ListView {
+    property <string> searched: Shelf.search-text;
+    changed searched => { self.content-y = 0; }
     for row in Shelf.groups: Rectangle {
         height: 56px;
         background: touch.has-hover ? Theme.tint.with-alpha(0.05) : transparent;
@@ -290,6 +292,51 @@ component Names inherits ListView {
                 if row.groups[0].subtitle != "": Label { text: row.groups[0].subtitle; color: Theme.tertiary; font-size: 11px; }
             }
             Mono { text: row.groups[0].detail; }
+        }
+    }
+}
+
+/// The folders as they are on the disk, with their tracks.
+component Folders inherits ListView {
+    property <string> searched: Shelf.search-text;
+    changed searched => { self.content-y = 0; }
+    for row in Shelf.groups: Rectangle {
+        property <Group> line: row.groups[0];
+        property <bool> track: self.line.branch == BranchKind.track;
+        height: 34px;
+        background: touch.has-hover ? Theme.tint.with-alpha(0.05) : transparent;
+        accessible-role: button;
+        accessible-label: line.title;
+        accessible-action-default => { Shelf.open-group(line.index); }
+        GroupMenu {
+            index: line.index;
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Shelf.open-group(line.index); }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 18px + line.depth * 20px;
+            padding-right: 24px;
+            spacing: 8px;
+            Image {
+                y: 10px;
+                width: 14px;
+                height: 14px;
+                source: line.branch == BranchKind.open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron.svg");
+                colorize: Theme.tertiary;
+                visible: !track;
+            }
+            Image {
+                y: 9px;
+                width: 16px;
+                height: 16px;
+                source: track ? @image-url("icons/note.svg") : @image-url("icons/folder.svg");
+                colorize: track ? Theme.tertiary : Theme.accent;
+            }
+            Label { horizontal-stretch: 1; min-width: 60px; text: line.title; color: track ? Theme.secondary : Theme.text; }
+            if track: Label { width: root.width * 0.3; text: line.subtitle; color: Theme.tertiary; }
+            Mono { width: 90px; text: line.detail; horizontal-alignment: right; }
         }
     }
 }
@@ -390,7 +437,7 @@ export component LibraryPage inherits VerticalLayout {
             min-width: 0px;
             text: "  " + (Shelf.scanning ? "Scanning…" : Shelf.selected > 1 ? Shelf.selected + " selected" : Shelf.summary);
         }
-        if !Shelf.detail-open && (Shelf.tab == Tab.albums || Shelf.tab == Tab.artists || Shelf.tab == Tab.genres || Shelf.tab == Tab.folders): sorting := ContextMenuArea {
+        if !Shelf.detail-open && (Shelf.tab == Tab.albums || Shelf.tab == Tab.artists || Shelf.tab == Tab.genres): sorting := ContextMenuArea {
             y: 8px;
             width: sort-button.min-width;
             height: 32px;
@@ -440,5 +487,6 @@ export component LibraryPage inherits VerticalLayout {
     }
     if Shelf.detail-open || Shelf.tab == Tab.tracks: TrackTable { }
     if !Shelf.detail-open && root.cards: Albums { }
-    if !Shelf.detail-open && !root.cards && Shelf.tab != Tab.tracks: Names { }
+    if !Shelf.detail-open && !root.cards && Shelf.tab != Tab.tracks && Shelf.tab != Tab.folders: Names { }
+    if !Shelf.detail-open && Shelf.tab == Tab.folders: Folders { }
 }

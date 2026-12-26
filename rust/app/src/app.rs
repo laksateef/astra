@@ -20,7 +20,7 @@ mod stats;
 mod words;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
@@ -41,7 +41,7 @@ use crate::queue::{Queue, Repeat};
 use crate::settings::{Normalization, Settings};
 use crate::shelf::{self, clock, GroupList, List, TrackList};
 use crate::{
-    Band, DetailKind, Frame, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
+    Band, BranchKind, DetailKind, Frame, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
     Tab, Words,
 };
 
@@ -95,6 +95,8 @@ pub struct App {
     curve_size: Cell<(f32, f32)>,
     found: RefCell<Vec<finder::Choice>>,
     search: RefCell<String>,
+    /// Folders opened by the listener, and first ones closed.
+    folders_toggled: RefCell<HashSet<String>>,
     columns: Cell<usize>,
     levels: RefCell<Vec<f32>>,
     waveform_size: Cell<(f32, f32)>,
@@ -199,6 +201,7 @@ impl App {
             playback: Playback::default(),
             covers,
             search: RefCell::default(),
+            folders_toggled: RefCell::default(),
             columns: Cell::new(1),
             levels: RefCell::default(),
             waveform_size: Cell::default(),
@@ -415,10 +418,21 @@ impl App {
         }
         let groups = if tab == Tab::Playlists {
             shelf::playlists(&library, &self.collection.borrow(), &search)
+        } else if tab == Tab::Folders {
+            let toggled = self.folders_toggled.borrow();
+            // The folders of the library start open, the others closed. A search opens all.
+            let is_open = |path: &str| !search.trim().is_empty() || library.folder_paths().any(|p| p == path) != toggled.contains(path);
+            shelf::folder_tree(&library, &search, &is_open)
         } else {
             shelf::groups(&library, tab, &search, shelf.get_group_sort())
         };
-        self.show_group_summary(groups.len());
+        if tab == Tab::Folders {
+            let roots = groups.iter().filter(|group| group.branch.as_ref().is_some_and(|branch| branch.depth == 0));
+            let tracks: Vec<u32> = roots.flat_map(|group| group.tracks.iter().copied()).collect();
+            shelf.set_summary(shelf::summary(&library, &tracks).into());
+        } else {
+            self.show_group_summary(groups.len());
+        }
         shelf.set_empty(groups.is_empty());
         self.tracks.show(&library, Vec::new());
         let columns = if matches!(tab, Tab::Albums | Tab::Playlists) { self.columns.get() } else { 1 };
@@ -443,8 +457,7 @@ impl App {
             Tab::Artists => "artists",
             Tab::Genres => "genres",
             Tab::Years => "years",
-            Tab::Playlists => "playlists",
-            _ => "folders",
+            _ => "playlists",
         }).into());
     }
 
@@ -528,6 +541,9 @@ impl App {
 
     fn open_group(self: &Rc<Self>, index: usize) {
         let Some(group) = self.groups.groups.borrow().get(index).cloned() else { return };
+        if let Some(branch) = &group.branch {
+            return self.open_branch(branch, &group.tracks);
+        }
         let library = self.library.borrow().clone();
         let shelf = self.window.global::<Shelf>();
         let (weak, shown) = (Rc::downgrade(self), group.clone());
@@ -549,6 +565,29 @@ impl App {
         shelf.set_summary(shelf::summary(&library, &group.tracks).into());
         shelf.set_empty(group.tracks.is_empty());
         self.tracks.show(&library, group.tracks);
+    }
+
+    /// Opens or closes a folder. A track is played with the rest of its folder.
+    fn open_branch(self: &Rc<Self>, branch: &shelf::Branch, tracks: &[u32]) {
+        if branch.kind == BranchKind::Track {
+            let beside: Vec<u32> = {
+                let groups = self.groups.groups.borrow();
+                let same = |group: &&shelf::Group| {
+                    group.branch.as_ref().is_some_and(|b| b.kind == BranchKind::Track && b.path == branch.path)
+                };
+                groups.iter().filter(same).flat_map(|group| group.tracks.iter().copied()).collect()
+            };
+            let at = beside.iter().position(|track| tracks.contains(track));
+            return self.play_list(beside, at);
+        }
+        if self.search.borrow().trim().is_empty() {
+            let mut toggled = self.folders_toggled.borrow_mut();
+            if !toggled.remove(&branch.path) {
+                toggled.insert(branch.path.clone());
+            }
+            drop(toggled);
+            self.refresh_library();
+        }
     }
 
     fn close_group(&self) {
@@ -662,7 +701,10 @@ impl App {
         let tracks = if shelf.get_detail_open() || shelf.get_tab() == Tab::Tracks {
             self.tracks.ids()
         } else {
-            self.groups.groups.borrow().iter().flat_map(|group| group.tracks.iter().copied()).collect()
+            let groups = self.groups.groups.borrow();
+            // The first folders hold the tracks of all the others.
+            let whole = groups.iter().filter(|group| group.branch.as_ref().is_none_or(|branch| branch.depth == 0));
+            whole.flat_map(|group| group.tracks.iter().copied()).collect()
         };
         self.play_tracks(tracks, shuffled);
     }

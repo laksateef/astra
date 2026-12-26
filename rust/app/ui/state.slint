@@ -16,12 +16,17 @@ export struct TrackRow {
     playing: bool,
 }
 
+export enum BranchKind { closed, open, track }
+
 export struct Group {
     title: string,
     subtitle: string,
     detail: string,
     art: image,
     index: int,
+    // In the tree of folders.
+    depth: int,
+    branch: BranchKind,
 }
 
 export struct GroupRow { groups: [Group] }

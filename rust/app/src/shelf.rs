@@ -13,7 +13,7 @@ use chrono::{DateTime, Local};
 use slint::{Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 
 use crate::art::{Covers, LARGE, SMALL};
-use crate::{DetailKind, Group as GroupView, GroupRow, GroupSort, Sort, Tab, TrackRow};
+use crate::{BranchKind, DetailKind, Group as GroupView, GroupRow, GroupSort, Sort, Tab, TrackRow};
 
 pub fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
@@ -209,6 +209,16 @@ pub struct Group {
     pub artwork: Option<String>,
     pub tracks: Vec<u32>,
     pub list: Option<(List, DetailKind)>,
+    /// Its line in the tree of folders.
+    pub branch: Option<Branch>,
+}
+
+#[derive(Clone)]
+pub struct Branch {
+    pub depth: usize,
+    /// The folder, or the one holding the track.
+    pub path: String,
+    pub kind: BranchKind,
 }
 
 impl Group {
@@ -219,6 +229,8 @@ impl Group {
             detail: self.detail.as_str().into(),
             art,
             index: index as i32,
+            depth: self.branch.as_ref().map_or(0, |branch| branch.depth as i32),
+            branch: self.branch.as_ref().map_or(BranchKind::Closed, |branch| branch.kind),
         }
     }
 }
@@ -371,6 +383,7 @@ pub fn playlists(library: &Library, collection: &Collection, search: &str) -> Ve
             artwork: ids.iter().find_map(|id| tracks[*id as usize].artwork_hash.clone()),
             tracks: ids,
             list: Some((list, kind)),
+            branch: None,
         })
         .collect()
 }
@@ -388,6 +401,84 @@ pub fn summary(library: &Library, ids: &[u32]) -> String {
     })
 }
 
+#[derive(Default)]
+struct Folder {
+    /// By name in lower case, then as written.
+    folders: BTreeMap<(String, String), Folder>,
+    tracks: Vec<u32>,
+}
+
+impl Folder {
+    fn all_tracks(&self) -> Vec<u32> {
+        let below = self.folders.values().flat_map(Folder::all_tracks);
+        below.chain(self.tracks.iter().copied()).collect()
+    }
+
+    /// Adds the lines of what the folder holds, and those of the open folders in it.
+    fn lines(&self, path: &str, depth: usize, library: &Library, is_open: &dyn Fn(&str) -> bool, lines: &mut Vec<Group>) {
+        for ((_, name), folder) in &self.folders {
+            let path = Path::new(path).join(name).to_string_lossy().into_owned();
+            folder.line(name, &path, depth, library, is_open, lines);
+        }
+        for id in &self.tracks {
+            let track = &library.tracks()[*id as usize];
+            lines.push(Group {
+                title: track.title.clone(),
+                subtitle: track.artist.clone(),
+                detail: clock(track.duration),
+                artwork: None,
+                tracks: vec![*id],
+                list: None,
+                branch: Some(Branch { depth, path: path.into(), kind: BranchKind::Track }),
+            });
+        }
+    }
+
+    fn line(&self, name: &str, path: &str, depth: usize, library: &Library, is_open: &dyn Fn(&str) -> bool, lines: &mut Vec<Group>) {
+        let (tracks, open) = (self.all_tracks(), is_open(path));
+        lines.push(Group {
+            title: name.into(),
+            subtitle: String::new(),
+            detail: count(tracks.len(), "track"),
+            artwork: None,
+            tracks,
+            list: None,
+            branch: Some(Branch { depth, path: path.into(), kind: if open { BranchKind::Open } else { BranchKind::Closed } }),
+        });
+        if open {
+            self.lines(path, depth + 1, library, is_open, lines);
+        }
+    }
+}
+
+/// The lines of the tree of folders, as they are on the disk. `is_open` says which show what they
+/// hold. A search keeps the tracks that match and those whose folders do.
+pub fn folder_tree(library: &Library, search: &str, is_open: &dyn Fn(&str) -> bool) -> Vec<Group> {
+    let needle = search.trim().to_lowercase();
+    let mut roots: Vec<(&str, Folder)> = library.folder_paths().map(|path| (path, Folder::default())).collect();
+    for (id, track) in library.tracks().iter().enumerate() {
+        let path = Path::new(&track.path);
+        let Some((root, folder)) = roots.iter_mut().find(|(root, _)| path.starts_with(root)) else { continue };
+        let inside = path.strip_prefix(&*root).unwrap_or(path).parent().unwrap_or(Path::new(""));
+        if !matches(track, &needle) && !inside.to_string_lossy().to_lowercase().contains(&needle) {
+            continue;
+        }
+        let place = inside.components().fold(folder, |folder, part| {
+            let name = part.as_os_str().to_string_lossy().into_owned();
+            folder.folders.entry((name.to_lowercase(), name)).or_default()
+        });
+        place.tracks.push(id as u32);
+    }
+    let mut lines = Vec::new();
+    for (path, folder) in &roots {
+        if !folder.folders.is_empty() || !folder.tracks.is_empty() {
+            let name = Path::new(path).file_name().map_or((*path).into(), |name| name.to_string_lossy());
+            folder.line(&name, path, 0, library, is_open, &mut lines);
+        }
+    }
+    lines
+}
+
 /// The groups of a tab. A search keeps those whose own name matches, or with a matching track.
 pub fn groups(library: &Library, tab: Tab, search: &str, sort: GroupSort) -> Vec<Group> {
     let needle = search.trim().to_lowercase();
@@ -399,7 +490,7 @@ pub fn groups(library: &Library, tab: Tab, search: &str, sort: GroupSort) -> Vec
             Tab::Artists => track.artist.clone(),
             Tab::Years => track.year.map_or_else(|| "No year".into(), |year| year.to_string()),
             Tab::Genres => track.genre.clone().unwrap_or_else(|| "No genre".into()),
-            _ => Path::new(&track.path).parent().unwrap_or(Path::new("")).to_string_lossy().into_owned(),
+            _ => return Vec::new(),
         };
         by_name.entry((name.to_lowercase(), name)).or_default().push(id as u32);
     }
@@ -412,14 +503,10 @@ pub fn groups(library: &Library, tab: Tab, search: &str, sort: GroupSort) -> Vec
             let albums = || ids.iter().map(|id| &tracks[*id as usize].album_identity_key).collect::<HashSet<_>>().len();
             let (title, subtitle) = match tab {
                 Tab::Albums => (first.album.clone(), first.album_artist.clone().unwrap_or_else(|| first.artist.clone())),
-                Tab::Artists | Tab::Genres | Tab::Years => (name, count(albums(), "album")),
-                _ => {
-                    let folder = Path::new(&name);
-                    (folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned(), name.clone())
-                }
+                _ => (name, count(albums(), "album")),
             };
             let year = first.year.filter(|_| tab == Tab::Albums).map(|y| format!("{y} · ")).unwrap_or_default();
-            Group { title, subtitle, detail: format!("{year}{}", count(ids.len(), "track")), artwork, tracks: ids, list: None }
+            Group { title, subtitle, detail: format!("{year}{}", count(ids.len(), "track")), artwork, tracks: ids, list: None, branch: None }
         })
         .collect();
     let newest = |group: &Group| group.tracks.iter().filter_map(|id| tracks[*id as usize].year).max();
@@ -434,4 +521,33 @@ pub fn groups(library: &Library, tab: Tab, search: &str, sort: GroupSort) -> Vec
         GroupSort::Size => groups.sort_by_key(|group| std::cmp::Reverse(group.tracks.len())),
     }
     groups
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_are_shown_as_on_the_disk() {
+        let data = std::env::temp_dir().join(format!("astra-shelf-{}", std::process::id()));
+        std::fs::create_dir_all(&data).unwrap();
+        let track = |path: &str| {
+            serde_json::to_value(Track { path: path.into(), title: "Title".into(), artist: "Artist".into(), ..Default::default() }).unwrap()
+        };
+        let tracks = ["/m/DnB/Deep/1.flac", "/m/DnB/2.flac", "/m/ambient/3.flac", "/m/4.flac"].map(track);
+        let saved = serde_json::json!({ "folders": ["/m"], "tracks": tracks });
+        std::fs::write(data.join("library.json"), saved.to_string()).unwrap();
+        let library = Library::open(&data, &data);
+        std::fs::remove_dir_all(&data).unwrap();
+
+        let show = |search: &str, open: &[&str]| -> Vec<(String, usize, usize)> {
+            let lines = folder_tree(&library, search, &|path| open.contains(&path));
+            lines.into_iter().map(|line| (line.title, line.branch.unwrap().depth, line.tracks.len())).collect()
+        };
+        let line = |name: &str, depth, tracks| (name.to_string(), depth, tracks);
+        assert_eq!(show("", &[]), [line("m", 0, 4)]);
+        assert_eq!(show("", &["/m"]), [line("m", 0, 4), line("ambient", 1, 1), line("DnB", 1, 2), line("Title", 1, 1)]);
+        assert_eq!(show("deep", &["/m", "/m/DnB"]), [line("m", 0, 1), line("DnB", 1, 1), line("Deep", 2, 1)]);
+        assert!(show("nothing", &["/m"]).is_empty());
+    }
 }
