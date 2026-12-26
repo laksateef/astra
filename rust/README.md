@@ -2,13 +2,13 @@
 
 Astra light entièrement en Rust, sans Electron ni vue web.
 
-- `core/` : lecture au fil de l'eau, égaliseur, limiteur, audio spatial (`spatial.rs`), Opus, WMA, APE et WavPack, bibliothèque, favoris et listes de lecture
+- `core/` : lecture au fil de l'eau, limiteur, audio spatial (`spatial.rs`), Opus, WMA, APE et WavPack, bibliothèque, favoris et listes de lecture
   (`collection.rs`), écriture des tags, paroles, mesure de la mémoire.
   Le prototype Tauri (`../tauri`) l'utilise aussi.
 - `app/` : l'interface, avec [Slint](https://slint.dev) (utilisé sous licence GPL-3.0).
   - `ui/*.slint` : ce qui est affiché. `state.slint` liste ce que Rust fournit et ce qu'on lui demande.
   - `src/app.rs` : relie l'interface à la lecture et à la bibliothèque.
-    `src/app/lists.rs` (listes, dialogues, tags), `sound.rs` (égaliseur), `finder.rs` (recherche rapide),
+    `src/app/lists.rs` (listes, dialogues, tags), `sound.rs` (volume, limiteur, audio spatial), `finder.rs` (recherche rapide),
     `words.rs` (paroles), `shortcuts.rs`, `look.rs` (thèmes) et `stats.rs` en font partie.
   - `src/shelf.rs`, `src/art.rs` : listes et pochettes, créées seulement quand elles sont à l'écran.
   - `src/queue.rs`, `src/settings.rs`, `src/media.rs` : file d'attente, réglages, touches multimédias.

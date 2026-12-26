@@ -1,11 +1,11 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Label, Mono, HintLayer, IconButton, PlayButton, Slider, ScrollingText, Cover, Stars, Heart } from "widgets.slint";
-import { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts } from "state.slint";
+import { Player, Shelf, Words, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts } from "state.slint";
 import { LibraryPage } from "library.slint";
-import { LyricsPage, LyricsView, QueuePanel, InfoPanel, EqualizerPage, StatsPage, FullscreenPage, SettingsPage } from "pages.slint";
+import { LyricsPage, LyricsView, QueuePanel, InfoPanel, StatsPage, FullscreenPage, SettingsPage } from "pages.slint";
 import { DialogLayer, FinderLayer } from "dialogs.slint";
 
-export { Theme, Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts }
+export { Theme, Player, Shelf, Words, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts }
 
 component Meter inherits HorizontalLayout {
     in property <string> name;
@@ -91,7 +91,6 @@ component SideBar inherits Rectangle {
         }
         for item in [
             { icon: @image-url("icons/lyrics.svg"), label: "Lyrics", page: Page.lyrics },
-            { icon: @image-url("icons/equalizer.svg"), label: "Equalizer", page: Page.equalizer },
             { icon: @image-url("icons/stats.svg"), label: "Listening stats", page: Page.stats },
         ]: IconButton {
             width: 36px;
@@ -294,7 +293,6 @@ export component MainWindow inherits Window {
                     // Kept while hidden, so that its scroll position is too.
                     page := LibraryPage { x: 0; y: 0; width: 100%; height: 100%; visible: Shelf.page == Page.library; leave => { keys.focus(); } }
                     if Shelf.page == Page.lyrics: LyricsPage { x: 0; y: 0; width: 100%; height: 100%; }
-                    if Shelf.page == Page.equalizer: EqualizerPage { x: 0; y: 0; width: 100%; height: 100%; }
                     if Shelf.page == Page.stats: StatsPage { x: 0; y: 0; width: 100%; height: 100%; }
                     if Shelf.page == Page.settings: SettingsPage { x: 0; y: 0; width: 100%; height: 100%; }
                 }

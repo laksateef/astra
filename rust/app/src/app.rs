@@ -41,7 +41,7 @@ use crate::queue::{Queue, Repeat};
 use crate::settings::{Normalization, Settings};
 use crate::shelf::{self, clock, GroupList, List, TrackList};
 use crate::{
-    Band, BranchKind, DetailKind, Frame, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
+    BranchKind, DetailKind, Frame, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
     Tab, Words,
 };
 
@@ -89,10 +89,6 @@ pub struct App {
     tracks: Rc<TrackList>,
     groups: Rc<GroupList>,
     queue_list: Rc<TrackList>,
-    bands: Rc<VecModel<Band>>,
-    /// The band being adjusted.
-    band: Cell<usize>,
-    curve_size: Cell<(f32, f32)>,
     found: RefCell<Vec<finder::Choice>>,
     search: RefCell<String>,
     /// Folders opened by the listener, and first ones closed.
@@ -186,9 +182,6 @@ impl App {
             groups: GroupList::new(covers.clone(), library.clone()),
             queue_list: TrackList::new(covers.clone(), library.clone(), collection.clone()),
             collection,
-            bands: Rc::default(),
-            band: Cell::new(0),
-            curve_size: Cell::default(),
             found: RefCell::default(),
             window,
             mini: RefCell::default(),
@@ -271,7 +264,11 @@ impl App {
         }));
         on!(self, preferences, on_set_loudness_target, |app, target| app.change_gain(|s| s.loudness_target = target));
         on!(self, preferences, on_toggle_limiter, |app| {
-            app.change_sound(|s| s.limiter = !s.limiter);
+            {
+                let limiter = &mut app.settings.borrow_mut().limiter;
+                *limiter = !*limiter;
+            }
+            app.apply_sound();
             app.show_preferences();
         });
         on!(self, preferences, on_toggle_fade, |app| {
@@ -1391,7 +1388,6 @@ impl App {
         self.refresh_library();
         self.show_folders();
         self.show_volume();
-        self.show_sound();
         self.apply_sound();
         self.apply_room();
         self.show_modes();
