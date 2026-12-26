@@ -4,7 +4,6 @@ import { readFile } from 'fs/promises'
 import { getHeapSpaceStatistics } from 'v8'
 import type {
   MiniPlayerCommand,
-  MiniPlayerQueueSnapshot,
   MiniPlayerSnapshot,
   MiniPlayerVisualizerMode,
   MiniPlayerVisualizerStreamChunk,
@@ -927,7 +926,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     toggleAlwaysOnTop: () => ipcRenderer.invoke('mini-player:toggleAlwaysOnTop'),
     getSnapshot: () => ipcRenderer.invoke('mini-player:getSnapshot'),
     publishSnapshot: (snapshot: MiniPlayerSnapshot) => ipcRenderer.send('mini-player:publishSnapshot', snapshot),
-    publishQueueSnapshot: (snapshot: MiniPlayerQueueSnapshot) => ipcRenderer.send('mini-player:publishQueueSnapshot', snapshot),
     publishVisualizerChunk: (chunk: MiniPlayerVisualizerStreamChunk) => ipcRenderer.send('mini-player:publishVisualizerChunk', chunk),
     sendCommand: (command: MiniPlayerCommand) => ipcRenderer.send('mini-player:sendCommand', command),
     onSnapshot: (callback: (snapshot: MiniPlayerSnapshot) => void) => {
@@ -1679,7 +1677,6 @@ declare global {
         toggleAlwaysOnTop: () => Promise<MiniPlayerWindowState>
         getSnapshot: () => Promise<MiniPlayerSnapshot | null>
         publishSnapshot: (snapshot: MiniPlayerSnapshot) => void
-        publishQueueSnapshot: (snapshot: MiniPlayerQueueSnapshot) => void
         publishVisualizerChunk: (chunk: MiniPlayerVisualizerStreamChunk) => void
         sendCommand: (command: MiniPlayerCommand) => void
         onSnapshot: (callback: (snapshot: MiniPlayerSnapshot) => void) => () => void

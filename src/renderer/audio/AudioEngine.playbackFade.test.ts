@@ -47,15 +47,11 @@ function preparedEngine(enabled = true) {
     sourceNode: Source | null
     nextSourceNode: Source | null
     nextBuffer: AudioBuffer | null
-    testToneBuffer: AudioBuffer | null
-    testToneSourceNode: Source | null
     _playbackState: string
     pauseTime: number
     startTime: number
     scheduledEndTime: number
     pauseFadeTimer: ReturnType<typeof setTimeout> | null
-    parallaxSinkState: unknown
-    parallaxSinkNode: unknown
     performGaplessTransition: () => void
     scheduleGaplessTransition: () => void
   }
@@ -70,8 +66,6 @@ function preparedEngine(enabled = true) {
     startTimeUpdate() {},
     stopTimeUpdate() {},
     getAdaptiveUpmixLatencySeconds: () => 0,
-    getParallaxEndpointLatencySeconds: () => 0,
-    assertParallaxScheduledLead() {},
   })
   engine.playbackFadeEnabled = enabled
   gain.events = []

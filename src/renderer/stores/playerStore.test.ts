@@ -3720,7 +3720,6 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
   let engineCurrentTime = 10
   let decodeCalls = 0
   let bufferedTrackPath: string | null = null
-  let publishedNextCalls = 0
 
   globalThis.setTimeout = ((callback: TimerHandler, delay = 0) => {
     const id = ++nextTimerId
@@ -3769,7 +3768,6 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
     assert.equal(fileReadCalls, 1)
     assert.equal(decodeCalls, 1)
     assert.equal(bufferedTrackPath, null, 'the eager decode resolved without installing a buffer')
-    assert.equal(publishedNextCalls, 0, 'an uninstalled buffer must not be published as ready')
 
     engineCurrentTime = 170
     usePlayerStore.getState()._schedulePreBufferNextTrack()
@@ -3777,7 +3775,6 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
     assert.equal(fileReadCalls, 2)
     assert.equal(decodeCalls, 2)
     assert.equal(bufferedTrackPath, nextTrack.path)
-    assert.equal(publishedNextCalls, 1)
   } finally {
     usePlayerStore.setState({ currentTrack: null, playbackState: 'stopped' })
     usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
@@ -4979,11 +4976,11 @@ test('Pause after Standard decode stopped-state prevents the pending backend pla
   const ownHasNextBuffered = Object.getOwnPropertyDescriptor(audioEngine, 'hasNextBuffered')
   const ownNextBufferedTrackPath = Object.getOwnPropertyDescriptor(audioEngine, 'nextBufferedTrackPath')
   const ownDuration = Object.getOwnPropertyDescriptor(audioEngine, 'duration')
-  const prepareGate = createDeferred<null>()
+  const loadGate = createDeferred<null>()
   const stateChangeListeners: Array<(state: string) => void> = []
   let backendPlayCalls = 0
   let pauseCalls = 0
-  let prepareCalls = 0
+  let loadCalls = 0
   let transition: Promise<void> | null = null
 
   audioEngine.on = (event, callback) => {
@@ -4991,7 +4988,9 @@ test('Pause after Standard decode stopped-state prevents the pending backend pla
     return () => undefined
   }
   audioEngine.loadAudioData = async () => {
+    loadCalls += 1
     stateChangeListeners[0]?.('stopped')
+    await loadGate.promise
   }
   audioEngine.play = async () => {
     backendPlayCalls += 1
@@ -5014,7 +5013,7 @@ test('Pause after Standard decode stopped-state prevents the pending backend pla
     usePlayerStore.getState()._initListeners()
     transition = usePlayerStore.getState().playNext()
     await flushAsyncWork()
-    assert.equal(prepareCalls, 1)
+    assert.equal(loadCalls, 1)
     assert.equal(usePlayerStore.getState().currentTrack?.path, targetTrack.path)
     assert.equal(usePlayerStore.getState().playbackState, 'stopped')
 
@@ -5022,13 +5021,13 @@ test('Pause after Standard decode stopped-state prevents the pending backend pla
     assert.equal(pauseCalls, 1)
     assert.equal(usePlayerStore.getState().playbackState, 'paused')
 
-    prepareGate.resolve(null)
+    loadGate.resolve(null)
     await transition
     assert.equal(backendPlayCalls, 0, 'Pause must supersede the load before backend play starts')
     assert.equal(usePlayerStore.getState().currentTrack?.path, targetTrack.path)
     assert.equal(usePlayerStore.getState().playbackState, 'paused')
   } finally {
-    prepareGate.resolve(null)
+    loadGate.resolve(null)
     if (transition) await Promise.allSettled([transition])
     usePlayerStore.getState()._cleanupListeners()
     await flushAsyncWork()
@@ -5105,11 +5104,11 @@ test('Pause after native load stopped-state prevents the pending device play', a
   const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
   const ownHasNextBuffered = Object.getOwnPropertyDescriptor(audioEngine, 'hasNextBuffered')
   const ownNextBufferedTrackPath = Object.getOwnPropertyDescriptor(audioEngine, 'nextBufferedTrackPath')
-  const prepareGate = createDeferred<null>()
+  const loadGate = createDeferred<null>()
   const stateChangeListeners: Array<(state: string) => void> = []
   let backendPlayCalls = 0
   let pauseCalls = 0
-  let prepareCalls = 0
+  let loadCalls = 0
   let transition: Promise<void> | null = null
 
   audioEngine.on = (event, callback) => {
@@ -5117,7 +5116,9 @@ test('Pause after native load stopped-state prevents the pending device play', a
     return () => undefined
   }
   audioEngine.loadTrackFromPath = async () => {
+    loadCalls += 1
     stateChangeListeners[0]?.('stopped')
+    await loadGate.promise
     return {
       playbackSequence: 1,
       sampleRate: 96_000,
@@ -5144,7 +5145,7 @@ test('Pause after native load stopped-state prevents the pending device play', a
     usePlayerStore.getState()._initListeners()
     transition = usePlayerStore.getState().playNext()
     await flushAsyncWork()
-    assert.equal(prepareCalls, 1)
+    assert.equal(loadCalls, 1)
     assert.equal(usePlayerStore.getState().currentTrack?.path, targetTrack.path)
     assert.equal(usePlayerStore.getState().playbackState, 'stopped')
 
@@ -5152,7 +5153,7 @@ test('Pause after native load stopped-state prevents the pending device play', a
     await flushAsyncWork()
     assert.equal(pauseCalls, 0, 'native pause must remain serialized behind the active transition')
 
-    prepareGate.resolve(null)
+    loadGate.resolve(null)
     await transition
     await flushAsyncWork()
     assert.equal(backendPlayCalls, 0, 'Pause must supersede native load before device play starts')
@@ -5160,7 +5161,7 @@ test('Pause after native load stopped-state prevents the pending device play', a
     assert.equal(usePlayerStore.getState().currentTrack?.path, targetTrack.path)
     assert.equal(usePlayerStore.getState().playbackState, 'paused')
   } finally {
-    prepareGate.resolve(null)
+    loadGate.resolve(null)
     if (transition) await Promise.allSettled([transition])
     await flushAsyncWork()
     usePlayerStore.getState()._cleanupListeners()

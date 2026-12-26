@@ -58,15 +58,10 @@ type AudioEngineInternals = {
   workletLoaded: boolean
   loadGeneration: number
   prebufferGeneration: number
-  parallaxHostPublishGeneration: number
   nextBuffer: AudioBuffer | null
   currentWaveformRequestId: number | null
   nextWaveformRequestId: number | null
   nextSourceNode: AudioBufferSourceNode | null
-  testToneBuffer: AudioBuffer | null
-  testToneSourceNode: AudioBufferSourceNode | null
-  testToneStartContextTime: number | null
-  testToneStartSourceFrame: number
   localPcmStreamClient?: LocalPcmStreamClient
   activePrebufferPcmDecodeRequestId: number | null
   activePrebufferPcmDecodeTrackPath: string | null
@@ -76,7 +71,6 @@ type AudioEngineInternals = {
   stopSource: () => void
   clearNextBuffer: () => void
   clearRemoteStreamState: (cancelSession: boolean) => Promise<void>
-  clearParallaxSinkState: () => void
   notifyTrackChange: () => void
   createRemoteStreamNode: (channels: number, discardConsumedChunks?: boolean) => AudioWorkletNode
   applyChannelRoutingPreferences: (channels?: number) => void
@@ -655,7 +649,6 @@ test('local progressive playback uses stable unity gain and can seek without fix
   internals.stopSource = () => undefined
   internals.clearNextBuffer = () => undefined
   internals.clearRemoteStreamState = async () => undefined
-  internals.clearParallaxSinkState = () => undefined
   internals.notifyTrackChange = () => undefined
   internals.createRemoteStreamNode = (_channels, discardConsumedChunks = false) => {
     discardPolicies.push(discardConsumedChunks)
@@ -697,7 +690,7 @@ test('local progressive playback uses stable unity gain and can seek without fix
   }
 })
 
-test('pending or failed Standard PCM decode leaves live playback, Parallax, and matching prebuffer untouched', async () => {
+test('pending or failed Standard PCM decode leaves live playback and matching prebuffer untouched', async () => {
   const engine = new AudioEngine()
   const internals = engine as unknown as AudioEngineInternals
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
@@ -721,7 +714,6 @@ test('pending or failed Standard PCM decode leaves live playback, Parallax, and 
   internals.initContext = async () => undefined
   internals.loadGeneration = 17
   internals.prebufferGeneration = 23
-  internals.parallaxHostPublishGeneration = 31
   internals.nextBuffer = {} as AudioBuffer
   internals.nextBufferTrackPath = track.path
 
@@ -731,14 +723,12 @@ test('pending or failed Standard PCM decode leaves live playback, Parallax, and 
     assert.equal(decodeStarted, true)
     assert.equal(internals.loadGeneration, 17)
     assert.equal(internals.prebufferGeneration, 23)
-    assert.equal(internals.parallaxHostPublishGeneration, 31)
     assert.equal(engine.nextBufferedTrackPath, track.path)
 
     rejectDecode(new Error('native decode failed'))
     assert.equal(await load, 'failed')
     assert.equal(internals.loadGeneration, 17)
     assert.equal(internals.prebufferGeneration, 23)
-    assert.equal(internals.parallaxHostPublishGeneration, 31)
     assert.equal(engine.nextBufferedTrackPath, track.path)
   } finally {
     rejectDecode?.(new Error('test cleanup'))
@@ -1173,7 +1163,6 @@ test('Standard PCM latest-wins cancels stale decode without committing until the
   internals.initContext = async () => undefined
   internals.loadGeneration = 41
   internals.prebufferGeneration = 53
-  internals.parallaxHostPublishGeneration = 67
   internals.loadPcmDataForOperation = async (pcm, options, generation, delivery) => {
     assert.equal(generation, internals.loadGeneration)
     // Real contextBridge return values may be frozen. The engine must pass an
@@ -1198,7 +1187,6 @@ test('Standard PCM latest-wins cancels stale decode without committing until the
     assert.ok(secondRequestId != null)
     assert.deepEqual(cancelled, [firstRequestId])
     assert.equal(internals.loadGeneration, 41, 'starting a newer decode must not claim playback')
-    assert.equal(internals.parallaxHostPublishGeneration, 67)
     assert.deepEqual(committedPaths, [])
 
     // Even if cancellation races and the obsolete process returns PCM, its
@@ -1218,7 +1206,6 @@ test('Standard PCM latest-wins cancels stale decode without committing until the
     assert.ok(committedDeliveries[0]?.deliveredAt >= committedDeliveries[0]?.pipelineStartedAt)
     assert.equal(internals.loadGeneration, 42)
     assert.equal(internals.prebufferGeneration, 54)
-    assert.equal(internals.parallaxHostPublishGeneration, 68)
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
     else delete (globalThis as Record<string, unknown>).window

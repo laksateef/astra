@@ -39,7 +39,7 @@ test('runtime subscriptions stay below the App shell render boundary', () => {
 
   assert.match(app, /<RuntimeBridges\s*\/>/)
   assert.match(app, /<ActiveViewEligibilityGuard\s*\/>/)
-  assert.match(app, /<ControllerRuntime showOverlays=\{(?:true|false)\}\s*\/>/)
+  assert.match(app, /<ControllerRuntime\b/)
   assert.match(app, /<AnalyzerDeck\b/)
   assert.match(app, /<ViewRouter\s*\/>/)
 })

@@ -280,7 +280,6 @@ declare global {
                 toggleAlwaysOnTop: () => Promise<MiniPlayerWindowState>
                 getSnapshot: () => Promise<MiniPlayerSnapshot | null>
                 publishSnapshot: (snapshot: MiniPlayerSnapshot) => void
-                publishQueueSnapshot: (snapshot: import('../types/miniPlayer').MiniPlayerQueueSnapshot) => void
                 publishVisualizerChunk: (chunk: MiniPlayerVisualizerStreamChunk) => void
                 sendCommand: (command: MiniPlayerCommand) => void
                 onSnapshot: (callback: (snapshot: MiniPlayerSnapshot) => void) => () => void

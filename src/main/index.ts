@@ -4358,9 +4358,6 @@ ipcMain.on('mini-player:publishSnapshot', (event, snapshot: MiniPlayerSnapshot) 
   refreshTrayMenu()
 })
 
-ipcMain.on('mini-player:publishQueueSnapshot', (_event) => {
-})
-
 ipcMain.on('mini-player:publishVisualizerChunk', (event, chunk: MiniPlayerVisualizerStreamChunk) => {
   if (event.sender !== mainWindow?.webContents) return
   latestMiniVisualizerChunk = chunk

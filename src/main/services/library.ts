@@ -2874,8 +2874,8 @@ export async function initDatabase(): Promise<void> {
   // before any imports or path-repair work can create repeated occurrences.
   db.run('DROP INDEX IF EXISTS idx_playlist_tracks_membership')
 
-  // Desktop<->mobile LAN sync (phoneSync.ts): playlist sync identity, deletion
-  // tombstones, and incoming favorites that haven't matched a local track yet.
+  // LAN sync tables from upstream Astra. Kept so a library database stays
+  // interchangeable between Astra and this fork.
   db.run(`
     CREATE TABLE IF NOT EXISTS favorite_tombstones (
       sync_key TEXT PRIMARY KEY NOT NULL,
@@ -9445,7 +9445,7 @@ export async function syncSubsonicFavoriteTrackIds(
 export async function removeFavorite(trackPath: string): Promise<void> {
   if (!db) return
   // Record a deletion tombstone so a mobile LAN sync propagates the unfavorite
-  // instead of resurrecting it from the peer's copy (phoneSync.ts).
+  // instead of resurrecting it from the peer's copy.
   const syncKey = trackSyncKeyForPath(trackPath)
   if (syncKey) {
     db.run('INSERT OR REPLACE INTO favorite_tombstones (sync_key, deleted_at) VALUES (?, ?)', [syncKey, Date.now()])
@@ -10530,7 +10530,7 @@ interface StatsTransferResolver {
 
 /**
  * One full-table read feeding the metadata matcher, a path lookup, and the album identity
- * keys. `createTrackMetadataMatcher()` would do the same work but force a second read.
+ * keys.
  */
 function buildStatsTransferTrackResolver(): StatsTransferResolver {
   const rows = readAllTrackRowsUnordered()
@@ -13265,26 +13265,6 @@ export async function cleanupMissingTracks(options: ScanWriteOptions = {}): Prom
   return removed
 }
 
-// ── Desktop<->Mobile LAN sync (phoneSync.ts) ─────────────────────────────────
-// Favorites and playlist entries cross devices as metadata identity keys
-// (shared/sync/identity.ts); playlists cross as sync_uid rows. Everything here
-// either serializes local state for GET /v1/sync/state or applies a merged
-// diff from POST /v1/sync/apply. Apply-variants deliberately use the caller's
-// timestamps and never write tombstones for the rows they touch — otherwise an
-// applied change would look like a fresh local edit on the next sync and
-// ping-pong between devices.
-
-export interface TrackMetadataQuery {
-  title: string
-  artist: string
-  album: string
-  sourcePath?: string | null
-}
-
-export type TrackMetadataMatch = MetadataMatchResult
-
-export type TrackMetadataMatcher = (query: TrackMetadataQuery) => TrackMetadataMatch
-
 function trackSyncKeyForPath(trackPath: string): string | null {
   const row = readEffectiveTrackRowsByPaths([trackPath])[0]
   if (!row) return null
@@ -13302,12 +13282,3 @@ function clearFavoriteSyncRowsForPaths(trackPaths: readonly string[]): void {
   }
 }
 
-export function createTrackMetadataMatcher(): TrackMetadataMatcher {
-  const lookup = buildPlaylistImportLookupIndex(readAllTrackRowsUnordered())
-  return (query) => matchTrackReference({
-    path: query.sourcePath,
-    title: query.title,
-    artist: query.artist,
-    album: query.album
-  }, lookup)
-}

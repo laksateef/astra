@@ -90,20 +90,6 @@ export interface MiniPlayerSnapshot {
   visualizerLineColor: string
 }
 
-export interface MiniPlayerQueueItemSnapshot {
-  queueId: string
-  title: string
-  artist: string
-  durationSeconds: number | null
-  isCurrent: boolean
-  trackPath?: string
-}
-
-export interface MiniPlayerQueueSnapshot {
-  items: MiniPlayerQueueItemSnapshot[]
-  updatedAt: number
-}
-
 export interface MiniPlayerResolvedArtwork {
   trackPath: string
   dataUrl: string | null
