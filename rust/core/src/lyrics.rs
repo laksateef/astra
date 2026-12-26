@@ -73,6 +73,14 @@ pub struct Line {
     pub at: f64,
     /// Empty during an instrumental break.
     pub text: String,
+    /// The same text cut where each word starts, when the times of the words are known.
+    pub words: Vec<Word>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    pub at: f64,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,23 +102,26 @@ fn timestamp(text: &str) -> Option<f64> {
     Some(minutes.parse::<u32>().ok()? as f64 * 60.0 + seconds.parse::<f64>().ok()?)
 }
 
-/// Removes `<mm:ss.xx>` word timings.
-fn without_word_times(text: &str) -> String {
-    let mut out = String::new();
+/// Cuts a line at its `<mm:ss.xx>` word timings. What comes before the first one has no time.
+fn cut_words(text: &str) -> Vec<(Option<f64>, String)> {
+    let mut parts = vec![(None, String::new())];
     let mut rest = text;
     while let Some(start) = rest.find('<') {
         let (before, tail) = rest.split_at(start);
-        out.push_str(before);
-        match tail.find('>').filter(|end| timestamp(&tail[1..*end]).is_some()) {
-            Some(end) => rest = &tail[end + 1..],
+        parts.last_mut().unwrap().1.push_str(before);
+        match tail.find('>').and_then(|end| Some((timestamp(&tail[1..end])?, end))) {
+            Some((at, end)) => {
+                parts.push((Some(at), String::new()));
+                rest = &tail[end + 1..];
+            }
             None => {
-                out.push('<');
+                parts.last_mut().unwrap().1.push('<');
                 rest = &tail[1..];
             }
         }
     }
-    out.push_str(rest);
-    out
+    parts.last_mut().unwrap().1.push_str(rest);
+    parts
 }
 
 /// Removes the pronunciations XLRC writes after kanji, as in `歌[うた]う`.
@@ -149,11 +160,33 @@ pub fn parse(text: &str, source: &'static str) -> Option<Lyrics> {
             }
             rest = tail.trim_start();
         }
-        let content = without_readings(&without_word_times(rest)).trim().to_string();
-        lines.extend(times.into_iter().map(|at| Line { at, text: content.clone() }));
+        // XLRC names the voice of a line.
+        if let Some((_, tail)) = rest.strip_prefix("[v:").and_then(|r| r.split_once(']')) {
+            rest = tail.trim_start();
+        }
+        let parts = cut_words(rest);
+        let text: String = parts.iter().map(|(_, part)| part.as_str()).collect();
+        let text = without_readings(&text).trim().to_string();
+        let mut words: Vec<Word> = parts
+            .into_iter()
+            .filter(|(at, part)| at.is_some() || !part.trim().is_empty())
+            .map(|(at, part)| Word { at: at.or(times.first().copied()).unwrap_or(0.0), text: without_readings(&part) })
+            .collect();
+        // A last time without a word only says when the line ends.
+        words.retain(|word| !word.text.trim().is_empty());
+        if words.len() < 2 {
+            words.clear();
+        }
+        // The times of the words are those of the first of the repeated lines.
+        let first = times.first().copied().unwrap_or(0.0);
+        lines.extend(times.into_iter().map(|at| {
+            let moved = |word: &Word| Word { at: word.at + at - first, text: word.text.clone() };
+            Line { at, text: text.clone(), words: words.iter().map(moved).collect() }
+        }));
     }
     for line in &mut lines {
         line.at = (line.at + offset).max(0.0);
+        line.words.iter_mut().for_each(|word| word.at = (word.at + offset).max(0.0));
     }
     lines.sort_by(|a, b| a.at.total_cmp(&b.at));
     let plain = if lines.is_empty() {
@@ -162,6 +195,95 @@ pub fn parse(text: &str, source: &'static str) -> Option<Lyrics> {
         lines.iter().filter(|l| !l.text.is_empty()).map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n")
     };
     (!plain.is_empty()).then_some(Lyrics { source, lines, plain })
+}
+
+fn time_tag(seconds: f64) -> String {
+    let hundredths = (seconds.max(0.0) * 100.0).round() as u64;
+    format!("{:02}:{:02}.{:02}", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
+}
+
+/// The lyrics as LRC text, to be edited.
+pub fn to_lrc(lyrics: &Lyrics) -> String {
+    if lyrics.lines.is_empty() {
+        return lyrics.plain.clone();
+    }
+    let mut text = String::new();
+    for line in &lyrics.lines {
+        text.push_str(&format!("[{}]", time_tag(line.at)));
+        if line.words.is_empty() {
+            text.push_str(&line.text);
+        }
+        for word in &line.words {
+            text.push_str(&format!("<{}>{}", time_tag(word.at), word.text));
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// Length of the `[…]` tags that start a line.
+fn tags_length(line: &str) -> usize {
+    let mut length = 0;
+    while let Some(end) = line[length..].strip_prefix('[').and_then(|rest| rest.find(']')) {
+        length += end + 2;
+    }
+    length
+}
+
+/// Gives the time `at` to the line holding `cursor`. Returns the text, and the next line with words.
+pub fn time_line(text: &str, cursor: usize, at: f64) -> (String, usize) {
+    let cursor = text.floor_char_boundary(cursor);
+    let start = text[..cursor].rfind('\n').map_or(0, |end| end + 1);
+    let end = text[start..].find('\n').map_or(text.len(), |length| start + length);
+    let line = &text[start..end];
+    let timed = format!("{}[{}]{}\n", &text[..start], time_tag(at), &line[tags_length(line)..]);
+    let rest = text.get(end + 1..).unwrap_or_default();
+    let skipped: usize = rest.split_inclusive('\n').take_while(|line| line.trim().is_empty()).map(str::len).sum();
+    let next = (timed.len() + skipped).min(timed.len() + rest.len());
+    (timed + rest, next)
+}
+
+/// Where each word starts, with the time tag before it when it has one, and where it ends.
+fn word_places(text: &str) -> Vec<(usize, usize, usize)> {
+    let mut places = Vec::new();
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        let mut at = start + tags_length(line);
+        start += line.len();
+        let mut tag = None;
+        while at < start {
+            let rest = &text[at..start];
+            let tag_length = rest.strip_prefix('<').and_then(|r| r.split_once('>')).filter(|(t, _)| timestamp(t).is_some());
+            if let Some((time, _)) = tag_length {
+                tag = Some(at);
+                at += time.len() + 2;
+            } else if rest.starts_with(char::is_whitespace) {
+                at += rest.chars().next().map_or(1, char::len_utf8);
+            } else {
+                let mut after = rest.char_indices().skip(1);
+                let length = after.find(|(_, c)| c.is_whitespace() || *c == '<').map_or(rest.len(), |(l, _)| l);
+                places.push((tag.take().unwrap_or(at), at, at + length));
+                at += length;
+            }
+        }
+    }
+    places
+}
+
+/// Gives the time `at` to the word at `cursor` or after it. Returns the text, and the next word.
+pub fn time_word(text: &str, cursor: usize, at: f64) -> (String, usize) {
+    let places = word_places(text);
+    let Some(index) = places.iter().position(|(_, _, end)| *end > cursor) else { return (text.into(), cursor) };
+    let (tag, word, _) = places[index];
+    let line = text[..tag].rfind('\n').map_or(0, |end| end + 1);
+    let mut timed = text.to_string();
+    timed.replace_range(tag..word, &format!("<{}>", time_tag(at)));
+    // The line starts with its first word.
+    if tags_length(&text[line..]) == 0 {
+        timed.insert_str(line, &format!("[{}]", time_tag(at)));
+    }
+    let next = word_places(&timed).get(index + 1).map_or(timed.len(), |(_, word, _)| *word);
+    (timed, next)
 }
 
 /// Lyrics kept beside the track or in its tags.
@@ -218,8 +340,48 @@ fn from_lrclib(entry: &Value) -> Option<Lyrics> {
     text("syncedLyrics").or_else(|| text("plainLyrics"))
 }
 
-/// Asks LRCLIB for the exact track, then for the closest one. `None` when it has nothing.
+const XLRCDB: &str = "https://boof2015.github.io/xlrcdb";
+
+fn same_name(text: &str) -> String {
+    text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Where XLRCDB lists the songs of an artist, from its table of names.
+fn xlrcdb_artist(aliases: &Value, artist: &str) -> Option<String> {
+    let id = aliases["aliases"][same_name(artist)].as_str()?;
+    let body = id.strip_prefix("art_").unwrap_or(id);
+    Some(format!("index/artists/{}/{}/{id}.json", body.get(..2)?, body.get(2..4)?))
+}
+
+fn xlrcdb_song(songs: &Value, query: &Query) -> Option<String> {
+    let gap = |song: &Value| (song["length"].as_f64().unwrap_or(f64::MAX) - query.duration.round()).abs();
+    let title = same_name(query.title);
+    let songs = songs["tracks"].as_array()?.iter();
+    let same = songs.filter(|song| gap(song) <= 2.0 && song["title"].as_str().is_some_and(|name| same_name(name) == title));
+    same.min_by(|a, b| gap(a).total_cmp(&gap(b)))?["path"].as_str().map(String::from)
+}
+
+/// Asks XLRCDB, where lyrics often have the times of the words.
+fn find_in_xlrcdb(query: &Query) -> Option<Lyrics> {
+    let get = |path: &str| {
+        let answer = http_get(&format!("{XLRCDB}/{}", path.trim_start_matches('/'))).ok()?;
+        (answer["status"] == 200).then(|| answer["body"].as_str().map(String::from))?
+    };
+    let table = |path: &str| serde_json::from_str::<Value>(&get(path)?).ok();
+    let songs = table(&xlrcdb_artist(&table("index/aliases.json")?, query.artist)?)?;
+    parse(&get(&xlrcdb_song(&songs, query)?)?, "XLRCDB")
+}
+
+/// Asks XLRCDB, then LRCLIB. `None` when neither has anything.
 pub fn find_online(query: &Query) -> Result<Option<Lyrics>, String> {
+    match find_in_xlrcdb(query) {
+        Some(lyrics) => Ok(Some(lyrics)),
+        None => find_in_lrclib(query),
+    }
+}
+
+/// Asks LRCLIB for the exact track, then for the closest one. `None` when it has nothing.
+fn find_in_lrclib(query: &Query) -> Result<Option<Lyrics>, String> {
     let request = |endpoint: &str, parameters: &[(&str, &str)]| -> Result<Option<Value>, String> {
         let encoded: Vec<_> = parameters.iter().map(|(k, v)| format!("{k}={}", percent_encode(v))).collect();
         let answer = http_get(&format!("https://lrclib.net/api/{endpoint}?{}", encoded.join("&")))?;
@@ -263,6 +425,48 @@ mod tests {
         let lines: Vec<_> = lyrics.lines.iter().map(|l| (l.at, l.text.as_str())).collect();
         assert_eq!(lines, [(1.5, "One two"), (10.5, "Chorus"), (15.5, ""), (21.0, "Chorus")]);
         assert_eq!(parse("[00:12.40]私[わたし]が歌[うた]う", "File").unwrap().lines[0].text, "私が歌う");
+    }
+
+    #[test]
+    fn keeps_the_times_of_words() {
+        let line = |text: &str| parse(text, "File").unwrap().lines.remove(0);
+        let sung = line("[00:01.00][v:A]<00:01.00>Hello <00:01.50>big <00:02.00>world<00:03.00>");
+        assert_eq!(sung.text, "Hello big world");
+        let words: Vec<_> = sung.words.iter().map(|w| (w.at, w.text.as_str())).collect();
+        assert_eq!(words, [(1.0, "Hello "), (1.5, "big "), (2.0, "world")]);
+        assert!(line("[00:01.00]Hello").words.is_empty());
+        let again = parse("[00:01.00][00:11.00]<00:01.00>La <00:02.00>la", "File").unwrap();
+        assert_eq!(again.lines[1].words[1].at, 12.0);
+        assert_eq!(to_lrc(&again), "[00:01.00]<00:01.00>La <00:02.00>la\n[00:11.00]<00:11.00>La <00:12.00>la\n");
+    }
+
+    #[test]
+    fn times_lines_then_words() {
+        let (text, next) = time_line("One two\n\nÉté là", 3, 61.239);
+        assert_eq!((text.as_str(), &text[next..]), ("[01:01.24]One two\n\nÉté là", "Été là"));
+        let (text, next) = time_line(&text, next, 65.0);
+        assert_eq!((text.as_str(), next), ("[01:01.24]One two\n\n[01:05.00]Été là\n", text.len()));
+        assert_eq!(time_line(&text, 0, 60.0).0, text.replace("01:01.24", "01:00.00"));
+
+        let (text, next) = time_word("Été là\nfin", 0, 1.0);
+        assert_eq!((text.as_str(), &text[next..]), ("[00:01.00]<00:01.00>Été là\nfin", "là\nfin"));
+        let (text, next) = time_word(&text, next, 1.5);
+        assert_eq!((text.as_str(), &text[next..]), ("[00:01.00]<00:01.00>Été <00:01.50>là\nfin", "fin"));
+        assert_eq!(time_word(&text, 22, 1.2).0, text.replace("<00:01.00>", "<00:01.20>"));
+        assert_eq!(time_word("one", 3, 1.0), ("one".into(), 3));
+    }
+
+    #[test]
+    fn finds_songs_in_xlrcdb() {
+        let aliases = json!({ "aliases": { "daft punk": "art_abcd12" } });
+        assert_eq!(xlrcdb_artist(&aliases, "Daft  Punk").unwrap(), "index/artists/ab/cd/art_abcd12.json");
+        assert!(xlrcdb_artist(&aliases, "Someone").is_none());
+        let songs = json!({ "tracks": [
+            { "title": "Get Lucky", "length": 369, "path": "long.xlrc" },
+            { "title": "Get lucky", "length": 248, "path": "short.xlrc" },
+        ] });
+        let query = Query { title: "Get Lucky", artist: "Daft Punk", album: "", duration: 249.2 };
+        assert_eq!(xlrcdb_song(&songs, &query).unwrap(), "short.xlrc");
     }
 
     #[test]

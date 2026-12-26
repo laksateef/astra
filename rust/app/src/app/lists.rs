@@ -54,6 +54,7 @@ pub(super) enum Task {
     EditRules(Option<u64>),
     EditTags(Vec<String>, Option<PathBuf>),
     SavePreset,
+    LeaveLyrics,
 }
 
 fn text_model(texts: impl IntoIterator<Item = impl Into<SharedString>>) -> ModelRc<SharedString> {
@@ -387,7 +388,7 @@ impl App {
 
     // --- Dialogs ---------------------------------------------------------------------------
 
-    fn open_dialog(&self, task: Task, kind: DialogKind, title: &str, action: &str) {
+    pub(super) fn open_dialog(&self, task: Task, kind: DialogKind, title: &str, action: &str) {
         *self.task.borrow_mut() = task;
         let dialog = self.window.global::<Dialog>();
         dialog.set_title(title.into());
@@ -456,6 +457,7 @@ impl App {
             }
             Task::EditTags(paths, cover) => self.write_tags(paths, cover),
             Task::SavePreset => self.save_preset(&name),
+            Task::LeaveLyrics => self.stop_editing(),
         }
     }
 

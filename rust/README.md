@@ -9,7 +9,7 @@ Astra light entièrement en Rust, sans Electron ni vue web.
   - `ui/*.slint` : ce qui est affiché. `state.slint` liste ce que Rust fournit et ce qu'on lui demande.
   - `src/app.rs` : relie l'interface à la lecture et à la bibliothèque.
     `src/app/lists.rs` (listes, dialogues, tags), `sound.rs` (égaliseur), `finder.rs` (recherche rapide),
-    `look.rs` (thèmes) et `stats.rs` en font partie.
+    `words.rs` (paroles et leur éditeur), `shortcuts.rs`, `look.rs` (thèmes) et `stats.rs` en font partie.
   - `src/shelf.rs`, `src/art.rs` : listes et pochettes, créées seulement quand elles sont à l'écran.
   - `src/queue.rs`, `src/settings.rs`, `src/media.rs` : file d'attente, réglages, touches multimédias.
 
@@ -26,9 +26,9 @@ La bibliothèque et les pochettes sont celles du prototype Tauri. Pour essayer u
 L'affichage est dessiné par le processeur, qui demande bien moins de mémoire que la carte
 graphique. `SLINT_BACKEND=winit-femtovg` utilise OpenGL.
 
-Les raccourcis clavier sont listés dans les réglages.
+Les raccourcis clavier se choisissent dans les réglages.
 
-Favoris, notes, compteurs et listes sont dans `collection.json`, l'historique d'écoute dans
+Favoris, notes, compteurs, listes et paroles écrites dans l'éditeur sont dans `collection.json`, l'historique d'écoute dans
 `history.jsonl`, à côté de la bibliothèque.
 
 L'audio spatial utilise `core/assets/hrtf.bin`, tiré des mesures SADIE II par `core/assets/make_hrtf.py`
@@ -40,8 +40,8 @@ L'audio spatial utilise `core/assets/hrtf.bin`, tiré des mesures SADIE II par `
 - Position libre de chaque enceinte et profils SOFA de l'audio spatial
 - IAMF, Atmos, Subsonic, Jellyfin
 - Groupes de règles imbriqués et pochettes personnalisées des listes de lecture
-- Éditeur de paroles, paroles mot à mot, XLRCDB
-- Touches personnalisables, graphe de la bibliothèque, contrôle d'intégrité
+- Traductions, lectures des kanjis et noms des voix dans les paroles XLRC
+- Raccourcis globaux et boutons de souris, graphe de la bibliothèque, contrôle d'intégrité
 - Annulation des modifications de tags : elles sont écrites directement dans les fichiers
 - Windows et macOS : non testés
 

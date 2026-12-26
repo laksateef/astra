@@ -1,5 +1,6 @@
 //! What the application remembers between two runs, in one small JSON file.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,8 @@ pub struct Settings {
     pub online_lyrics: bool,
     pub mini_pinned: bool,
     pub eq_presets: Vec<Preset>,
+    /// Keys chosen instead of the usual ones, by action.
+    pub shortcuts: BTreeMap<String, String>,
     pub spatial: Mode,
     /// Degrees between the front and each front speaker.
     pub spatial_angle: f32,
@@ -87,6 +90,7 @@ impl Default for Settings {
             online_lyrics: false,
             mini_pinned: true,
             eq_presets: Vec::new(),
+            shortcuts: BTreeMap::new(),
             spatial: Mode::Off,
             spatial_angle: 30.0,
             device: None,

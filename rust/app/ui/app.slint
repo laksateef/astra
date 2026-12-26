@@ -1,11 +1,11 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Label, Mono, IconButton, PlayButton, Slider, ScrollingText, Cover, Stars, Heart } from "widgets.slint";
-import { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found } from "state.slint";
+import { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts } from "state.slint";
 import { LibraryPage } from "library.slint";
 import { LyricsPage, LyricsView, QueuePanel, InfoPanel, EqualizerPage, StatsPage, FullscreenPage, SettingsPage } from "pages.slint";
 import { DialogLayer, FinderLayer } from "dialogs.slint";
 
-export { Theme, Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found }
+export { Theme, Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts }
 
 component Meter inherits HorizontalLayout {
     in property <string> name;
@@ -264,39 +264,21 @@ export component MainWindow inherits Window {
     // The keyboard goes back to the window when a dialog closes.
     property <bool> dialog: Dialog.kind != DialogKind.none || Finder.open;
     changed dialog => { if !root.dialog { keys.focus(); } }
+    property <bool> editing: Words.editing;
+    changed editing => { if !root.editing { keys.focus(); } }
+    property <int> waiting: Shortcuts.waiting;
+    changed waiting => { if root.waiting >= 0 { keys.focus(); } }
+    property <int> searches: Shortcuts.searches;
+    changed searches => { page.focus-search(); }
 
 
     keys := FocusScope {
         key-pressed(event) => {
-            if event.text == " " { Player.toggle-play(); return accept; }
-            if event.modifiers.control {
-                if event.text == Key.RightArrow { Player.next(); return accept; }
-                if event.text == Key.LeftArrow { Player.previous(); return accept; }
-                if event.text == "a" { Shelf.select-all(); return accept; }
-                if event.text == "k" { Finder.open = true; return accept; }
-                if event.text == "j" { Shelf.locate(); return accept; }
+            if Shortcuts.waiting < 0 {
+                if event.text == Key.Escape && Player.fullscreen { Player.toggle-fullscreen(); return accept; }
+                if event.text == Key.F11 { Player.toggle-fullscreen(); return accept; }
             }
-            if event.text == Key.UpArrow { Player.set-volume(min(1, Player.volume + 0.05)); return accept; }
-            if event.text == Key.DownArrow { Player.set-volume(max(0, Player.volume - 0.05)); return accept; }
-            if event.text == Key.Escape && Player.fullscreen { Player.toggle-fullscreen(); return accept; }
-            if event.text == Key.F11 { Player.toggle-fullscreen(); return accept; }
-            if !event.modifiers.control && !event.modifiers.alt {
-                if event.text == "f" { Player.toggle-fullscreen(); return accept; }
-                if event.text == "m" { Player.toggle-mute(); return accept; }
-                if event.text == "s" { Player.toggle-shuffle(); return accept; }
-                if event.text == "r" { Player.cycle-repeat(); return accept; }
-                if event.text == "l" { Shelf.page = Shelf.page == Page.lyrics ? Page.library : Page.lyrics; return accept; }
-                if event.text == "q" { Shelf.queue-open = !Shelf.queue-open; return accept; }
-                if event.text == "i" { Shelf.info-open = !Shelf.info-open; return accept; }
-            }
-            if event.text == Key.RightArrow { Player.seek-to(Player.position + 5); return accept; }
-            if event.text == Key.LeftArrow { Player.seek-to(Player.position - 5); return accept; }
-            if event.modifiers.control && event.text == "f" {
-                Shelf.page = Page.library;
-                page.focus-search();
-                return accept;
-            }
-            reject
+            Shortcuts.pressed(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.repeat) ? accept : reject
         }
         VerticalLayout {
             x: 0;

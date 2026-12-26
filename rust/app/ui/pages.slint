@@ -1,6 +1,6 @@
 import { ScrollView, ListView, ComboBox } from "std-widgets.slint";
 import { Theme, Label, Mono, IconButton, Button, Slider, PlayButton, Cover, Stars, Heart, ScrollingText } from "widgets.slint";
-import { Player, Words, Sound, Preferences, Shelf, Stats, Info, Ranked, Bar } from "state.slint";
+import { Player, Words, Sound, Preferences, Shelf, Stats, Info, Ranked, Bar, Shortcuts } from "state.slint";
 import { TrackLine } from "library.slint";
 
 component Title inherits Text {
@@ -40,7 +40,8 @@ export component LyricsView inherits Rectangle {
                 height: root.line-height;
                 // Only the lines near the view need drawing.
                 visible: abs(index * root.line-height / 1px + parent.y / 1px - root.height / 2px) < root.height / 1px;
-                text: line.text == "" ? "♪" : line.text;
+                property <bool> in-words: index == Words.current && Words.words.length > 0;
+                text: self.in-words ? "" : line.text == "" ? "♪" : line.text;
                 color: index == Words.current ? Theme.text : touch.has-hover ? Theme.secondary : Theme.tint.with-alpha(0.33);
                 font-size: root.font-size;
                 font-weight: index == Words.current ? 600 : 400;
@@ -51,6 +52,23 @@ export component LyricsView inherits Rectangle {
                 touch := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { Player.seek-to(line.at); }
+                }
+                if in-words: Rectangle {
+                    // A line that is too long gets smaller, since words cannot be cut.
+                    whole := Text { visible: false; text: line.text; font-size: root.font-size; font-weight: 600; wrap: no-wrap; }
+                    property <length> fitting: root.font-size * min(1, self.width / max(1px, whole.preferred-width));
+                    HorizontalLayout {
+                        alignment: center;
+                        for word[place] in Words.words: Text {
+                            text: word;
+                            color: place < Words.sung ? Theme.accent : Theme.text;
+                            animate color { duration: 120ms; }
+                            font-size: fitting;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            wrap: no-wrap;
+                        }
+                    }
                 }
             }
         }
@@ -77,6 +95,72 @@ export component LyricsView inherits Rectangle {
     }
 }
 
+/// The lyrics as text, with the times set while listening.
+component LyricsEditor inherits VerticalLayout {
+    function time-line() { input.go(Words.time-line(input.cursor-position-byte-offset)); }
+    function time-word() { input.go(Words.time-word(input.cursor-position-byte-offset)); }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 8px;
+        Button { text: Player.playing ? "Pause (F7)" : "Play (F7)"; clicked => { Player.toggle-play(); input.focus(); } }
+        Button { text: "Time line (F8)"; enabled: Words.edits-current; clicked => { root.time-line(); } }
+        Button { text: "Time word (F9)"; enabled: Words.edits-current; clicked => { root.time-word(); } }
+        Mono { text: Player.elapsed; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        if Words.own: Button { text: "Remove mine"; clicked => { Words.remove(); } }
+        Button { text: "Cancel"; clicked => { Words.cancel(); } }
+        Button { text: "Save"; active: true; clicked => { Words.save(); } }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        clip: true;
+        view := ScrollView {
+            x: 24px;
+            y: 0;
+            width: parent.width - 48px;
+            height: parent.height;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, input.preferred-height + 24px);
+            input := TextInput {
+                function go(place: int) { self.set-selection-offsets(place, place); self.focus(); }
+                text <=> Words.draft;
+                single-line: false;
+                wrap: word-wrap;
+                color: Theme.text;
+                font-size: 15px;
+                selection-background-color: Theme.accent.with-alpha(0.35);
+                selection-foreground-color: Theme.text;
+                accessible-label: "Lyrics";
+                init => { self.go(0); }
+                key-pressed(event) => {
+                    if event.text == Key.F7 { Player.toggle-play(); return accept; }
+                    if event.text == Key.F8 && Words.edits-current { root.time-line(); return accept; }
+                    if event.text == Key.F9 && Words.edits-current { root.time-word(); return accept; }
+                    if event.text == "s" && event.modifiers.control { Words.save(); return accept; }
+                    if event.text == Key.Escape { Words.cancel(); return accept; }
+                    reject
+                }
+                // Keeps the next lines in view too.
+                cursor-position-changed(cursor) => {
+                    if cursor.y + view.content-y < 0px {
+                        view.content-y = -cursor.y;
+                    } else if cursor.y + view.content-y > view.visible-height - 80px {
+                        view.content-y = max(view.visible-height - view.content-height, view.visible-height - 80px - cursor.y);
+                    }
+                }
+            }
+        }
+        if Words.draft == "": Label {
+            x: 24px;
+            y: 0;
+            text: "Paste or write the lyrics here, one line each. Then play the track, and press F8 when each line starts.";
+            color: Theme.tertiary;
+        }
+    }
+}
+
 export component LyricsPage inherits VerticalLayout {
     HorizontalLayout {
         height: 64px;
@@ -88,21 +172,23 @@ export component LyricsPage inherits VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
             spacing: 3px;
-            Label { text: Player.title; font-weight: 600; }
-            Mono { text: Words.source; }
+            Label { text: Words.editing ? Words.edited : Player.title; font-weight: 600; }
+            Mono { text: Words.editing ? "Editing" : Words.source; }
         }
-        if Words.lines.length > 0: HorizontalLayout {
+        if Words.lines.length > 0 && !Words.editing: HorizontalLayout {
             spacing: 4px;
             Button { text: "−0.1 s"; clicked => { Words.shift(-0.1); } }
             Mono { width: 56px; text: (Words.offset > 0 ? "+" : "") + round(Words.offset * 10) / 10 + " s"; horizontal-alignment: center; }
             Button { text: "+0.1 s"; clicked => { Words.shift(0.1); } }
         }
-        Button { text: "Import…"; enabled: Player.has-track; clicked => { Words.import(); } }
-        Button { text: "Refresh"; enabled: Player.has-track; clicked => { Words.refresh(); } }
+        if !Words.editing: Button { text: "Edit…"; enabled: Player.has-track; clicked => { Words.edit(); } }
+        if !Words.editing: Button { text: "Import…"; enabled: Player.has-track; clicked => { Words.import(); } }
+        if !Words.editing: Button { text: "Refresh"; enabled: Player.has-track; clicked => { Words.refresh(); } }
         Button { text: "Own window"; active: Player.lyrics-open; clicked => { Player.toggle-lyrics-window(); } }
     }
     Rectangle { height: 1px; background: Theme.border; }
-    LyricsView { vertical-stretch: 1; }
+    if !Words.editing: LyricsView { vertical-stretch: 1; }
+    if Words.editing: LyricsEditor { vertical-stretch: 1; }
 }
 
 export component QueuePanel inherits Rectangle {
@@ -630,17 +716,24 @@ export component SettingsPage inherits ScrollView {
             title: "LYRICS";
             Setting {
                 name: "Online lyrics lookup";
-                about: "Sends the title, artist, album and length of the track to LRCLIB.";
+                about: "Looks in XLRCDB, then sends the title, artist, album and length of the track to LRCLIB.";
                 Switch { on: Preferences.online-lyrics; clicked => { Preferences.toggle-online-lyrics(); } }
             }
         }
         Section {
             title: "KEYBOARD";
-            for line in [
-                "Space: play or pause · Left and Right: 5 seconds · Ctrl + Left and Right: previous and next track",
-                "Up and Down: volume · M: mute · S: shuffle · R: repeat · L: lyrics · Q: queue · I: track information",
-                "F or F11: full screen · Ctrl + F: search · Ctrl + K: find anything · Ctrl + A: select all · Ctrl + J: show the playing track",
-            ]: Label { text: line; color: Theme.secondary; font-size: 12px; }
+            for shortcut[index] in Shortcuts.list: HorizontalLayout {
+                spacing: 6px;
+                Label { horizontal-stretch: 1; text: shortcut.name; }
+                if shortcut.changed: Button { text: "Reset"; clicked => { Shortcuts.reset(index); } }
+                Button {
+                    min-width: 130px;
+                    text: Shortcuts.waiting == index ? "Press the keys…" : shortcut.keys == "" ? "None" : shortcut.keys;
+                    active: Shortcuts.waiting == index;
+                    clicked => { Shortcuts.change(index); }
+                }
+            }
+            Label { text: "While choosing keys, Escape cancels and Delete leaves the action without a shortcut."; color: Theme.tertiary; font-size: 12px; }
         }
         Section {
             title: "ABOUT";
