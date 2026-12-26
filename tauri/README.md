@@ -18,6 +18,8 @@ utilisée telle quelle ; les corrections qu'elle a reçues valent aussi pour Ele
 - `src-tauri/src/windows.rs` : fenêtres du mini-lecteur et des paroles. Sous Linux, elles partagent
   le processus web de la fenêtre principale. Sous Wayland, une application ne peut pas se placer
   elle-même au premier plan : l'épingle du mini-lecteur peut rester sans effet.
+- `src-tauri/src/heap.rs` : rend au système la mémoire libérée. Sans cela, le programme Rust gardait
+  309 Mo après l'analyse de 1 500 fichiers avec pochette, contre 95 Mo avec.
 - `src-tauri/src/library.rs` : bibliothèque minimale, dans son propre fichier JSON. Elle ne
   touche pas à la bibliothèque d'Astra.
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type {
   MiniPlayerLayoutMode,
   MiniPlayerSnapshot,
@@ -70,6 +70,38 @@ function GripIcon() {
       <circle cx="5.5" cy="12" r="1.05" fill="currentColor" />
       <circle cx="10.5" cy="12" r="1.05" fill="currentColor" />
     </svg>
+  )
+}
+
+const MARQUEE_PIXELS_PER_SECOND = 25
+const MARQUEE_MIN_SECONDS = 5
+
+/** One line of text that scrolls back and forth when it is wider than its box. */
+function ScrollingLine({ className, text }: { className: string; text: string }) {
+  const outerRef = useRef<HTMLDivElement>(null)
+  const innerRef = useRef<HTMLSpanElement>(null)
+  const [overflow, setOverflow] = useState(0)
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current
+    const inner = innerRef.current
+    if (!outer || !inner) return
+    const measure = () => setOverflow(Math.max(0, inner.scrollWidth - outer.clientWidth))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(outer)
+    return () => observer.disconnect()
+  }, [text])
+
+  const style = {
+    '--marquee-offset': `${-overflow}px`,
+    '--marquee-duration': `${Math.max(MARQUEE_MIN_SECONDS, overflow / MARQUEE_PIXELS_PER_SECOND / 0.7)}s`
+  } as CSSProperties
+
+  return (
+    <div ref={outerRef} className={`${className} ${overflow > 0 ? 'is-scrolling' : ''}`} style={style} title={text}>
+      <span key={text} ref={innerRef} className="mini-player-line-text">{text}</span>
+    </div>
   )
 }
 
@@ -351,7 +383,7 @@ export default function MiniPlayerApp() {
           <div className="mini-player-main">
             <div className="mini-player-meta">
               <div className="mini-player-title">{track?.title ?? 'No track playing'}</div>
-              {trackContext && <div className="mini-player-secondary-line">{trackContext}</div>}
+              {trackContext && <ScrollingLine className="mini-player-secondary-line" text={trackContext} />}
             </div>
 
             <div className="mini-player-controls">

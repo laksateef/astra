@@ -22,6 +22,7 @@ ureq = { version = "3", features = ["platform-verifier"] }
 walkdir = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 # The version Tauri uses, to hand it one of its own web views.
 webkit2gtk = "2"
 

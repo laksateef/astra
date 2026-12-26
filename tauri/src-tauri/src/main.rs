@@ -2,6 +2,7 @@
 
 mod dsp;
 mod engine;
+mod heap;
 mod library;
 mod lyrics;
 mod source;
@@ -13,7 +14,8 @@ use std::sync::Mutex;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
-use tauri::http::Response;
+use tauri::http;
+use tauri::ipc::Response;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -50,17 +52,38 @@ async fn audio_dsp(engine: State<'_, Engine>, config: DspConfig) -> Result<Value
 }
 
 #[tauri::command]
-async fn library_page(library: LibraryState<'_>, offset: usize, limit: usize) -> Result<Value, String> {
+async fn library_page(library: LibraryState<'_>, offset: usize, limit: usize) -> Result<Response, String> {
     let library = library.lock().unwrap();
     let total = library.tracks().len();
-    let page: Vec<_> = library.tracks().iter().skip(offset).take(limit).collect();
-    let next = offset + page.len();
-    Ok(json!({ "tracks": page, "offset": offset, "limit": limit, "total": total, "nextOffset": next, "hasMore": next < total }))
+    let tracks: Vec<_> = library.tracks().iter().skip(offset).take(limit).collect();
+    let next_offset = offset + tracks.len();
+    let has_more = next_offset < total;
+    let response = as_text(&TrackPage { tracks, offset, limit, total, next_offset, has_more });
+    if !has_more {
+        heap::release();
+    }
+    response
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrackPage<'a> {
+    tracks: Vec<&'a library::Track>,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    next_offset: usize,
+    has_more: bool,
+}
+
+/// Straight to JSON text: a `Value` tree of thousands of tracks takes many times their size.
+fn as_text(data: &impl serde::Serialize) -> Result<Response, String> {
+    serde_json::to_string(data).map(Response::new).map_err(|e| e.to_string())
 }
 
 /// Tracks whose `field` equals `value`; `search` matches title, artist or album.
 #[tauri::command]
-async fn library_filter(library: LibraryState<'_>, field: String, values: Vec<String>) -> Result<Value, String> {
+async fn library_filter(library: LibraryState<'_>, field: String, values: Vec<String>) -> Result<Response, String> {
     let library = library.lock().unwrap();
     let first = values.first().cloned().unwrap_or_default();
     let needle = first.to_lowercase();
@@ -74,7 +97,7 @@ async fn library_filter(library: LibraryState<'_>, field: String, values: Vec<St
         "search" => [&track.title, &track.artist, &track.album].iter().any(|t| t.to_lowercase().contains(&needle)),
         _ => false,
     };
-    Ok(json!(library.tracks().iter().filter(matches).collect::<Vec<_>>()))
+    as_text(&library.tracks().iter().filter(matches).collect::<Vec<_>>())
 }
 
 #[tauri::command]
@@ -93,7 +116,9 @@ async fn library_list(library: LibraryState<'_>, kind: String) -> Result<Value, 
 
 #[tauri::command]
 async fn library_add_folder(library: LibraryState<'_>, path: String) -> Result<Value, String> {
-    library.lock().unwrap().add_folder(&path)
+    let result = library.lock().unwrap().add_folder(&path);
+    heap::release();
+    result
 }
 
 #[tauri::command]
@@ -103,7 +128,9 @@ async fn library_remove_folder(library: LibraryState<'_>, path: String) -> Resul
 
 #[tauri::command]
 async fn library_rescan(library: LibraryState<'_>) -> Result<Value, String> {
-    library.lock().unwrap().rescan()
+    let result = library.lock().unwrap().rescan();
+    heap::release();
+    result
 }
 
 #[tauri::command]
@@ -113,7 +140,7 @@ async fn artwork(library: LibraryState<'_>, hash: String, max_edge: Option<u32>)
 }
 
 /// Serves astra-artwork://art/<thumb|card|full>/<hash>, the addresses the interface puts in images.
-fn serve_artwork(app: &tauri::AppHandle, path: &str) -> Response<Vec<u8>> {
+fn serve_artwork(app: &tauri::AppHandle, path: &str) -> http::Response<Vec<u8>> {
     let mut parts = path.trim_start_matches('/').split('/');
     let max_edge = match parts.next() {
         Some("thumb") => Some(96),
@@ -122,7 +149,7 @@ fn serve_artwork(app: &tauri::AppHandle, path: &str) -> Response<Vec<u8>> {
     };
     let library = app.state::<Mutex<Library>>();
     let picture = library.lock().unwrap().artwork(parts.next().unwrap_or_default(), max_edge);
-    let response = Response::builder().header("Access-Control-Allow-Origin", "*");
+    let response = http::Response::builder().header("Access-Control-Allow-Origin", "*");
     match picture {
         Some((bytes, mime)) => response.header("Content-Type", mime).body(bytes),
         None => response.status(404).body(Vec::new()),
@@ -199,6 +226,7 @@ fn log_error(text: String) {
 }
 
 fn main() {
+    heap::limit();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("astra-artwork", |context, request, responder| {
