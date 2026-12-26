@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { EMPTY_NOTCH_STATE, type NotchRuntimeState } from '../../types/notch'
 import { resolveMiniVisualizerDemand } from '../../shared/miniVisualizerDemand'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -68,21 +67,12 @@ export function useMiniPlayerBridge(): void {
 
   const [resolvedArtwork, setResolvedArtwork] = useState<MiniPlayerResolvedArtwork | null>(null)
   const [miniWindowState, setMiniWindowState] = useState<MiniPlayerWindowState>(DEFAULT_MINI_WINDOW_STATE)
-  const [notchState, setNotchState] = useState<NotchRuntimeState>(EMPTY_NOTCH_STATE)
   const nativeVisualizersAvailable = isNativeAvailable()
   const demand = resolveMiniVisualizerDemand(
     miniWindowState.isOpen ? miniWindowState.visualizerMode : 'off',
-    notchState.attached ? notchState.visualizerMode : 'off',
     nativeVisualizersAvailable && isVisualizerRunning && playbackState === 'playing',
   )
   const { miniOscilloscope, miniSpectrum } = demand
-
-  useEffect(() => {
-    let active = true
-    void window.electronAPI.notch.getState().then(state => { if (active) setNotchState(state) })
-    const unsubscribe = window.electronAPI.notch.onState(setNotchState)
-    return () => { active = false; unsubscribe() }
-  }, [])
 
   const publishTimerRef = useRef<number | null>(null)
   const lastPublishRef = useRef(0)

@@ -14,8 +14,6 @@ document.body.dataset.windowMode = windowMode ?? 'main'
 
 const RootComponent = windowMode === 'mini'
   ? React.lazy(() => import('./components/mini/MiniPlayerApp'))
-  : windowMode === 'notch'
-    ? React.lazy(() => import('./components/notch/NotchApp'))
   : windowMode === 'lyrics-popout'
     ? React.lazy(() => import('./components/popout/LyricsPopoutApp'))
   : windowMode === 'scope-popout'

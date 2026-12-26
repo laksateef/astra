@@ -298,7 +298,6 @@ declare global {
                 publishRendererState: (state: TrayRendererState) => void
                 onCommand: (callback: (command: TrayRendererCommand) => void) => () => void
             }
-            notch: NotchAPI
             miniPlayer: {
                 open: () => Promise<void>
                 close: () => Promise<void>
