@@ -31,3 +31,8 @@ yarn-error.log*
 .local-plans/
 Untitled-1.md
 share
+
+# Tauri prototype
+tauri/dist/
+tauri/src-tauri/target/
+tauri/src-tauri/gen/
