@@ -35,4 +35,5 @@ share
 # Tauri prototype
 tauri/dist/
 tauri/src-tauri/target/
+/rust/target/
 tauri/src-tauri/gen/

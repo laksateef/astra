@@ -76,10 +76,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
-name = "astra-tauri"
+name = "astra-core"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "cpal",
  "image",
  "libc",
@@ -89,11 +88,21 @@ dependencies = [
  "serde",
  "serde_json",
  "symphonia",
+ "ureq",
+ "walkdir",
+]
+
+[[package]]
+name = "astra-tauri"
+version = "0.1.0"
+dependencies = [
+ "astra-core",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
- "ureq",
- "walkdir",
  "webkit2gtk",
 ]
 

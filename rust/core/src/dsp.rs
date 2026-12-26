@@ -5,11 +5,11 @@ use serde::Deserialize;
 #[derive(Clone, Deserialize)]
 pub struct Band {
     #[serde(rename = "type")]
-    kind: String,
-    frequency: f32,
-    gain: f32,
+    pub kind: String,
+    pub frequency: f32,
+    pub gain: f32,
     #[serde(rename = "Q")]
-    q: f32,
+    pub q: f32,
 }
 
 #[derive(Clone, Deserialize)]

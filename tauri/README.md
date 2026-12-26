@@ -4,23 +4,25 @@ Astra light avec un cœur en Rust à la place d'Electron. But : lire un morceau 
 mémoire avant de décider d'une réécriture complète. L'interface React de `src/renderer` est
 utilisée telle quelle ; les corrections qu'elle a reçues valent aussi pour Electron.
 
+Suite : `rust/app` remplace aussi l'interface web, voir `rust/README.md`.
+
 ## Organisation
 
 - `bridge.ts` : fournit `window.electronAPI` et `window.nativeAudioAPI`, que l'interface attend
   d'Electron, et les relie au cœur Rust. Ce qui n'est pas porté échoue avec un message explicite.
-- `src-tauri/src/engine.rs` : lecture. Le fichier est décodé au fil de l'eau ; seule une seconde
+- `../rust/core/src/engine.rs` : lecture. Le fichier est décodé au fil de l'eau ; seule une seconde
   d'audio est gardée en mémoire.
-- `src-tauri/src/source.rs` : décodage (symphonia) et conversion de fréquence (rubato).
-- `src-tauri/src/dsp.rs` : volume, gain de piste, égaliseur.
-- `src-tauri/src/usage.rs` : mémoire et processeur affichés dans la barre de titre (Linux).
-- `lyrics.ts`, `lyricsNode.ts`, `src-tauri/src/lyrics.rs` : paroles. Le service d'Astra
+- `../rust/core/src/source.rs` : décodage (symphonia) et conversion de fréquence (rubato).
+- `../rust/core/src/dsp.rs` : volume, gain de piste, égaliseur.
+- `../rust/core/src/usage.rs` : mémoire et processeur affichés dans la barre de titre (Linux).
+- `lyrics.ts`, `lyricsNode.ts`, `../rust/core/src/lyrics.rs` : paroles. Le service d'Astra
   (`src/main/services/lyrics.ts`) tourne tel quel dans l'interface ; Rust lit les fichiers et le web.
 - `src-tauri/src/windows.rs` : fenêtres du mini-lecteur et des paroles. Sous Linux, elles partagent
   le processus web de la fenêtre principale. Sous Wayland, une application ne peut pas se placer
   elle-même au premier plan : l'épingle du mini-lecteur peut rester sans effet.
-- `src-tauri/src/heap.rs` : rend au système la mémoire libérée. Sans cela, le programme Rust gardait
+- `../rust/core/src/heap.rs` : rend au système la mémoire libérée. Sans cela, le programme Rust gardait
   309 Mo après l'analyse de 1 500 fichiers avec pochette, contre 95 Mo avec.
-- `src-tauri/src/library.rs` : bibliothèque minimale, dans son propre fichier JSON. Elle ne
+- `../rust/core/src/library.rs` : bibliothèque minimale, dans son propre fichier JSON. Elle ne
   touche pas à la bibliothèque d'Astra.
 
 ## Lancer
@@ -35,7 +37,7 @@ Un dossier en argument rejoint la bibliothèque ; un fichier audio est lu aussit
 `WEBKIT_DISABLE_DMABUF_RENDERER=1` réduit beaucoup la mémoire sans carte graphique, mais WebKitGTK
 2.52.6 plante alors dès qu'on ouvre les réglages : à réserver aux mesures.
 
-Tests : `cargo test` dans `tauri/src-tauri`.
+Tests : `cargo test` dans `rust`.
 
 ## Non porté
 

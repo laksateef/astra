@@ -1,0 +1,266 @@
+import { ScrollView, ListView } from "std-widgets.slint";
+import { Theme, Label, Mono, IconButton, Button, Slider } from "widgets.slint";
+import { Player, Words, Sound, Preferences, Shelf } from "state.slint";
+import { TrackLine } from "library.slint";
+
+component Title inherits Text {
+    color: Theme.text;
+    font-size: 22px;
+    font-weight: 600;
+}
+
+export component LyricsView inherits Rectangle {
+    in property <length> font-size: 22px;
+    property <length> line-height: root.font-size * 2;
+    clip: true;
+
+    // Centers the current line, and lets the wheel look around until the next one.
+    property <length> target: Words.current < 0 ? root.height * 0.3 : root.height / 2 - (Words.current + 0.5) * root.line-height;
+    property <length> looked;
+    property <int> current: Words.current;
+    changed current => { root.looked = 0px; }
+
+    if Words.lines.length > 0: TouchArea {
+        scroll-event(event) => {
+            root.looked = clamp(
+                root.looked + event.delta-y,
+                -root.target - Words.lines.length * root.line-height + root.height / 2,
+                root.height / 2 - root.target
+            );
+            accept
+        }
+        Rectangle {
+            y: root.target + root.looked;
+            height: Words.lines.length * root.line-height;
+            animate y { duration: 260ms; easing: ease-out; }
+            for line[index] in Words.lines: Text {
+                y: index * root.line-height;
+                x: 32px;
+                width: parent.width - 64px;
+                height: root.line-height;
+                // Only the lines near the view need drawing.
+                visible: abs(index * root.line-height / 1px + parent.y / 1px - root.height / 2px) < root.height / 1px;
+                text: line.text == "" ? "♪" : line.text;
+                color: index == Words.current ? Theme.text : touch.has-hover ? Theme.secondary : #ffffff55;
+                font-size: root.font-size;
+                font-weight: index == Words.current ? 600 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: no-wrap;
+                overflow: elide;
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Player.seek-to(line.at); }
+                }
+            }
+        }
+    }
+    if Words.lines.length == 0 && Words.plain != "": ScrollView {
+        VerticalLayout {
+            padding: 28px;
+            Text {
+                text: Words.plain;
+                color: Theme.secondary;
+                font-size: root.font-size * 0.75;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if Words.lines.length == 0 && Words.plain == "": Label {
+        width: 100%;
+        height: 100%;
+        text: Words.message;
+        color: Theme.tertiary;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component LyricsPage inherits VerticalLayout {
+    HorizontalLayout {
+        height: 64px;
+        padding: 16px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Label { text: Player.title; font-weight: 600; }
+            Mono { text: Words.source; }
+        }
+        Button { text: "Refresh"; enabled: Player.has-track; clicked => { Words.refresh(); } }
+    }
+    Rectangle { height: 1px; background: Theme.border; }
+    LyricsView { vertical-stretch: 1; }
+}
+
+export component QueuePanel inherits Rectangle {
+    background: Theme.panel;
+    Rectangle { x: 0; width: 1px; background: Theme.border; }
+    VerticalLayout {
+        HorizontalLayout {
+            height: 52px;
+            padding: 9px;
+            padding-left: 16px;
+            spacing: 8px;
+            Mono { horizontal-stretch: 1; text: "QUEUE · " + Shelf.queue-length; color: Theme.text; }
+            Button { y: 10px; text: "Clear"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-clear(); } }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        ListView {
+            vertical-stretch: 1;
+            for track[index] in Shelf.queue: TrackLine {
+                compact: true;
+                track: track;
+                activated => { Shelf.queue-play(index); }
+                remove => { Shelf.queue-remove(index); }
+            }
+        }
+    }
+}
+
+component Fader inherits VerticalLayout {
+    in property <string> name;
+    in property <float> gain;
+    callback changed-to(float);
+    spacing: 8px;
+    Mono {
+        text: (root.gain > 0 ? "+" : "") + round(root.gain * 10) / 10;
+        color: Theme.text;
+        horizontal-alignment: center;
+    }
+    Slider {
+        vertical: true;
+        vertical-stretch: 1;
+        label: root.name;
+        origin: 0.5;
+        value: (root.gain + 12) / 24;
+        enabled: Sound.enabled;
+        moved(value) => { root.changed-to(round((value * 24 - 12) * 2) / 2); }
+    }
+    Mono { text: root.name; horizontal-alignment: center; }
+}
+
+export component EqualizerPage inherits VerticalLayout {
+    padding: 28px;
+    spacing: 20px;
+    HorizontalLayout {
+        spacing: 12px;
+        Title { text: "Equalizer"; horizontal-stretch: 1; }
+        Button {
+            text: Sound.enabled ? "Enabled" : "Disabled";
+            active: Sound.enabled;
+            clicked => { Sound.toggle(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        for name[index] in Sound.presets: Button {
+            text: name;
+            active: Sound.enabled && Sound.preset == name;
+            clicked => { Sound.choose-preset(index); }
+        }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        max-height: 420px;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.panel;
+        HorizontalLayout {
+            padding: 20px;
+            spacing: 6px;
+            Fader {
+                horizontal-stretch: 1;
+                name: "PREAMP";
+                gain: Sound.preamp;
+                changed-to(gain) => { Sound.set-preamp(gain); }
+            }
+            Rectangle { width: 1px; background: Theme.border; }
+            for band[index] in Sound.bands: Fader {
+                horizontal-stretch: 1;
+                name: band.name;
+                gain: band.gain;
+                changed-to(gain) => { Sound.set-band(index, gain); }
+            }
+        }
+    }
+    Rectangle { vertical-stretch: 0; }
+}
+
+component Section inherits Rectangle {
+    in property <string> title;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        Mono { text: root.title; letter-spacing: 1px; height: 16px; }
+        @children
+    }
+}
+
+export component SettingsPage inherits ScrollView {
+    VerticalLayout {
+        padding: 28px;
+        spacing: 18px;
+        alignment: start;
+        Title { text: "Settings"; }
+        Section {
+            title: "LIBRARY";
+            for folder[index] in Preferences.folders: HorizontalLayout {
+                spacing: 12px;
+                Label { horizontal-stretch: 1; min-width: 0px; text: folder; }
+                Button {
+                    text: "Remove";
+                    enabled: !Shelf.scanning;
+                    clicked => { Preferences.remove-folder(index); }
+                }
+            }
+            if Preferences.folders.length == 0: Label { text: "No music folder yet."; color: Theme.tertiary; }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Button { text: "Add folder…"; active: true; enabled: !Shelf.scanning; clicked => { Preferences.add-folder(); } }
+                Button {
+                    text: Shelf.scanning ? "Scanning…" : "Scan again";
+                    enabled: !Shelf.scanning && Preferences.folders.length > 0;
+                    clicked => { Preferences.rescan(); }
+                }
+            }
+        }
+        Section {
+            title: "LYRICS";
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Label { text: "Online lyrics lookup"; }
+                    Label {
+                        text: "Sends the title, artist, album and length of the track to LRCLIB.";
+                        color: Theme.tertiary;
+                        font-size: 12px;
+                    }
+                }
+                Button {
+                    text: Preferences.online-lyrics ? "Enabled" : "Disabled";
+                    active: Preferences.online-lyrics;
+                    clicked => { Preferences.toggle-online-lyrics(); }
+                }
+            }
+        }
+        Section {
+            title: "ABOUT";
+            Label { text: "Astra light, native version " + Preferences.version; }
+            Label { text: "Interface made with Slint. Licensed under GPL-3.0."; color: Theme.tertiary; font-size: 12px; }
+        }
+    }
+}

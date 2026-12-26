@@ -1,0 +1,149 @@
+// What Rust shows and what the interface asks of it. Rust fills the properties (src/app.rs).
+
+export struct TrackRow {
+    title: string,
+    artist: string,
+    album: string,
+    format: string,
+    length: string,
+    art: image,
+    playing: bool,
+}
+
+export struct Group {
+    title: string,
+    subtitle: string,
+    detail: string,
+    art: image,
+    index: int,
+}
+
+export struct GroupRow { groups: [Group] }
+
+export struct LyricLine { text: string, at: float }
+
+export struct Band { name: string, gain: float }
+
+/// Shared by the main window and the mini player.
+export global Player {
+    in property <bool> has-track;
+    in property <bool> playing;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> quality;
+    in property <image> art;
+    in property <image> waveform;
+    in property <float> position;
+    in property <float> duration;
+    in property <string> elapsed: "0:00";
+    in property <string> remaining: "0:00";
+    in property <float> volume;
+    in property <bool> muted;
+    in property <bool> shuffle;
+    /// 0: off, 1: whole queue, 2: this track.
+    in property <int> repeat;
+    in property <bool> mini-open;
+
+    callback toggle-play();
+    callback next();
+    callback previous();
+    /// Position in the track, from 0 to 1.
+    callback seek(float);
+    callback seek-to(/* seconds */ float);
+    callback set-volume(float);
+    callback toggle-mute();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-mini();
+    callback waveform-size(length, length);
+}
+
+export enum Page { library, equalizer, lyrics, settings }
+
+export enum Tab { tracks, albums, artists, genres, folders }
+
+export enum Sort { title, artist, album, format, length }
+
+export global Shelf {
+    in-out property <Page> page;
+    in property <Tab> tab;
+    in property <Sort> sort: Sort.artist;
+    in property <bool> descending;
+    in property <[TrackRow]> tracks;
+    in property <[GroupRow]> groups;
+    in property <int> columns: 1;
+    in property <string> summary;
+    in property <bool> empty;
+    in property <bool> scanning;
+
+    in property <bool> detail-open;
+    in property <Group> detail;
+
+    in property <[TrackRow]> queue;
+    in property <int> queue-length;
+    in-out property <bool> queue-open;
+
+    callback open-tab(Tab);
+    callback sort-by(Sort);
+    callback search(string);
+    callback width-changed(length);
+    callback open-group(int);
+    callback close-group();
+    callback play(int);
+    callback play-all(/* shuffled */ bool);
+    callback play-next(int);
+    callback enqueue(int);
+
+    callback queue-play(int);
+    callback queue-remove(int);
+    callback queue-clear();
+}
+
+export global Words {
+    in property <[LyricLine]> lines;
+    in property <string> plain;
+    in property <int> current: -1;
+    in property <string> source;
+    in property <string> message;
+    callback refresh();
+}
+
+export global Sound {
+    in property <bool> enabled;
+    in property <float> preamp;
+    in property <[Band]> bands;
+    in property <[string]> presets;
+    in property <string> preset;
+    callback toggle();
+    callback set-preamp(float);
+    callback set-band(int, float);
+    callback choose-preset(int);
+}
+
+export global Preferences {
+    in property <[string]> folders;
+    in property <bool> online-lyrics;
+    in property <string> version;
+    in property <string> renderer;
+    callback add-folder();
+    callback remove-folder(int);
+    callback rescan();
+    callback toggle-online-lyrics();
+}
+
+export global Status {
+    in property <string> cpu: "–";
+    in property <string> memory: "–";
+    in property <string> notice;
+}
+
+export global Frame {
+    in property <bool> pinned: true;
+    callback drag();
+    callback drag-mini();
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+    callback toggle-pin();
+}

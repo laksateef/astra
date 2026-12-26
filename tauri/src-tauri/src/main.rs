@@ -1,12 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod dsp;
-mod engine;
-mod heap;
-mod library;
-mod lyrics;
-mod source;
-mod usage;
 mod windows;
 
 use std::path::Path;
@@ -19,9 +12,10 @@ use tauri::ipc::Response;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use dsp::DspConfig;
-use engine::{Command, Engine};
-use library::Library;
+use astra_core::dsp::DspConfig;
+use astra_core::engine::{Command, Engine};
+use astra_core::library::Library;
+use astra_core::{heap, library, lyrics, source, usage};
 
 type LibraryState<'a> = State<'a, Mutex<Library>>;
 

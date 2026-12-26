@@ -1,0 +1,313 @@
+// The look of Astra: colors, fonts and the few controls every page uses.
+import "../fonts/Inter-Regular.ttf";
+import "../fonts/Inter-SemiBold.ttf";
+import "../fonts/JetBrainsMono-Regular.ttf";
+
+export global Theme {
+    out property <color> accent: #38bdf8;
+    out property <color> background: #000000;
+    out property <color> panel: #0a0a0a;
+    out property <color> raised: #141414;
+    out property <color> border: #ffffff1a;
+    out property <color> text: #fffffff2;
+    out property <color> secondary: #ffffff99;
+    out property <color> tertiary: #ffffff70;
+    out property <string> mono: "JetBrains Mono";
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: 13px;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+export component Mono inherits Text {
+    color: Theme.tertiary;
+    font-family: Theme.mono;
+    font-size: 11px;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <length> icon-size: 18px;
+    callback clicked;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: touch.pressed ? #ffffff24 : touch.has-hover && root.enabled ? #ffffff14 : transparent;
+    opacity: root.enabled ? 1 : 0.35;
+
+    Image {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        colorize: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.secondary;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The white play button, with a spinner-free paused/playing icon.
+export component PlayButton inherits Rectangle {
+    in property <bool> playing;
+    in property <color> fill: white;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    accessible-role: button;
+    accessible-label: root.playing ? "Pause" : "Play";
+    accessible-action-default => { root.clicked(); }
+    border-radius: self.width / 2;
+    background: touch.has-hover && root.enabled ? root.fill.brighter(20%) : root.fill;
+    opacity: root.enabled ? 1 : 0.35;
+    Image {
+        source: root.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+        width: root.width * 0.45;
+        height: self.width;
+        colorize: #050505;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    height: 32px;
+    min-width: caption.preferred-width + 26px;
+    horizontal-stretch: 0;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent.with-alpha(0.5) : Theme.border;
+    background: root.active ? Theme.accent.with-alpha(0.14) : touch.has-hover ? #ffffff12 : #ffffff08;
+    opacity: root.enabled ? 1 : 0.4;
+    caption := Text {
+        text: root.text;
+        font-size: 12px;
+        color: root.active ? Theme.accent : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    height: 28px;
+    width: caption.preferred-width + 22px;
+    border-radius: 6px;
+    border-width: root.active ? 1px : 0px;
+    border-color: Theme.accent.with-alpha(0.35);
+    background: root.active ? Theme.accent.with-alpha(0.12) : touch.has-hover ? #ffffff0d : transparent;
+    caption := Mono {
+        text: root.text;
+        letter-spacing: 0.8px;
+        color: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.tertiary;
+        horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A slider from 0 to 1. Vertical ones grow upwards.
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <string> label;
+    in property <bool> vertical;
+    in property <bool> enabled: true;
+    /// Where the colored part starts: 0.5 for a gain that can be negative.
+    in property <float> origin: 0;
+    callback moved(float);
+
+    property <length> span: (root.vertical ? root.height : root.width) - 12px;
+    property <length> handle: 6px + (root.vertical ? 1 - root.value : root.value) * root.span;
+    property <length> start: 6px + (root.vertical ? 1 - root.origin : root.origin) * root.span;
+
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value;
+    min-width: 18px;
+    min-height: 18px;
+    opacity: root.enabled ? 1 : 0.4;
+
+    function set(at: length) {
+        root.moved(clamp((root.vertical ? 1 - (at - 6px) / root.span : (at - 6px) / root.span), 0, 1));
+    }
+
+    Rectangle {
+        width: root.vertical ? 3px : root.width - 12px;
+        height: root.vertical ? root.height - 12px : 3px;
+        border-radius: 1.5px;
+        background: #ffffff2b;
+    }
+    Rectangle {
+        x: root.vertical ? (root.width - self.width) / 2 : min(root.start, root.handle);
+        y: root.vertical ? min(root.start, root.handle) : (root.height - self.height) / 2;
+        width: root.vertical ? 3px : abs((root.handle - root.start) / 1px) * 1px;
+        height: root.vertical ? abs((root.handle - root.start) / 1px) * 1px : 3px;
+        border-radius: 1.5px;
+        background: Theme.accent;
+    }
+    Rectangle {
+        x: root.vertical ? (root.width - self.width) / 2 : root.handle - self.width / 2;
+        y: root.vertical ? root.handle - self.height / 2 : (root.height - self.height) / 2;
+        width: 11px;
+        height: 11px;
+        border-radius: 5.5px;
+        background: white;
+        visible: touch.has-hover || touch.pressed || root.vertical;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        moved => { root.set(root.vertical ? self.mouse-y : self.mouse-x); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.set(root.vertical ? self.mouse-y : self.mouse-x);
+            }
+        }
+        scroll-event(event) => {
+            root.moved(clamp(root.value + (event.delta-y > 0 ? 0.04 : -0.04), 0, 1));
+            accept
+        }
+    }
+}
+
+/// One line of text that scrolls back and forth when it is wider than its box.
+export component ScrollingText inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.secondary;
+    in property <length> font-size: 12px;
+    in property <int> font-weight: 400;
+    in property <bool> scrolling: true;
+    in property <bool> centered;
+    property <length> overflow: max(0px, line.preferred-width - root.width);
+
+    clip: true;
+    height: line.preferred-height;
+    min-width: 0px;
+    horizontal-stretch: 1;
+    line := Text {
+        // Rests at both ends, then crosses at 25 pixels a second.
+        property <duration> travel: max(1s, root.overflow / 25px * 1s);
+        property <duration> cycle: 2 * (self.travel + 1.5s);
+        property <duration> moment: root.overflow > 0px && root.scrolling ? mod(animation-tick(), self.cycle) : 0s;
+        property <float> progress: self.moment < self.cycle / 2
+            ? clamp((self.moment - 1.5s) / self.travel, 0, 1)
+            : 1 - clamp((self.moment - self.cycle / 2 - 1.5s) / self.travel, 0, 1);
+        x: root.overflow > 0px ? -self.progress * root.overflow : root.centered ? (root.width - self.width) / 2 : 0px;
+        y: 0;
+        width: root.overflow > 0px && !root.scrolling ? root.width : self.preferred-width;
+        text: root.text;
+        color: root.tint;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        overflow: root.scrolling ? clip : elide;
+        wrap: no-wrap;
+    }
+}
+
+export component SearchField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback edited(string);
+    public function take-focus() { input.focus(); }
+
+    height: 34px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent.with-alpha(0.6) : Theme.border;
+    background: #ffffff08;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 8px;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            source: @image-url("icons/search.svg");
+            colorize: Theme.tertiary;
+        }
+        Rectangle {
+            clip: true;
+            input := TextInput {
+                width: 100%;
+                height: 100%;
+                color: Theme.text;
+                font-size: 13px;
+                single-line: true;
+                vertical-alignment: center;
+                accessible-label: root.placeholder;
+                edited => { root.edited(self.text); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        self.text = "";
+                        root.edited("");
+                        self.clear-focus();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            if input.text == "": Label {
+                x: 0;
+                text: root.placeholder;
+                color: Theme.tertiary;
+            }
+        }
+    }
+}
+
+/// Cover art, or a note while there is none.
+export component Cover inherits Rectangle {
+    in property <image> art;
+    border-radius: 6px;
+    background: root.art.width > 0 ? transparent : #ffffff0a;
+    if root.art.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.art;
+        image-fit: cover;
+    }
+    if root.art.width == 0: Image {
+        width: root.width * 0.4;
+        height: self.width;
+        source: @image-url("icons/note.svg");
+        colorize: #ffffff50;
+    }
+}
