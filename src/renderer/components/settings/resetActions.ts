@@ -5,14 +5,6 @@ import { usePlaylistStore } from '../../stores/playlistStore'
 import { useRatingsStore } from '../../stores/ratingsStore'
 import { useListeningStatsStore } from '../../stores/listeningStatsStore'
 import { useThemeStore } from '../../stores/themeStore'
-import {
-  ANALYZER_PROFILES_STORAGE_KEY,
-  OSCILLOSCOPE_UNDERFILL_STORAGE_KEY,
-  SPECTRUM_HEATMAP_STORAGE_KEY,
-  VECTORSCOPE_MULTIBAND_STORAGE_KEY,
-  WAVEFORM_MULTIBAND_STORAGE_KEY,
-  useVisualizerSettingsStore
-} from '../../stores/visualizerSettingsStore'
 import { useLyricsStore } from '../../stores/lyricsStore'
 import {
   LYRICS_DISPLAY_SETTINGS_STORAGE_KEY,
@@ -40,8 +32,6 @@ import {
   TRANSPORT_INFO_LINE_MODE_STORAGE_KEY,
 } from '../../constants/settingsStorageKeys'
 import {
-  ANALYZER_HEIGHT_STORAGE_KEY,
-  ANALYZER_RACK_VISIBILITY_STORAGE_KEY,
   ACTIVITY_INDICATOR_EXPERIMENT_STORAGE_KEY,
   HOME_GREETING_TEXT_MODE_STORAGE_KEY,
   JUMP_TO_PLAYING_DESTINATION_STORAGE_KEY,
@@ -75,13 +65,6 @@ export const RENDERER_SETTINGS_KEYS = [
   PLAYER_VOLUME_STORAGE_KEY,
   ASTRA_SESSION_STATE_STORAGE_KEY,
   ASTRA_SESSION_POSITION_CHECKPOINT_STORAGE_KEY,
-  ANALYZER_PROFILES_STORAGE_KEY,
-  OSCILLOSCOPE_UNDERFILL_STORAGE_KEY,
-  VECTORSCOPE_MULTIBAND_STORAGE_KEY,
-  WAVEFORM_MULTIBAND_STORAGE_KEY,
-  SPECTRUM_HEATMAP_STORAGE_KEY,
-  ANALYZER_HEIGHT_STORAGE_KEY,
-  ANALYZER_RACK_VISIBILITY_STORAGE_KEY,
   ACTIVITY_INDICATOR_EXPERIMENT_STORAGE_KEY,
   UI_SCALE_STORAGE_KEY,
   HOME_GREETING_TEXT_MODE_STORAGE_KEY,
@@ -149,8 +132,6 @@ export async function resetAllSettings(): Promise<string> {
   useLyricsDisplaySettingsStore.getState().resetToDefaults()
   useEQStore.getState().resetToDefaults()
   clearRendererSettingsKeys()
-  useVisualizerSettingsStore.getState().resetToDefaults()
-  useUIStore.getState().resetAnalyzerRackPreferences()
   useUIStore.getState().resetUIScalePercent()
   useUIStore.getState().resetHomeGreetingTextMode()
   useUIStore.getState().resetPlaylistOverviewAdaptiveHeaderEnabled()

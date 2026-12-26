@@ -1,46 +1,5 @@
-// AudioWorklet processors for real-time analysis and calibration capture.
-// Both processors run in the audio render thread and stream sample blocks
-// to the renderer main thread for downstream DSP.
-
-class OscilloscopeProcessor extends AudioWorkletProcessor {
-  constructor() {
-    super()
-    this.visualizerStreamingEnabled = false
-    this.port.onmessage = (event) => {
-      if (!event || typeof event.data !== 'object' || event.data == null) return
-      if (event.data.type !== 'set-visualizer-streaming-enabled') return
-      this.visualizerStreamingEnabled = Boolean(event.data.enabled)
-    }
-  }
-
-  process(inputs, outputs, parameters) {
-    const input = inputs[0]
-    if (!input || input.length === 0) return true
-
-    const leftChannel = input[0]
-
-    if (!leftChannel || leftChannel.length === 0) return true
-
-    if (this.visualizerStreamingEnabled) {
-      const channels = input.map((channel) => channel.slice())
-      this.port.postMessage({
-        channels
-      })
-    }
-
-    // Pass audio through unchanged
-    const output = outputs[0]
-    if (output && output.length > 0) {
-      for (let channel = 0; channel < Math.min(input.length, output.length); channel++) {
-        output[channel].set(input[channel])
-      }
-    }
-
-    return true
-  }
-}
-
-registerProcessor('oscilloscope-processor', OscilloscopeProcessor)
+// AudioWorklet processors for progressive stream playback and calibration capture.
+// They run in the audio render thread.
 
 class RemoteStreamPlayerProcessor extends AudioWorkletProcessor {
   constructor(options) {

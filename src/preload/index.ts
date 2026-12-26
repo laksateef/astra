@@ -5,8 +5,6 @@ import { getHeapSpaceStatistics } from 'v8'
 import type {
   MiniPlayerCommand,
   MiniPlayerSnapshot,
-  MiniPlayerVisualizerMode,
-  MiniPlayerVisualizerStreamChunk,
   MiniPlayerWindowState
 } from '../types/miniPlayer'
 import type {
@@ -14,11 +12,6 @@ import type {
   LyricsPopoutSnapshot,
   LyricsPopoutWindowState
 } from '../types/lyricsPopout'
-import type {
-  ScopeKind,
-  ScopePopoutChunk,
-  ScopePopoutState
-} from '../types/scopePopout'
 import type {
   DynamicPlaylistRulesV2,
   DynamicPlaylistRules,
@@ -70,8 +63,6 @@ import type {
   NativeAudioTrackGain,
   NativeAudioTrackLoadResult,
   NativeAudioTrackMetadata,
-  NativeAudioVisualizerTapDemand,
-  NativeAudioVisualizerChunk
 } from '../types/nativeAudio'
 import type {
   ProgressiveAudioLoadProgress,
@@ -528,77 +519,8 @@ export interface UpdateCheckResult {
   message: string
 }
 
-// Native Visualizer Types
-export interface OscilloscopeResult {
-  triggerIndex: number // float (position in circular buffer)
-  samplesToShow: number
-  detectedPitch: number
-  writePos: number // current write position in circular buffer
-}
-
-export interface VectorscopeResult {
-  x: Float32Array
-  y: Float32Array
-}
-
-export interface VisualizerDSP {
-  oscilloscope: {
-    setSampleRate(sampleRate: number): void
-    setPitchLock(enabled: boolean): void
-    setDisplaySamples(samples: number): void
-    pushSamples(samples: Float32Array): void // Push to circular buffer
-    processContinuous(): OscilloscopeResult // Process using circular buffer
-    process(audioData: Float32Array): OscilloscopeResult // Legacy snapshot
-    getWritePos(): number // Get current write position
-    getSamples(startPos: number, count: number): Float32Array // Get samples for rendering
-    reset(): void
-  }
-  spectrum: {
-    setFFTSize(size: number): void
-    getFFTSize(): number
-    setSampleRate(sampleRate: number): void
-    setSmoothing(smoothing: number): void
-    setSideEnabled(enabled: boolean): void
-    pushSamples(audioData: Float32Array): void
-    pushStereoSamples(leftChannel: Float32Array, rightChannel: Float32Array): void
-    getFrame(options?: { includeRaw?: boolean; includeSide?: boolean }): {
-      primary: Float32Array
-      raw?: Float32Array
-      side?: Float32Array
-    }
-    process(audioData: Float32Array): Float32Array
-    binToFrequency(bin: number): number
-    configureBars(options: {
-      scaleMode?: 'log' | 'mel' | 'linear'
-      barCount: number
-      minFrequency: number
-      maxFrequency: number
-      minDecibels: number
-      maxDecibels: number
-      tiltDbPerOctave: number
-      heatmapTiltDbPerOctave: number
-      tiltReferenceHz: number
-      heatmapSmoothing: number
-      showPeaks: boolean
-    }): void
-    getBarFrame(): Float32Array
-    reset(): void
-  }
-  vectorscope: {
-    setSampleRate(sampleRate: number): void
-    pushSamples(leftChannel: Float32Array, rightChannel: Float32Array): void
-    getPoints(maxPoints: number): { x: Float32Array; y: Float32Array; count: number }
-    setBufferSize(size: number): void
-    getBufferSize(): number
-    process(leftChannel: Float32Array, rightChannel: Float32Array): VectorscopeResult
-    reset(): void
-  }
-}
-
-type NativeAddonModule = VisualizerDSP & NativeAudioAddonModule
-
 // Load Native Module
-let visualizerDSP: NativeAddonModule | null = null
+let nativeAddon: NativeAudioAddonModule | null = null
 let nativeAddonLoadError: string | null = null
 try {
   // Determine path based on environment
@@ -615,19 +537,19 @@ try {
   }
 
   // Try to load
-  visualizerDSP = require(modulePath)
-  if (!visualizerDSP?.playback) {
+  nativeAddon = require(modulePath)
+  if (!nativeAddon?.playback) {
     nativeAddonLoadError = 'Native addon loaded, but playback exports are missing. Rebuild the native addon for this platform.'
   }
-  console.log('Native visualizer DSP module loaded successfully', modulePath)
+  console.log('Native addon loaded successfully', modulePath)
 } catch (error) {
   nativeAddonLoadError = error instanceof Error
     ? `Failed to load native addon: ${error.message}`
     : 'Failed to load native addon.'
-  console.warn('Failed to load native visualizer DSP module:', error)
+  console.warn('Failed to load native addon:', error)
 }
 
-const nativeAudioController = createNativeAudioController(visualizerDSP, {
+const nativeAudioController = createNativeAudioController(nativeAddon, {
   unavailableReason: nativeAddonLoadError
 })
 
@@ -855,11 +777,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     close: () => ipcRenderer.invoke('mini-player:close'),
     getWindowState: () => ipcRenderer.invoke('mini-player:getWindowState'),
     isCursorInsideWindow: () => ipcRenderer.invoke('mini-player:isCursorInsideWindow'),
-    setVisualizerMode: (mode: MiniPlayerVisualizerMode) => ipcRenderer.invoke('mini-player:setVisualizerMode', mode),
     toggleAlwaysOnTop: () => ipcRenderer.invoke('mini-player:toggleAlwaysOnTop'),
     getSnapshot: () => ipcRenderer.invoke('mini-player:getSnapshot'),
     publishSnapshot: (snapshot: MiniPlayerSnapshot) => ipcRenderer.send('mini-player:publishSnapshot', snapshot),
-    publishVisualizerChunk: (chunk: MiniPlayerVisualizerStreamChunk) => ipcRenderer.send('mini-player:publishVisualizerChunk', chunk),
     sendCommand: (command: MiniPlayerCommand) => ipcRenderer.send('mini-player:sendCommand', command),
     onSnapshot: (callback: (snapshot: MiniPlayerSnapshot) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, snapshot: MiniPlayerSnapshot) => callback(snapshot)
@@ -876,11 +796,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('mini-player:windowState', handler)
       return () => ipcRenderer.removeListener('mini-player:windowState', handler)
     },
-    onVisualizerChunk: (callback: (chunk: MiniPlayerVisualizerStreamChunk) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, chunk: MiniPlayerVisualizerStreamChunk) => callback(chunk)
-      ipcRenderer.on('mini-player:visualizerChunk', handler)
-      return () => ipcRenderer.removeListener('mini-player:visualizerChunk', handler)
-    }
   },
 
   lyricsPopout: {
@@ -904,23 +819,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       const handler = (_event: Electron.IpcRendererEvent, state: LyricsPopoutWindowState) => callback(state)
       ipcRenderer.on('lyrics-popout:windowState', handler)
       return () => ipcRenderer.removeListener('lyrics-popout:windowState', handler)
-    }
-  },
-
-  scopePopout: {
-    open: (scope: ScopeKind) => ipcRenderer.invoke('scope-popout:open', scope),
-    recall: (scope: ScopeKind) => ipcRenderer.invoke('scope-popout:recall', scope),
-    getState: () => ipcRenderer.invoke('scope-popout:getState'),
-    publishChunk: (chunk: ScopePopoutChunk) => ipcRenderer.send('scope-popout:publishChunk', chunk),
-    onState: (callback: (state: ScopePopoutState) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, state: ScopePopoutState) => callback(state)
-      ipcRenderer.on('scope-popout:state', handler)
-      return () => ipcRenderer.removeListener('scope-popout:state', handler)
-    },
-    onChunk: (callback: (chunk: ScopePopoutChunk) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, chunk: ScopePopoutChunk) => callback(chunk)
-      ipcRenderer.on('scope-popout:chunk', handler)
-      return () => ipcRenderer.removeListener('scope-popout:chunk', handler)
     }
   },
 
@@ -1489,15 +1387,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   }
 })
 
-// Expose Visualizer API
-contextBridge.exposeInMainWorld('visualizerAPI', visualizerDSP)
-// Diagnostics sibling to `visualizerAPI` (which is `null` when the addon fails to load, so it
-// can't carry a reason itself). Lets the renderer surface *why* native-only visualizers are
-// blank — the reason string distinguishes a missing file from a shared-lib/ABI mismatch.
-contextBridge.exposeInMainWorld('visualizerAddonStatus', {
-  available: Boolean(visualizerDSP),
-  reason: nativeAddonLoadError,
-})
 contextBridge.exposeInMainWorld('nativeAudioAPI', nativeAudioController)
 
 // Type declarations for renderer
@@ -1523,8 +1412,6 @@ declare global {
       getPlaybackSnapshot: () => Promise<NativeAudioPlaybackSnapshot>
       getNativeAudioDiagnosticReport: () => Promise<NativeAudioDiagnosticReport>
       getBufferMemoryStats: () => Promise<AudioBufferMemoryStats>
-      setVisualizerTapDemand: (demand: NativeAudioVisualizerTapDemand) => Promise<void>
-      flushVisualizerChunks: () => NativeAudioVisualizerChunk[]
       onEvent: (callback: (event: NativeAudioEvent) => void) => () => void
     }
     electronAPI: {
@@ -1554,16 +1441,13 @@ declare global {
         close: () => Promise<void>
         getWindowState: () => Promise<MiniPlayerWindowState>
         isCursorInsideWindow: () => Promise<boolean>
-        setVisualizerMode: (mode: MiniPlayerVisualizerMode) => Promise<MiniPlayerWindowState>
         toggleAlwaysOnTop: () => Promise<MiniPlayerWindowState>
         getSnapshot: () => Promise<MiniPlayerSnapshot | null>
         publishSnapshot: (snapshot: MiniPlayerSnapshot) => void
-        publishVisualizerChunk: (chunk: MiniPlayerVisualizerStreamChunk) => void
         sendCommand: (command: MiniPlayerCommand) => void
         onSnapshot: (callback: (snapshot: MiniPlayerSnapshot) => void) => () => void
         onCommand: (callback: (command: MiniPlayerCommand) => void) => () => void
         onWindowState: (callback: (state: MiniPlayerWindowState) => void) => () => void
-        onVisualizerChunk: (callback: (chunk: MiniPlayerVisualizerStreamChunk) => void) => () => void
       }
       lyricsPopout: {
         open: () => Promise<void>
@@ -1575,14 +1459,6 @@ declare global {
         onSnapshot: (callback: (snapshot: LyricsPopoutSnapshot) => void) => () => void
         onCommand: (callback: (command: LyricsPopoutCommand) => void) => () => void
         onWindowState: (callback: (state: LyricsPopoutWindowState) => void) => () => void
-      }
-      scopePopout: {
-        open: (scope: ScopeKind) => Promise<ScopePopoutState>
-        recall: (scope: ScopeKind) => Promise<ScopePopoutState>
-        getState: () => Promise<ScopePopoutState>
-        publishChunk: (chunk: ScopePopoutChunk) => void
-        onState: (callback: (state: ScopePopoutState) => void) => () => void
-        onChunk: (callback: (chunk: ScopePopoutChunk) => void) => () => void
       }
 
       // Platform
@@ -1913,12 +1789,5 @@ declare global {
         exportPlaylistToM3u: (playlistId: number, filePath: string) => Promise<PlaylistExportResult>
       }
     }
-
-    // Native Visualizer API - exposed as visualizerAPI global
-    visualizerAPI: VisualizerDSP | null
-
-    // Load state for the native visualizer addon. `available` mirrors `visualizerAPI !== null`;
-    // `reason` carries the preload's load-failure message when it didn't load.
-    visualizerAddonStatus: { available: boolean; reason: string | null }
   }
 }

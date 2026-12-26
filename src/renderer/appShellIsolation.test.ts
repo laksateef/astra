@@ -21,7 +21,6 @@ test('runtime subscriptions stay below the App shell render boundary', () => {
     'useMediaSession()',
     'useMiniPlayerBridge()',
     'useLyricsPopoutBridge()',
-    'useScopePopoutBridge()',
     'useMemoryDiagnosticsBridge()',
     'useCoverArtAccent()',
     'useRuntimeAppIconSync()'
@@ -31,13 +30,12 @@ test('runtime subscriptions stay below the App shell render boundary', () => {
     assert.equal(
       app.includes(hook),
       false,
-      `${hook} must remain in a headless leaf so its updates cannot rerender App or AnalyzerDeck`
+      `${hook} must remain in a headless leaf so its updates cannot rerender App`
     )
   }
 
   assert.match(app, /<RuntimeBridges\s*\/>/)
   assert.match(app, /<ActiveViewEligibilityGuard\s*\/>/)
-  assert.match(app, /<AnalyzerDeck\b/)
   assert.match(app, /<ViewRouter\s*\/>/)
 })
 
@@ -47,8 +45,7 @@ test('each runtime hook has its own leaf component', () => {
     ['KeyboardShortcutsRuntime', 'MediaSessionRuntime', 'useKeyboardShortcuts()'],
     ['MediaSessionRuntime', 'MiniPlayerBridgeRuntime', 'useMediaSession()'],
     ['MiniPlayerBridgeRuntime', 'LyricsPopoutBridgeRuntime', 'useMiniPlayerBridge()'],
-    ['LyricsPopoutBridgeRuntime', 'ScopePopoutBridgeRuntime', 'useLyricsPopoutBridge()'],
-    ['ScopePopoutBridgeRuntime', 'MemoryDiagnosticsBridgeRuntime', 'useScopePopoutBridge()'],
+    ['LyricsPopoutBridgeRuntime', 'MemoryDiagnosticsBridgeRuntime', 'useLyricsPopoutBridge()'],
     ['MemoryDiagnosticsBridgeRuntime', 'CoverArtAccentRuntime', 'useMemoryDiagnosticsBridge()'],
     ['CoverArtAccentRuntime', 'RuntimeAppIconSync', 'useCoverArtAccent()'],
     ['RuntimeAppIconSync', 'RuntimeBridges', 'useRuntimeAppIconSync()']

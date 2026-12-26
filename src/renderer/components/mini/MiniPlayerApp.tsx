@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type {
   MiniPlayerLayoutMode,
   MiniPlayerSnapshot,
-  MiniPlayerVisualizerMode,
   MiniPlayerWindowState
 } from '../../../types/miniPlayer'
 import {
@@ -13,7 +12,6 @@ import {
   resolveMiniPlayerLayout
 } from '../../../types/miniPlayer'
 import { colorToRgbChannels } from '../../utils/color'
-import MiniPlayerBackdropVisualizer from './MiniPlayerBackdropVisualizer'
 import '../../styles/mini-player.css'
 
 const DEFAULT_MINI_ACCENT = '#38bdf8'
@@ -32,22 +30,14 @@ const EMPTY_SNAPSHOT: MiniPlayerSnapshot = {
   outputDeviceLabel: null,
   currentTrack: null,
   timeDisplayMode: DEFAULT_MINI_PLAYER_TIME_DISPLAY_MODE,
-  visualizerLineColor: DEFAULT_MINI_ACCENT
+  accentColor: DEFAULT_MINI_ACCENT
 }
 
 const EMPTY_WINDOW_STATE: MiniPlayerWindowState = {
   isOpen: true,
   alwaysOnTop: true,
-  visualizerMode: 'off'
 }
 
-const MINI_VISUALIZER_MODE_ORDER: MiniPlayerVisualizerMode[] = ['off', 'oscilloscope', 'spectrum']
-
-const MINI_VISUALIZER_MODE_LABELS: Record<MiniPlayerVisualizerMode, string> = {
-  off: 'Off',
-  oscilloscope: 'Oscilloscope',
-  spectrum: 'Spectrum'
-}
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
@@ -60,13 +50,6 @@ function clampTime(value: number, duration: number): number {
   if (!Number.isFinite(value)) return 0
   if (!Number.isFinite(duration) || duration <= 0) return 0
   return Math.max(0, Math.min(duration, value))
-}
-
-function nextMiniVisualizerMode(current: MiniPlayerVisualizerMode): MiniPlayerVisualizerMode {
-  const currentIndex = MINI_VISUALIZER_MODE_ORDER.indexOf(current)
-  if (currentIndex === -1) return 'off'
-  const nextIndex = (currentIndex + 1) % MINI_VISUALIZER_MODE_ORDER.length
-  return MINI_VISUALIZER_MODE_ORDER[nextIndex] ?? 'off'
 }
 
 function prefersReducedMotion(): boolean {
@@ -227,13 +210,9 @@ export default function MiniPlayerApp() {
   const seekStyle = { '--seek-progress': `${Math.max(0, Math.min(100, seekProgress))}%` } as CSSProperties
   const showTimeLabels = layoutMode !== 'strip'
   const showFavorite = layoutMode !== 'strip' || layoutWidth >= 520
-  const visualizerMode = windowState.visualizerMode
-  const nextVisualizerMode = nextMiniVisualizerMode(visualizerMode)
-  const visualizerModeLabel = MINI_VISUALIZER_MODE_LABELS[visualizerMode]
-  const nextVisualizerModeLabel = MINI_VISUALIZER_MODE_LABELS[nextVisualizerMode]
   const trackContext = track ? formatMiniPlayerTrackContext(track) : ''
-  const accent = colorToRgbChannels(snapshot.visualizerLineColor)
-    ? snapshot.visualizerLineColor
+  const accent = colorToRgbChannels(snapshot.accentColor)
+    ? snapshot.accentColor
     : DEFAULT_MINI_ACCENT
   const accentRgb = colorToRgbChannels(accent) ?? '56, 189, 248'
   const rootStyle = {
@@ -298,10 +277,6 @@ export default function MiniPlayerApp() {
     window.electronAPI.miniPlayer.sendCommand({ type: 'seek', time: seekTime })
   }
 
-  const handleCycleVisualizerMode = () => {
-    void window.electronAPI.miniPlayer.setVisualizerMode(nextVisualizerMode).then(setWindowState)
-  }
-
   return (
     <div
       ref={rootRef}
@@ -326,14 +301,6 @@ export default function MiniPlayerApp() {
           )}
         </div>
 
-        <MiniPlayerBackdropVisualizer
-          mode={visualizerMode}
-          lineColor={accent}
-          isIdle={!track || !isPlaying}
-          artworkDataUrl={activeBackdropArtwork ?? backdropArtwork}
-          layoutMode={layoutMode}
-        />
-
         <div className="mini-player-backdrop-colorwash" />
         <div className="mini-player-backdrop-scrim" />
       </div>
@@ -353,25 +320,6 @@ export default function MiniPlayerApp() {
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M14 3a1 1 0 0 0-1 1v2H8a1 1 0 0 0-.8 1.6L10 11v3.27l-1.6 3.19A1 1 0 0 0 9.3 19h5.4a1 1 0 0 0 .9-1.54L14 14.27V11l2.8-3.4A1 1 0 0 0 16 6h-5V4a1 1 0 0 0-1-1h4z" />
-              </svg>
-            </button>
-            <button
-              className={`mini-header-btn ${visualizerMode !== 'off' ? 'active' : ''}`}
-              title={`Mini visualizer: ${visualizerModeLabel}. Click to switch to ${nextVisualizerModeLabel}`}
-              aria-label={`Mini visualizer: ${visualizerModeLabel}. Click to switch to ${nextVisualizerModeLabel}`}
-              onClick={handleCycleVisualizerMode}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                {visualizerMode === 'spectrum' ? (
-                  <>
-                    <path d="M4 18V12" /><path d="M8 18V9" /><path d="M12 18V6" />
-                    <path d="M16 18V10" /><path d="M20 18V13" />
-                  </>
-                ) : visualizerMode === 'oscilloscope' ? (
-                  <path d="M3 12h3l2-4 4 8 3-6 2 2h4" />
-                ) : (
-                  <><circle cx="12" cy="12" r="7" /><path d="M7 17 17 7" /></>
-                )}
               </svg>
             </button>
             <button

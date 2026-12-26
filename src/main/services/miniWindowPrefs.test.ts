@@ -10,12 +10,11 @@ import {
   normalizeMiniWindowPrefs
 } from './miniWindowPrefs.ts'
 
-test('mini window preferences use the compact bounds and visualizer-off default', () => {
+test('mini window preferences use the compact bounds and pinned default', () => {
   assert.deepEqual(normalizeMiniWindowPrefs(null), {
     width: MINI_WINDOW_DEFAULT_WIDTH,
     height: MINI_WINDOW_DEFAULT_HEIGHT,
-    alwaysOnTop: true,
-    visualizerMode: 'off'
+    alwaysOnTop: true
   })
 })
 
@@ -25,8 +24,7 @@ test('mini window preferences clamp undersized and oversized bounds', () => {
     {
       width: MINI_WINDOW_MIN_WIDTH,
       height: MINI_WINDOW_MIN_HEIGHT,
-      alwaysOnTop: false,
-      visualizerMode: 'off'
+      alwaysOnTop: false
     }
   )
 
@@ -35,13 +33,11 @@ test('mini window preferences clamp undersized and oversized bounds', () => {
     {
       width: MINI_WINDOW_MAX_WIDTH,
       height: MINI_WINDOW_MAX_HEIGHT,
-      alwaysOnTop: true,
-      visualizerMode: 'spectrum'
+      alwaysOnTop: true
     }
   )
 })
 
-test('mini window preferences preserve explicit visualizer modes', () => {
-  assert.equal(normalizeMiniWindowPrefs({ width: 440, height: 164, visualizerMode: 'oscilloscope' }).visualizerMode, 'oscilloscope')
-  assert.equal(normalizeMiniWindowPrefs({ width: 440, height: 164, visualizerMode: 'spectrum' }).visualizerMode, 'spectrum')
+test('mini window preferences drop the visualizer mode saved by earlier versions', () => {
+  assert.equal('visualizerMode' in normalizeMiniWindowPrefs({ width: 440, height: 164, visualizerMode: 'spectrum' }), false)
 })

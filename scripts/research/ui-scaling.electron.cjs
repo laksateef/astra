@@ -170,7 +170,7 @@ app.whenReady().then(async () => {
     bundle: true, platform: 'browser', outfile: join(output, 'renderer.js'),
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [{ name: 'scaling-fixtures', setup(builder) {
-      builder.onResolve({ filter: /\/(?:stores\/(?:ui|library|playlist|graph|listeningStats|visualizerSettings)Store|audio\/eqAnalyzerFrameSource)$/ }, args => ({ path: args.path, namespace: 'fixture' }))
+      builder.onResolve({ filter: /\/(?:stores\/(?:ui|library|playlist|graph|listeningStats)Store|audio\/eqAnalyzerFrameSource)$/ }, args => ({ path: args.path, namespace: 'fixture' }))
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export * from ${JSON.stringify(join(__dirname, 'ui-scaling.fixture.jsx'))}`, resolveDir: root }))
       builder.onResolve({ filter: /\/CreatePlaylistModal$/ }, () => ({ path: 'modal', namespace: 'unused-modal' }))
       builder.onLoad({ filter: /.*/, namespace: 'unused-modal' }, () => ({ contents: 'export default () => null' }))

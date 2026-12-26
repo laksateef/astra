@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, type CSSProperties } from 'react'
 import TitleBar from './components/layout/TitleBar'
 import Sidebar from './components/layout/Sidebar'
-import AnalyzerDeck from './components/layout/AnalyzerDeck'
 import ViewRouter from './components/layout/ViewRouter'
 import TransportBar from './components/layout/TransportBar'
 import QueuePanel from './components/queue/QueuePanel'
@@ -37,7 +36,6 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { useMediaSession } from './hooks/useMediaSession'
 import { useMiniPlayerBridge } from './hooks/useMiniPlayerBridge'
 import { useLyricsPopoutBridge } from './hooks/useLyricsPopoutBridge'
-import { useScopePopoutBridge } from './hooks/useScopePopoutBridge'
 import { useMemoryDiagnosticsBridge } from './hooks/useMemoryDiagnosticsBridge'
 import { useCoverArtAccent } from './hooks/useCoverArtAccent'
 import { useRuntimeAppIconSync } from './hooks/useRuntimeAppIconSync'
@@ -76,7 +74,7 @@ function getAssociatedOpenSourceLabel(platform: NodeJS.Platform): string {
 /**
  * Runtime integrations intentionally live below App. Their playback-clock and
  * settings subscriptions can update frequently, but none of those updates
- * should reconcile the application shell or analyzer rack.
+ * should reconcile the application shell.
  */
 function PointerFocusRuntime(): null {
   usePointerFocusCleanup()
@@ -100,11 +98,6 @@ function MiniPlayerBridgeRuntime(): null {
 
 function LyricsPopoutBridgeRuntime(): null {
   useLyricsPopoutBridge()
-  return null
-}
-
-function ScopePopoutBridgeRuntime(): null {
-  useScopePopoutBridge()
   return null
 }
 
@@ -136,7 +129,6 @@ function RuntimeBridges() {
       <MediaSessionRuntime />
       <MiniPlayerBridgeRuntime />
       <LyricsPopoutBridgeRuntime />
-      <ScopePopoutBridgeRuntime />
       <MemoryDiagnosticsBridgeRuntime />
       <CoverArtAccentRuntime />
       <RuntimeAppIconSync />
@@ -164,20 +156,11 @@ function ActiveViewEligibilityGuard(): null {
 }
 
 function App() {
-  const rackShellRef = useRef<HTMLDivElement | null>(null)
-  const collapseToggleRef = useRef<HTMLButtonElement | null>(null)
 
   const showQueue = useUIStore((s) => s.showQueue)
   const showInfoSidebar = useUIStore((s) => s.showInfoSidebar)
-  const isAnalyzerEditMode = useUIStore((s) => s.isAnalyzerEditMode)
-  const isAnalyzerRackVisible = useUIStore((s) => s.isAnalyzerRackVisible)
-  const showAnalyzerRack = useUIStore((s) => s.showAnalyzerRack)
-  const hideAnalyzerRack = useUIStore((s) => s.hideAnalyzerRack)
   const isFullscreen = useUIStore((s) => s.isFullscreen)
-  const analyzerHeightPx = useUIStore((s) => s.analyzerHeightPx)
   const uiScalePercent = useUIStore((s) => s.uiScalePercent)
-  const [analyzerHeightPreviewPx, setAnalyzerHeightPreviewPx] = useState<number | null>(null)
-  const [isCollapseToggleNearby, setIsCollapseToggleNearby] = useState(false)
   const queuePresence = usePresence(showQueue)
   const infoSidebarPresence = usePresence(showInfoSidebar)
   const fullscreenPresence = usePresence(isFullscreen, 180)
@@ -185,86 +168,16 @@ function App() {
   const appStyle = useMemo(() => {
     const uiScale = uiScalePercent / 100
     return {
-      '--analyzer-height': `${isAnalyzerRackVisible ? (analyzerHeightPreviewPx ?? analyzerHeightPx) : 0}px`,
       '--ui-scale': String(uiScale),
       '--ui-scale-size': `${100 / uiScale}%`,
     } as CSSProperties
-  }, [analyzerHeightPreviewPx, analyzerHeightPx, isAnalyzerRackVisible, uiScalePercent])
+  }, [uiScalePercent])
 
   // Native traffic lights don't follow the CSS scale, so main re-centers them in the title bar.
   useEffect(() => {
     if (window.electronAPI?.platform !== 'darwin') return
     window.electronAPI.setUIScale?.(uiScalePercent / 100)
   }, [uiScalePercent])
-
-  useEffect(() => {
-    if (!isAnalyzerRackVisible) {
-      setAnalyzerHeightPreviewPx(null)
-    }
-  }, [isAnalyzerRackVisible])
-
-  useEffect(() => {
-    if (!isAnalyzerRackVisible || isAnalyzerEditMode) {
-      setIsCollapseToggleNearby(false)
-      return
-    }
-
-    const horizontalRevealMarginPx = 24
-    const topRevealMarginPx = 12
-    const bottomRevealMarginPx = 24
-
-    const updateNearbyState = (nextValue: boolean) => {
-      setIsCollapseToggleNearby((currentValue) => currentValue === nextValue ? currentValue : nextValue)
-    }
-
-    const handlePointerMove = (event: PointerEvent) => {
-      if (event.pointerType !== 'mouse') {
-        updateNearbyState(false)
-        return
-      }
-
-      const rackShell = rackShellRef.current
-      const collapseToggle = collapseToggleRef.current
-      if (!rackShell || !collapseToggle) {
-        updateNearbyState(false)
-        return
-      }
-
-      const rackRect = rackShell.getBoundingClientRect()
-      const toggleRect = collapseToggle.getBoundingClientRect()
-      const isInsideRack =
-        event.clientX >= rackRect.left &&
-        event.clientX <= rackRect.right &&
-        event.clientY >= rackRect.top &&
-        event.clientY <= rackRect.bottom
-
-      if (isInsideRack) {
-        updateNearbyState(false)
-        return
-      }
-
-      // Reveal the hidden collapse control as the cursor approaches its resting position.
-      const isNearToggle =
-        event.clientX >= toggleRect.left - horizontalRevealMarginPx &&
-        event.clientX <= toggleRect.right + horizontalRevealMarginPx &&
-        event.clientY >= toggleRect.top - topRevealMarginPx &&
-        event.clientY <= toggleRect.bottom + bottomRevealMarginPx
-
-      updateNearbyState(isNearToggle)
-    }
-
-    const handleWindowBlur = () => {
-      updateNearbyState(false)
-    }
-
-    window.addEventListener('pointermove', handlePointerMove)
-    window.addEventListener('blur', handleWindowBlur)
-
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove)
-      window.removeEventListener('blur', handleWindowBlur)
-    }
-  }, [isAnalyzerEditMode, isAnalyzerRackVisible])
 
   useEffect(() => {
     let sessionPersistenceCleanup: (() => void) | null = null
@@ -378,57 +291,8 @@ function App() {
     <div className="app-scale-host" style={appStyle}>
       <RuntimeBridges />
       <ActiveViewEligibilityGuard />
-      <div
-        className={`app ${isAnalyzerEditMode ? 'is-analyzer-editing' : ''}`.trim()}
-      >
+      <div className="app">
         <TitleBar />
-        {isAnalyzerRackVisible && (
-          <div
-            ref={rackShellRef}
-            className={`analyzer-rack-shell ${isCollapseToggleNearby ? 'is-collapse-toggle-nearby' : ''}`.trim()}
-          >
-            <AnalyzerDeck onAnalyzerHeightPreviewChange={setAnalyzerHeightPreviewPx} />
-            {!isAnalyzerEditMode && (
-              <button
-                ref={collapseToggleRef}
-                type="button"
-                className="analyzer-rack-toggle analyzer-rack-collapse-toggle"
-                onClick={hideAnalyzerRack}
-                title="Hide analyzer rack"
-                aria-label="Hide analyzer rack"
-              >
-                <svg width="14" height="8" viewBox="0 0 14 8" fill="none" aria-hidden="true">
-                  <path
-                    d="M1 7l6-5 6 5"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
-            )}
-          </div>
-        )}
-        {!isAnalyzerRackVisible && (
-          <button
-            type="button"
-            className="analyzer-rack-toggle analyzer-rack-restore-toggle"
-            onClick={showAnalyzerRack}
-            title="Show analyzer rack"
-            aria-label="Show analyzer rack"
-          >
-            <svg width="14" height="8" viewBox="0 0 14 8" fill="none" aria-hidden="true">
-              <path
-                d="M1 7l6-5 6 5"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        )}
         <div className="app-body">
           <Sidebar />
           <div className="app-content">

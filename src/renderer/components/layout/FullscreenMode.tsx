@@ -9,7 +9,6 @@ import { useLyricsSyncedView } from '../../hooks/useLyricsSyncedView'
 import AlbumArtwork from '../library/AlbumArtwork'
 import WaveformSeekBar from '../player/WaveformSeekBar'
 import VolumeControl from '../player/VolumeControl'
-import FullscreenAmbientSpectrum from './FullscreenAmbientSpectrum'
 import LyricsLineContent from '../lyrics/LyricsLineContent'
 import { usePlaybackClock } from '../../hooks/usePlaybackClock'
 import type { PresencePhase } from '../../hooks/usePresence'
@@ -750,11 +749,6 @@ export default function FullscreenMode({ presencePhase }: { presencePhase: Prese
         <div className="fullscreen-backdrop-colorwash" />
         <div className="fullscreen-backdrop-scrim" />
       </div>
-
-      <FullscreenAmbientSpectrum
-        className={!currentTrack ? 'is-idle' : ''}
-        opacityIntent="subtle"
-      />
 
       <button
         className="fullscreen-close"

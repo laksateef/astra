@@ -342,7 +342,7 @@ jobs:
           git commit -m "astra-music ${VER}"
           git push origin "astra-music-${VER}"
           {
-            echo "Add Astra, a GPL-3.0 music player with gapless playback, parametric EQ, and real-time DSP visualizers."
+            echo "Add Astra, a GPL-3.0 music player with gapless playback, parametric EQ, and spatial audio."
             echo
             echo "Astra currently has 233 GitHub stars, above Homebrew's 225-star self-submission threshold."
             echo

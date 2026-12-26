@@ -3,7 +3,7 @@ import {
   getEQAnalyzerFrameSnapshot,
   subscribeToEQAnalyzerFrames,
 } from '../../audio/eqAnalyzerFrameSource'
-import { colorToRgbChannels } from '../visualizers/ambientSpectrumMath'
+import { colorToRgbChannels } from '../../utils/color'
 
 const MIN_FREQ = 20
 const MAX_FREQ = 20000

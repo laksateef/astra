@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react'
-import type { ScopeKind } from '../../types/scopePopout'
 import type {
   MemoryDiagnosticsBlinkResourceUsageSnapshot,
   MemoryDiagnosticsRendererSnapshot,
@@ -12,8 +11,6 @@ import { getCoverArtAccentDiagnosticsSnapshot } from './useCoverArtAccent'
 import { getLibraryDiagnosticsSnapshot } from '../stores/libraryStore'
 import { usePlayerStore, getPlayerDiagnosticsSnapshot } from '../stores/playerStore'
 import { useAudioSettingsStore } from '../stores/audioSettingsStore'
-import { useScopePopoutStore } from '../stores/scopePopoutStore'
-import { useVisualizerSettingsStore } from '../stores/visualizerSettingsStore'
 import { logMemoryDiagnosticsEvent } from '../utils/memoryDiagnostics'
 import {
   captureTitleBarSample,
@@ -132,7 +129,6 @@ function getBlinkResourceUsage(): MemoryDiagnosticsBlinkResourceUsageSnapshot | 
 }
 
 export function useMemoryDiagnosticsBridge(): void {
-  const miniVisualizerModeRef = useRef<string>('unknown')
   const diagnosticsEnabledRef = useRef(false)
   const titleBarSampleRef = useRef<MemoryDiagnosticsTitleBarSampleSnapshot>(createEmptyTitleBarSample())
   const titleBarPeaksRef = useRef<MemoryDiagnosticsTitleBarPeakSnapshot>(createEmptyTitleBarPeaks())
@@ -169,26 +165,6 @@ export function useMemoryDiagnosticsBridge(): void {
     }
     return refreshTitleBarSample(true)
   }
-
-  useEffect(() => {
-    let isMounted = true
-
-    void window.electronAPI.miniPlayer.getWindowState().then((state) => {
-      if (!isMounted) return
-      miniVisualizerModeRef.current = state.visualizerMode
-    }).catch(() => {
-      miniVisualizerModeRef.current = 'unknown'
-    })
-
-    const unsubscribe = window.electronAPI.miniPlayer.onWindowState((state) => {
-      miniVisualizerModeRef.current = state.visualizerMode
-    })
-
-    return () => {
-      isMounted = false
-      unsubscribe()
-    }
-  }, [])
 
   useEffect(() => {
     let disposed = false
@@ -255,7 +231,6 @@ export function useMemoryDiagnosticsBridge(): void {
         const audioSnapshot = audioEngine.getDiagnosticsSnapshot()
         const playerState = usePlayerStore.getState()
         const playerDiagnostics = getPlayerDiagnosticsSnapshot()
-        const visualizerState = useVisualizerSettingsStore.getState()
         const librarySnapshot = getLibraryDiagnosticsSnapshot()
         const nextTrack = playerState.getResolvedNextTrack()
         const diagnosticsSnapshot: MemoryDiagnosticsRendererSnapshot = {
@@ -327,19 +302,6 @@ export function useMemoryDiagnosticsBridge(): void {
           audio: {
             ...audioSnapshot
           },
-          visualizer: {
-            isRunning: visualizerState.isRunning,
-            fftSize: visualizerState.fftSize,
-            spectrogramFftSize: visualizerState.spectrogramFftSize,
-            hiddenScopeCount: visualizerState.hiddenScopes.length,
-            activeScopeCount: visualizerState.scopeOrder.length - visualizerState.hiddenScopes.length,
-            openScopes: Object.entries(useScopePopoutStore.getState().state)
-              .filter(([, isOpen]) => Boolean(isOpen))
-              .map(([scope]) => scope as ScopeKind),
-            activeScopes: visualizerState.scopeOrder.filter((scope) => !visualizerState.hiddenScopes.includes(scope)),
-            miniVisualizerMode: miniVisualizerModeRef.current
-          },
-          scopePopouts: { ...useScopePopoutStore.getState().state },
           library: {
             totalTrackCount: librarySnapshot.totalTrackCount,
             visibleTrackCount: librarySnapshot.visibleTrackCount,

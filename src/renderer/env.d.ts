@@ -1,7 +1,5 @@
 /// <reference types="vite/client" />
-import type { NotchAPI } from '../types/notch'
 
-import { VisualizerDSP } from './audio/native/visualizer-dsp'
 import type {
     LocalPcmDecodeLimitRefusal,
     StaticTrackWaveformResult,
@@ -9,8 +7,6 @@ import type {
 import type {
     MiniPlayerCommand,
     MiniPlayerSnapshot,
-    MiniPlayerVisualizerMode,
-    MiniPlayerVisualizerStreamChunk,
     MiniPlayerWindowState
 } from '../types/miniPlayer'
 import type {
@@ -18,40 +14,6 @@ import type {
     LyricsPopoutSnapshot,
     LyricsPopoutWindowState
 } from '../types/lyricsPopout'
-import type {
-    ScopeKind,
-    ScopePopoutChunk,
-    ScopePopoutState
-} from '../types/scopePopout'
-import type {
-  LocalApiStatus
-} from '../types/localApi'
-import type {
-  CompanionApiRendererCommand,
-  CompanionApiScope
-} from '../types/companionApi'
-import type {
-  PhoneRemoteClientKind,
-  PhoneRemotePairedDevice,
-  PhoneRemotePairingTicket,
-  PhoneRemotePendingPairingRequest,
-  PhoneRemoteStatus
-} from '../types/phoneRemote'
-import type { PhoneSyncConflictResolution } from '../types/phoneSync'
-import type {
-  ParallaxAudioChunk,
-  ParallaxDiscoveryEvent,
-  ParallaxHostStreamStartOptions,
-  ParallaxHostNextStreamStartOptions,
-  ParallaxHostTimelinePublishOptions,
-  ParallaxOutputLatencyMetrics,
-  ParallaxPairedSink,
-  ParallaxSinkTelemetry,
-  ParallaxStatus,
-  ParallaxStreamInfo,
-  ParallaxTimelineEvent,
-  ParallaxTimelineState
-} from '../types/parallax'
 import type {
     HrtfProfileBytesResult,
     HrtfProfileCandidateResult,
@@ -93,8 +55,6 @@ import type {
     NativeAudioPlaybackSnapshot,
     NativeAudioTrackLoadResult,
     NativeAudioTrackMetadata,
-    NativeAudioVisualizerTapDemand,
-    NativeAudioVisualizerChunk
 } from '../types/nativeAudio'
 import type {
     ProgressiveAudioLoadProgress,
@@ -221,8 +181,6 @@ type LocalAudioPcmDecodeResponse = LocalAudioPcmDecodeResult | LocalPcmDecodeLim
 
 declare global {
     interface Window {
-        visualizerAPI: VisualizerDSP | null
-        visualizerAddonStatus: { available: boolean; reason: string | null }
         nativeAudioAPI: {
             initialize: () => Promise<NativeAudioCapabilities>
             getCapabilities: () => Promise<NativeAudioCapabilities>
@@ -240,8 +198,6 @@ declare global {
             getPlaybackSnapshot: () => Promise<NativeAudioPlaybackSnapshot>
             getNativeAudioDiagnosticReport: () => Promise<NativeAudioDiagnosticReport>
             getBufferMemoryStats: () => Promise<AudioBufferMemoryStats>
-            setVisualizerTapDemand: (demand: NativeAudioVisualizerTapDemand) => Promise<void>
-            flushVisualizerChunks: () => NativeAudioVisualizerChunk[]
             onEvent: (callback: (event: NativeAudioEvent) => void) => () => void
         }
         electronAPI: {
@@ -270,16 +226,13 @@ declare global {
                 close: () => Promise<void>
                 getWindowState: () => Promise<MiniPlayerWindowState>
                 isCursorInsideWindow: () => Promise<boolean>
-                setVisualizerMode: (mode: MiniPlayerVisualizerMode) => Promise<MiniPlayerWindowState>
                 toggleAlwaysOnTop: () => Promise<MiniPlayerWindowState>
                 getSnapshot: () => Promise<MiniPlayerSnapshot | null>
                 publishSnapshot: (snapshot: MiniPlayerSnapshot) => void
-                publishVisualizerChunk: (chunk: MiniPlayerVisualizerStreamChunk) => void
                 sendCommand: (command: MiniPlayerCommand) => void
                 onSnapshot: (callback: (snapshot: MiniPlayerSnapshot) => void) => () => void
                 onCommand: (callback: (command: MiniPlayerCommand) => void) => () => void
                 onWindowState: (callback: (state: MiniPlayerWindowState) => void) => () => void
-                onVisualizerChunk: (callback: (chunk: MiniPlayerVisualizerStreamChunk) => void) => () => void
             }
             lyricsPopout: {
                 open: () => Promise<void>
@@ -291,14 +244,6 @@ declare global {
                 onSnapshot: (callback: (snapshot: LyricsPopoutSnapshot) => void) => () => void
                 onCommand: (callback: (command: LyricsPopoutCommand) => void) => () => void
                 onWindowState: (callback: (state: LyricsPopoutWindowState) => void) => () => void
-            }
-            scopePopout: {
-                open: (scope: ScopeKind) => Promise<ScopePopoutState>
-                recall: (scope: ScopeKind) => Promise<ScopePopoutState>
-                getState: () => Promise<ScopePopoutState>
-                publishChunk: (chunk: ScopePopoutChunk) => void
-                onState: (callback: (state: ScopePopoutState) => void) => () => void
-                onChunk: (callback: (chunk: ScopePopoutChunk) => void) => () => void
             }
             platform: NodeJS.Platform
             getAppVersion: () => Promise<string>

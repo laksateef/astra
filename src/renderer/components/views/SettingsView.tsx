@@ -29,7 +29,6 @@ import {
   useAudioSettingsStore,
   type ReplayGainMode
 } from '../../stores/audioSettingsStore'
-import { useVisualizerSettingsStore } from '../../stores/visualizerSettingsStore'
 import { useLyricsStore } from '../../stores/lyricsStore'
 import { useLyricsDisplaySettingsStore } from '../../stores/lyricsDisplaySettingsStore'
 import { useUpdateStore } from '../../stores/updateStore'
@@ -65,7 +64,6 @@ import {
   resetThemeSettings,
   resetTrackRatings,
 } from '../settings/resetActions'
-import type { MiniPlayerVisualizerMode } from '../../../types/miniPlayer'
 import { LRCLIB_OFFICIAL_BASE_URL } from '../../../types/lyrics'
 import type { AppBuildInfo } from '../../../types/appBuildInfo'
 import type { DesktopIntegrationPrefs } from '../../../types/desktopIntegration'
@@ -119,11 +117,6 @@ const REPLAYGAIN_OPTIONS: readonly SettingsSegmentedOption<ReplayGainSelectorVal
   { value: 'album', label: 'Album' },
 ]
 
-const MINI_PLAYER_VISUALIZER_OPTIONS: readonly SettingsSegmentedOption<MiniPlayerVisualizerMode>[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'oscilloscope', label: 'Oscilloscope' },
-  { value: 'spectrum', label: 'Spectrum' },
-]
 
 const JUMP_TO_PLAYING_OPTIONS: readonly SettingsSegmentedOption<JumpToPlayingDestination>[] = [
   { value: 'smart-source', label: 'Smart Source' },
@@ -291,10 +284,6 @@ export default function SettingsView() {
     setCoverArtAccentMethod,
     resetToDefault: resetThemeToDefault,
   } = useThemeStore()
-  const {
-    isRunning,
-    setIsRunning,
-  } = useVisualizerSettingsStore()
   const replayGainScanEnabled = useAudioSettingsStore((state) => state.replayGainScanEnabled)
   const setReplayGainScanEnabled = useAudioSettingsStore((state) => state.setReplayGainScanEnabled)
   const replayGainMode = useAudioSettingsStore((state) => state.replayGainMode)
@@ -378,7 +367,6 @@ export default function SettingsView() {
     revealPreviousLog: revealPreviousLibraryDiagnosticsLog,
   } = useLibraryDiagnosticsStore()
   const [accentInputValue, setAccentInputValue] = useState(resolvedTokens.accent)
-  const [miniPlayerVisualizerMode, setMiniPlayerVisualizerMode] = useState<MiniPlayerVisualizerMode>('off')
   const [infoFeedback, setInfoFeedback] = useState('')
   const [infoFeedbackTone, setInfoFeedbackTone] = useState<'success' | 'error'>('success')
   const [sleepTimerCustomMinutesInput, setSleepTimerCustomMinutesInput] = useState(
@@ -737,7 +725,7 @@ export default function SettingsView() {
     {
       id: 'reset-all',
       title: 'Reset All Settings',
-      description: 'Reset theme, audio, integrations, EQ, and visualizer settings.',
+      description: 'Reset theme, audio, integrations, and EQ settings.',
       buttonLabel: 'Reset All Settings',
       confirmTitle: 'Reset All Renderer Settings',
       confirmMessage: 'This clears all renderer settings but keeps your library data and folders.',
@@ -955,24 +943,6 @@ export default function SettingsView() {
     }
   }, [])
 
-  useEffect(() => {
-    let isMounted = true
-
-    void window.electronAPI.miniPlayer.getWindowState().then((state) => {
-      if (!isMounted) return
-      setMiniPlayerVisualizerMode(state.visualizerMode)
-    })
-
-    const unsubscribe = window.electronAPI.miniPlayer.onWindowState((state) => {
-      setMiniPlayerVisualizerMode(state.visualizerMode)
-    })
-
-    return () => {
-      isMounted = false
-      unsubscribe()
-    }
-  }, [])
-
   const executeResetAction = async (actionId: ResetActionId): Promise<void> => {
     const action = resetActionMap.get(actionId)
     if (!action) return
@@ -1008,13 +978,6 @@ export default function SettingsView() {
 
   const openExternalLink = (url: string) => {
     window.open(url, '_blank', 'noopener,noreferrer')
-  }
-
-  const handleMiniPlayerVisualizerModeChange = (mode: MiniPlayerVisualizerMode) => {
-    setMiniPlayerVisualizerMode(mode)
-    void window.electronAPI.miniPlayer.setVisualizerMode(mode).then((state) => {
-      setMiniPlayerVisualizerMode(state.visualizerMode)
-    })
   }
 
   const copyInfoToClipboard = async (value: string, label: string) => {
@@ -1669,40 +1632,6 @@ export default function SettingsView() {
           </section>
             )}
 
-            {activeSectionId === 'analyzer' && (
-            <section className="settings-section settings-section-panel">
-            <div className="settings-section-head">
-              <h3>Analyzer</h3>
-            </div>
-            <div className="settings-cards">
-              <div className="settings-card">
-                <div className="settings-card-label">Visualizer</div>
-                <div className="settings-grid">
-                  <div className="settings-field">
-                    <span className="settings-field-label">Mini Player Visualizer</span>
-                    <SettingsSegmentedControl
-                      ariaLabel="Mini player visualizer"
-                      fullWidth
-                      options={MINI_PLAYER_VISUALIZER_OPTIONS}
-                      value={miniPlayerVisualizerMode}
-                      onChange={handleMiniPlayerVisualizerModeChange}
-                    />
-                  </div>
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Visualizer</span>
-                    <button
-                      className={`settings-toggle ${isRunning ? 'active' : ''}`}
-                      onClick={() => setIsRunning(!isRunning)}
-                    >
-                      {isRunning ? 'Running' : 'Paused'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-            )}
-
             {activeSectionId === 'audio' && (
             <section className="settings-section settings-section-panel">
             <div className="settings-section-head">
@@ -2105,7 +2034,7 @@ export default function SettingsView() {
                 <div className="settings-card-label">Activity Indicator</div>
                 <div className="settings-grid">
                   <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Scope Rail Activity Indicator</span>
+                    <span className="settings-field-label">Title Bar Activity Indicator</span>
                     <button
                       className={`settings-toggle ${activityIndicatorExperimentEnabled ? 'active' : ''}`}
                       onClick={() => setActivityIndicatorExperimentEnabled(!activityIndicatorExperimentEnabled)}
@@ -2114,7 +2043,7 @@ export default function SettingsView() {
                     </button>
                   </div>
                   <p className="settings-note">
-                    Replaces the scope editor rail dot with an adaptive 5x5 activity indicator for playback, scans, syncs, and transient background work.
+                    Shows an adaptive 5x5 activity indicator in the title bar for playback, scans, syncs, and transient background work.
                   </p>
                 </div>
               </div>
@@ -2519,7 +2448,7 @@ export default function SettingsView() {
                         </button>
                       </div>
                       <div className="settings-field settings-field-inline">
-                        <span className="settings-field-label">Disable Analysis/EQ Taps</span>
+                        <span className="settings-field-label">Disable EQ Analyser Tap</span>
                         <button
                           className={`settings-toggle ${disableStandardAnalysisGraphDev ? 'active' : ''}`}
                           onClick={() => setDisableStandardAnalysisGraphDev(!disableStandardAnalysisGraphDev)}
@@ -2532,7 +2461,7 @@ export default function SettingsView() {
                       When gapless prebuffer is disabled, Astra stops preloading the next track and clears scheduled handoffs so you can compare memory growth without gapless-style buffering.
                     </p>
                     <p className="settings-note">
-                      When analysis and EQ taps are disabled, Astra bypasses the standard post-EQ analyser and analysis-worklet branches while keeping normal playback and EQ filters active.
+                      When the EQ analyser tap is disabled, Astra bypasses the standard post-EQ analyser while keeping normal playback and EQ filters active.
                     </p>
                   </>
                 ) : (

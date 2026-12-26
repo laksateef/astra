@@ -33,11 +33,6 @@ export type WaveformTimeDisplayMode = MiniPlayerTimeDisplayMode
 export type HomeGreetingTextMode = 'messages' | 'clock' | 'binary-clock' | 'off'
 export type JumpToPlayingDestination = 'smart-source' | 'library-tracks' | 'album' | 'artist' | 'queue'
 export type TransportInfoLineMode = 'output' | 'album' | 'hidden'
-export const DEFAULT_ANALYZER_HEIGHT_PX = 196
-export const MIN_ANALYZER_HEIGHT_PX = 144
-export const MAX_ANALYZER_HEIGHT_PX = 320
-export const ANALYZER_HEIGHT_STORAGE_KEY = 'astra-analyzer-height-px'
-export const ANALYZER_RACK_VISIBILITY_STORAGE_KEY = 'astra-show-analyzer-rack'
 export const MIN_UI_SCALE_PERCENT = 80
 export const DEFAULT_UI_SCALE_PERCENT = 100
 export const MAX_UI_SCALE_PERCENT = 125
@@ -218,17 +213,6 @@ function areTrackDragDropTargetsEqual(
 
 export const WAVEFORM_TIME_DISPLAY_MODE_STORAGE_KEY = 'astra-waveform-time-display-mode'
 
-export function normalizeAnalyzerHeightPx(value: unknown): number {
-  if (value == null) return DEFAULT_ANALYZER_HEIGHT_PX
-  if (typeof value === 'string' && value.trim().length === 0) return DEFAULT_ANALYZER_HEIGHT_PX
-
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) return DEFAULT_ANALYZER_HEIGHT_PX
-
-  const snapped = Math.round(numeric / 4) * 4
-  return Math.min(MAX_ANALYZER_HEIGHT_PX, Math.max(MIN_ANALYZER_HEIGHT_PX, snapped))
-}
-
 export function normalizeUIScalePercent(value: unknown): number {
   if (value == null) return DEFAULT_UI_SCALE_PERCENT
   if (typeof value === 'string' && value.trim().length === 0) return DEFAULT_UI_SCALE_PERCENT
@@ -279,38 +263,6 @@ function readWaveformTimeDisplayModePreference(): WaveformTimeDisplayMode {
 function persistWaveformTimeDisplayModePreference(mode: WaveformTimeDisplayMode): void {
   try {
     localStorage.setItem(WAVEFORM_TIME_DISPLAY_MODE_STORAGE_KEY, mode)
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
-function readAnalyzerHeightPreference(): number {
-  try {
-    return normalizeAnalyzerHeightPx(localStorage.getItem(ANALYZER_HEIGHT_STORAGE_KEY))
-  } catch {
-    return DEFAULT_ANALYZER_HEIGHT_PX
-  }
-}
-
-function persistAnalyzerHeightPreference(heightPx: number): void {
-  try {
-    localStorage.setItem(ANALYZER_HEIGHT_STORAGE_KEY, String(normalizeAnalyzerHeightPx(heightPx)))
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
-function readAnalyzerRackVisibilityPreference(): boolean {
-  try {
-    return localStorage.getItem(ANALYZER_RACK_VISIBILITY_STORAGE_KEY) !== '0'
-  } catch {
-    return true
-  }
-}
-
-function persistAnalyzerRackVisibilityPreference(visible: boolean): void {
-  try {
-    localStorage.setItem(ANALYZER_RACK_VISIBILITY_STORAGE_KEY, visible ? '1' : '0')
   } catch {
     // Ignore storage failures and continue with in-memory preference.
   }
@@ -440,8 +392,6 @@ function persistTransportInfoLineModePreference(mode: TransportInfoLineMode): vo
 }
 
 const initialWaveformTimeDisplayMode = readWaveformTimeDisplayModePreference()
-const initialAnalyzerHeightPx = readAnalyzerHeightPreference()
-const initialAnalyzerRackVisible = readAnalyzerRackVisibilityPreference()
 const initialUIScalePercent = readUIScalePreference()
 const initialHomeGreetingTextMode = readHomeGreetingTextModePreference()
 const initialPlaylistOverviewAdaptiveHeaderEnabled = readPlaylistOverviewAdaptiveHeaderPreference()
@@ -468,10 +418,7 @@ interface UIStore {
   showLyricsShelf: boolean
   lyricsShelfExpanded: boolean
   fullscreenLyricsVisible: boolean
-  isAnalyzerEditMode: boolean
-  isAnalyzerRackVisible: boolean
   isFullscreen: boolean
-  analyzerHeightPx: number
   uiScalePercent: number
   homeGreetingTextMode: HomeGreetingTextMode
   playlistOverviewAdaptiveHeaderEnabled: boolean
@@ -506,17 +453,8 @@ interface UIStore {
   closeLyricsShelf: () => void
   setFullscreenLyricsVisible: (visible: boolean) => void
   toggleFullscreenLyricsVisible: () => void
-  openAnalyzerEditMode: () => void
-  closeAnalyzerEditMode: () => void
-  toggleAnalyzerEditMode: () => void
-  showAnalyzerRack: () => void
-  hideAnalyzerRack: () => void
-  toggleAnalyzerRack: () => void
   registerFullscreenEntryGuard: (guard: () => boolean) => () => void
   setFullscreen: (fs: boolean) => void
-  setAnalyzerHeightPx: (heightPx: number) => void
-  resetAnalyzerHeightPx: () => void
-  resetAnalyzerRackPreferences: () => void
   setUIScalePercent: (percent: number) => void
   resetUIScalePercent: () => void
   setHomeGreetingTextMode: (mode: HomeGreetingTextMode) => void
@@ -581,10 +519,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   showLyricsShelf: false,
   lyricsShelfExpanded: false,
   fullscreenLyricsVisible: false,
-  isAnalyzerEditMode: false,
-  isAnalyzerRackVisible: initialAnalyzerRackVisible,
   isFullscreen: false,
-  analyzerHeightPx: initialAnalyzerHeightPx,
   uiScalePercent: initialUIScalePercent,
   homeGreetingTextMode: initialHomeGreetingTextMode,
   playlistOverviewAdaptiveHeaderEnabled: initialPlaylistOverviewAdaptiveHeaderEnabled,
@@ -729,28 +664,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
   toggleFullscreenLyricsVisible: () => set((state) => ({
     fullscreenLyricsVisible: !state.fullscreenLyricsVisible
   })),
-  openAnalyzerEditMode: () => set({ isAnalyzerEditMode: true }),
-  closeAnalyzerEditMode: () => set({ isAnalyzerEditMode: false }),
-  toggleAnalyzerEditMode: () => set((s) => ({ isAnalyzerEditMode: !s.isAnalyzerEditMode })),
-  showAnalyzerRack: () => {
-    persistAnalyzerRackVisibilityPreference(true)
-    set({ isAnalyzerRackVisible: true })
-  },
-  hideAnalyzerRack: () => {
-    persistAnalyzerRackVisibilityPreference(false)
-    set({
-      isAnalyzerRackVisible: false,
-      isAnalyzerEditMode: false,
-    })
-  },
-  toggleAnalyzerRack: () => set((s) => {
-    const nextVisible = !s.isAnalyzerRackVisible
-    persistAnalyzerRackVisibilityPreference(nextVisible)
-    return {
-      isAnalyzerRackVisible: nextVisible,
-      isAnalyzerEditMode: nextVisible ? s.isAnalyzerEditMode : false,
-    }
-  }),
   registerFullscreenEntryGuard: (guard) => {
     fullscreenEntryGuards.add(guard)
     return () => { fullscreenEntryGuards.delete(guard) }
@@ -769,25 +682,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
 
     useMetadataEditorStore.getState().closePanel()
     useLyricsEditorStore.getState().closePanel()
-    set({ isAnalyzerEditMode: false, isFullscreen: true })
-  },
-  setAnalyzerHeightPx: (heightPx) => {
-    const nextHeightPx = normalizeAnalyzerHeightPx(heightPx)
-    persistAnalyzerHeightPreference(nextHeightPx)
-    set({ analyzerHeightPx: nextHeightPx })
-  },
-  resetAnalyzerHeightPx: () => {
-    persistAnalyzerHeightPreference(DEFAULT_ANALYZER_HEIGHT_PX)
-    set({ analyzerHeightPx: DEFAULT_ANALYZER_HEIGHT_PX })
-  },
-  resetAnalyzerRackPreferences: () => {
-    persistAnalyzerRackVisibilityPreference(true)
-    persistAnalyzerHeightPreference(DEFAULT_ANALYZER_HEIGHT_PX)
-    set({
-      isAnalyzerRackVisible: true,
-      isAnalyzerEditMode: false,
-      analyzerHeightPx: DEFAULT_ANALYZER_HEIGHT_PX,
-    })
+    set({isFullscreen: true })
   },
   setUIScalePercent: (percent) => {
     const nextScalePercent = normalizeUIScalePercent(percent)

@@ -21,7 +21,7 @@ function createSnapshot(overrides: Partial<MiniPlayerSnapshot> = {}): MiniPlayer
       isFavorite: true,
     },
     timeDisplayMode: 'remaining',
-    visualizerLineColor: '#0097ff',
+    accentColor: '#0097ff',
     ...overrides,
   }
 }

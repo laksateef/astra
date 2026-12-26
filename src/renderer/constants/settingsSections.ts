@@ -45,11 +45,6 @@ export const SETTINGS_SECTIONS = [
     ]
   },
   {
-    id: 'analyzer',
-    label: 'Analyzer',
-    keywords: ['fft', 'visualizer', 'pitch lock', 'oscilloscope', 'spectrum', 'equalizer', 'eq', 'waveform']
-  },
-  {
     id: 'audio',
     label: 'Audio Output',
     keywords: ['output', 'device', 'routing', 'delay', 'channel', 'sample rate', 'bit depth', 'buffer', 'latency', 'spatial', 'binaural', 'hrtf', 'headphones', 'speaker room', 'virtual speakers', 'upmix', 'surround']
@@ -77,7 +72,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'experimental',
     label: 'Experimental',
-    keywords: ['experimental', 'beta', 'preview', 'graph', 'relationships', 'artists', 'visualization', 'network', 'integrity', 'scan', 'flac', 'quality', 'activity', 'indicator', 'scope rail', 'stats', 'listening history', 'play count']
+    keywords: ['experimental', 'beta', 'preview', 'graph', 'relationships', 'artists', 'visualization', 'network', 'integrity', 'scan', 'flac', 'quality', 'activity', 'indicator', 'title bar', 'stats', 'listening history', 'play count']
   },
   {
     id: 'info',

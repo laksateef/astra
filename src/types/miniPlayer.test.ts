@@ -41,7 +41,7 @@ function createSnapshot(
     repeat: 'none',
     outputDeviceLabel: 'Test Output',
     timeDisplayMode: DEFAULT_MINI_PLAYER_TIME_DISPLAY_MODE,
-    visualizerLineColor: '#38bdf8',
+    accentColor: '#38bdf8',
     currentTrack: createTrackSnapshot(),
     ...overrides
   }
@@ -92,10 +92,10 @@ test('mergeMiniPlayerSnapshots preserves artwork for the same track when the nex
 })
 
 test('mergeMiniPlayerSnapshots preserves the latest resolved accent', () => {
-  const previous = createSnapshot({ visualizerLineColor: '#38bdf8' })
-  const next = createSnapshot({ visualizerLineColor: '#ef4444' })
+  const previous = createSnapshot({ accentColor: '#38bdf8' })
+  const next = createSnapshot({ accentColor: '#ef4444' })
 
-  assert.equal(mergeMiniPlayerSnapshots(previous, next).visualizerLineColor, '#ef4444')
+  assert.equal(mergeMiniPlayerSnapshots(previous, next).accentColor, '#ef4444')
 })
 
 test('selectMiniPlayerTrackArtworkData ignores stale artwork resolved for a different track', () => {

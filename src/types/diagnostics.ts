@@ -1,5 +1,4 @@
 import type { PlaybackOutputMode } from './nativeAudio'
-import type { ScopeKind, ScopePopoutState } from './scopePopout'
 import type { AppMemoryFootprintSource } from '../shared/processMemoryFootprint'
 
 export type MemoryDiagnosticsSnapshotReason = 'timer' | 'event' | 'startup'
@@ -41,18 +40,6 @@ export interface MemoryDiagnosticsAudioSnapshot {
   remoteBufferedFrames: number
   remoteAnalyzedFrames: number
   normalizationApproximate: boolean
-  visualizerConsumerCount: number
-  activeVisualizerScopes: ScopeKind[]
-  activeMiniVisualizerModes: Array<'spectrum' | 'oscilloscope'>
-  pendingOscilloscopeChunks: number
-  pendingSpectrumChunks: number
-  pendingSpectrogramChunks: number
-  pendingVectorscopeChunks: number
-  pendingVUMeterChunks: number
-  pendingLUFSMeterChunks: number
-  pendingWaveformChunks: number
-  pendingMiniVisualizerChunks: number
-  pendingVisualizerChunksTotal: number
 }
 
 export interface MemoryDiagnosticsQueueSnapshot {
@@ -66,17 +53,6 @@ export interface MemoryDiagnosticsQueueSnapshot {
   distinctRetainedTrackCount: number
   retainedArtworkTrackCount: number
   retainedArtworkDataBytes: number
-}
-
-export interface MemoryDiagnosticsVisualizerSnapshot {
-  isRunning: boolean
-  fftSize: number
-  spectrogramFftSize: number
-  hiddenScopeCount: number
-  activeScopeCount: number
-  openScopes: ScopeKind[]
-  activeScopes: ScopeKind[]
-  miniVisualizerMode: string
 }
 
 export interface MemoryDiagnosticsLibrarySnapshot {
@@ -267,8 +243,6 @@ export interface MemoryDiagnosticsRendererSnapshot {
   remoteLoad: MemoryDiagnosticsRemoteLoadSnapshot | null
   queue: MemoryDiagnosticsQueueSnapshot
   audio: MemoryDiagnosticsAudioSnapshot
-  visualizer: MemoryDiagnosticsVisualizerSnapshot
-  scopePopouts: ScopePopoutState
   library: MemoryDiagnosticsLibrarySnapshot
   caches: MemoryDiagnosticsCacheSnapshot
 }

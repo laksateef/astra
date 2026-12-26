@@ -3,7 +3,6 @@ import type { AppBuildInfo } from '../../../types/appBuildInfo'
 import { useUpdateStore } from '../../stores/updateStore'
 import { useUIStore } from '../../stores/uiStore'
 import { useAstraActivity } from '../../hooks/useAstraActivity'
-import { useMediaQuery } from '../../hooks/useMediaQuery'
 import {
   captureTitleBarPerformanceSample,
   createEmptyTitleBarPerformanceSample,
@@ -17,7 +16,6 @@ import AstraLogo from '../icons/AstraLogo'
 const ASTRA_SUPPORT_URL = 'https://ko-fi.com/boof2015'
 const FPS_SAMPLE_INTERVAL_MS = 1000
 const FPS_SAMPLE_WINDOW_MS = 200
-const ANALYZER_RAIL_COLLAPSE_QUERY = '(max-width: 1040px)'
 
 function formatMemoryMb(memoryMb: number | null, options: { zeroAsZeroMb?: boolean } = {}): string {
   if (memoryMb === null || !Number.isFinite(memoryMb)) return '\u2014'
@@ -55,12 +53,12 @@ function formatFailedPids(pids: readonly number[]): string {
   return pids.length > 4 ? `${shown}, +${pids.length - 4} more` : shown
 }
 
-function TitleBarActivityFallback({ rackVisible }: { rackVisible: boolean }) {
+function TitleBarActivity() {
   const activity = useAstraActivity()
 
   return (
     <span
-      className={`titlebar-activity-fallback ${rackVisible ? 'is-rack-visible' : 'is-rack-hidden'}`.trim()}
+      className="titlebar-activity"
       title={activity.note}
       aria-label={`Astra activity: ${activity.note}`}
     >
@@ -84,12 +82,9 @@ export default function TitleBar() {
   const updateAvailable = useUpdateStore((s) => s.updateAvailable)
   const openReleasesPage = useUpdateStore((s) => s.openReleasesPage)
   const activityIndicatorExperimentEnabled = useUIStore((s) => s.activityIndicatorExperimentEnabled)
-  const isAnalyzerRackVisible = useUIStore((s) => s.isAnalyzerRackVisible)
-  const analyzerRailCollapsed = useMediaQuery(ANALYZER_RAIL_COLLAPSE_QUERY)
   const platform = window.electronAPI?.platform ?? 'linux'
   const isMac = platform === 'darwin'
   const showTitlebarActivityIndicator = activityIndicatorExperimentEnabled
-    && (!isAnalyzerRackVisible || analyzerRailCollapsed)
 
   useEffect(() => {
     let isMounted = true
@@ -318,7 +313,7 @@ export default function TitleBar() {
         </button>
         <span>Astra</span>
         {showTitlebarActivityIndicator && (
-          <TitleBarActivityFallback rackVisible={isAnalyzerRackVisible} />
+          <TitleBarActivity />
         )}
         {appVersionLabel && (
           <span className="titlebar-version" title={appBuildTooltip}>

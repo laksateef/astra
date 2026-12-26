@@ -98,7 +98,6 @@ import {
   MINI_WINDOW_MIN_HEIGHT,
   MINI_WINDOW_MIN_WIDTH,
   loadMiniWindowPrefs,
-  normalizeMiniPlayerVisualizerMode,
   saveMiniWindowPrefs,
 } from './services/miniWindowPrefs'
 import {
@@ -129,7 +128,6 @@ import {
   mergeMiniPlayerSnapshots,
   type MiniPlayerCommand,
   type MiniPlayerSnapshot,
-  type MiniPlayerVisualizerStreamChunk,
   type MiniPlayerWindowPrefs,
   type MiniPlayerWindowState,
 } from '../types/miniPlayer'
@@ -157,14 +155,6 @@ import {
   type LyricsPopoutWindowPrefs,
   type LyricsPopoutWindowState,
 } from '../types/lyricsPopout'
-import {
-  DEFAULT_SCOPE_POPOUT_STATE,
-  SCOPE_KINDS,
-  isScopeKind,
-  type ScopeKind,
-  type ScopePopoutChunk,
-  type ScopePopoutState
-} from '../types/scopePopout'
 import {
   LRCLIB_OFFICIAL_BASE_URL,
   parseLrclibBaseUrl,
@@ -273,16 +263,6 @@ let hrtfProfileService: HrtfProfileService | null = null
 let miniWindow: BrowserWindow | null = null
 let lyricsPopoutWindow: BrowserWindow | null = null
 let appTray: Tray | null = null
-const scopePopoutWindows: Record<ScopeKind, BrowserWindow | null> = {
-  spectrum: null,
-  oscilloscope: null,
-  vectorscope: null,
-  spectrogram: null,
-  vumeter: null,
-  lufsmeter: null,
-  waveform: null,
-}
-let scopePopoutState: ScopePopoutState = { ...DEFAULT_SCOPE_POPOUT_STATE }
 let mainWindowPrefs: MainWindowPrefs | null = null
 let miniWindowPrefs: MiniPlayerWindowPrefs | null = null
 let lyricsPopoutWindowPrefs: LyricsPopoutWindowPrefs | null = null
@@ -293,9 +273,7 @@ let latestTrayMenuStateKey: string | null = null
 let trayMinuteRefreshTimer: ReturnType<typeof setTimeout> | null = null
 const pendingTrayRendererCommands = new TrayRendererCommandQueue()
 let latestMiniPlayerSnapshot: MiniPlayerSnapshot | null = null
-let latestMiniVisualizerChunk: MiniPlayerVisualizerStreamChunk | null = null
 let latestLyricsPopoutSnapshot: LyricsPopoutSnapshot | null = null
-const latestScopePopoutChunks: Partial<Record<ScopeKind, ScopePopoutChunk>> = {}
 let mainWindowPersistTimer: ReturnType<typeof setTimeout> | null = null
 let miniWindowPersistTimer: ReturnType<typeof setTimeout> | null = null
 let lyricsPopoutWindowPersistTimer: ReturnType<typeof setTimeout> | null = null
@@ -670,9 +648,6 @@ function getMemoryDiagnosticsProcessLabels(): Record<number, string> {
   registerWindowProcess('main_window', mainWindow)
   registerWindowProcess('mini_window', miniWindow)
   registerWindowProcess('lyrics_popout_window', lyricsPopoutWindow)
-  for (const scope of SCOPE_KINDS) {
-    registerWindowProcess(`scope_${scope}`, scopePopoutWindows[scope])
-  }
 
   return labels
 }
@@ -681,12 +656,7 @@ function getMemoryDiagnosticsWindowRoleSummary(): Record<string, unknown> {
   return {
     mainWindowOpen: Boolean(mainWindow && !mainWindow.isDestroyed()),
     miniWindowOpen: Boolean(miniWindow && !miniWindow.isDestroyed()),
-    lyricsPopoutWindowOpen: Boolean(lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()),
-    scopeOpenCount: SCOPE_KINDS.reduce((count, scope) => {
-      const scopeWindow = getScopePopoutWindow(scope)
-      return count + (scopeWindow && !scopeWindow.isDestroyed() ? 1 : 0)
-    }, 0),
-    scopePopouts: getScopePopoutState()
+    lyricsPopoutWindowOpen: Boolean(lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed())
   }
 }
 
@@ -899,64 +869,6 @@ const lyricsService = new LyricsService({
   }
 })
 
-const SCOPE_POPOUT_DEFAULTS: Record<ScopeKind, {
-  title: string
-  width: number
-  height: number
-  minWidth: number
-  minHeight: number
-}> = {
-  spectrum: {
-    title: 'Astra Spectrum',
-    width: 760,
-    height: 320,
-    minWidth: 420,
-    minHeight: 220,
-  },
-  oscilloscope: {
-    title: 'Astra Oscilloscope',
-    width: 760,
-    height: 320,
-    minWidth: 420,
-    minHeight: 220,
-  },
-  vectorscope: {
-    title: 'Astra Vectorscope',
-    width: 440,
-    height: 440,
-    minWidth: 300,
-    minHeight: 300,
-  },
-  spectrogram: {
-    title: 'Astra Spectrogram',
-    width: 760,
-    height: 320,
-    minWidth: 420,
-    minHeight: 220,
-  },
-  vumeter: {
-    title: 'Astra VU Meter',
-    width: 480,
-    height: 240,
-    minWidth: 320,
-    minHeight: 180,
-  },
-  lufsmeter: {
-    title: 'Astra LUFS Meter',
-    width: 480,
-    height: 320,
-    minWidth: 112,
-    minHeight: 220,
-  },
-  waveform: {
-    title: 'Astra Waveform',
-    width: 760,
-    height: 320,
-    minWidth: 420,
-    minHeight: 220,
-  },
-}
-
 // Supported audio formats
 const AUDIO_EXTENSIONS = ['mp3', 'flac', 'wav', 'ogg', 'aac', 'm4a', 'opus', 'wma', 'aiff', 'alac', 'ape', 'wv', 'iamf', 'mp4']
 const AUDIO_EXTENSION_SET = new Set(AUDIO_EXTENSIONS.map((extension) => `.${extension}`))
@@ -1080,9 +992,8 @@ function getMiniWindowState(): MiniPlayerWindowState {
   const alwaysOnTop = isOpen
     ? miniWindow!.isAlwaysOnTop()
     : miniWindowPrefs?.alwaysOnTop ?? true
-  const visualizerMode = normalizeMiniPlayerVisualizerMode(miniWindowPrefs?.visualizerMode)
 
-  return { isOpen, alwaysOnTop, visualizerMode }
+  return { isOpen, alwaysOnTop }
 }
 
 function isTrayAvailable(): boolean {
@@ -1102,7 +1013,6 @@ function closeTransientPopoutWindows(): void {
   if (lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()) {
     lyricsPopoutWindow.close()
   }
-  closeAllScopePopoutWindows()
 }
 
 function hideMainWindowToTray(): void {
@@ -1407,79 +1317,6 @@ function getAppBuildInfo(): AppBuildInfo {
   }
 }
 
-function normalizeScopeKind(value: unknown): ScopeKind | null {
-  return isScopeKind(value) ? value : null
-}
-
-function getScopePopoutWindow(scope: ScopeKind): BrowserWindow | null {
-  const candidate = scopePopoutWindows[scope]
-  if (!candidate || candidate.isDestroyed()) {
-    return null
-  }
-  return candidate
-}
-
-function getScopePopoutState(): ScopePopoutState {
-  return { ...scopePopoutState }
-}
-
-function setScopePopoutOpenState(scope: ScopeKind, isOpen: boolean): void {
-  if (scopePopoutState[scope] === isOpen) return
-  scopePopoutState = {
-    ...scopePopoutState,
-    [scope]: isOpen
-  }
-  broadcastScopePopoutState()
-}
-
-function resolveScopePopoutPosition(scope: ScopeKind): Pick<Electron.BrowserWindowConstructorOptions, 'x' | 'y'> {
-  const main = mainWindow
-  if (!main || main.isDestroyed()) {
-    return {}
-  }
-
-  const defaults = SCOPE_POPOUT_DEFAULTS[scope]
-  const bounds = main.getBounds()
-  const offsets: Record<ScopeKind, { x: number; y: number }> = {
-    spectrum: { x: 52, y: 56 },
-    oscilloscope: { x: 88, y: 88 },
-    vectorscope: { x: 120, y: 120 },
-    spectrogram: { x: 152, y: 152 },
-    vumeter: { x: 184, y: 184 },
-    lufsmeter: { x: 216, y: 216 },
-    waveform: { x: 248, y: 248 },
-  }
-
-  const targetX = bounds.x + offsets[scope].x
-  const targetY = bounds.y + offsets[scope].y
-  const matchingDisplay = screen.getDisplayMatching({
-    x: targetX,
-    y: targetY,
-    width: defaults.width,
-    height: defaults.height,
-  })
-  const workArea = matchingDisplay.workArea
-
-  return {
-    x: Math.max(workArea.x, Math.min(targetX, workArea.x + workArea.width - defaults.width)),
-    y: Math.max(workArea.y, Math.min(targetY, workArea.y + workArea.height - defaults.height)),
-  }
-}
-
-function broadcastScopePopoutState(): void {
-  const payload = getScopePopoutState()
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('scope-popout:state', payload)
-  }
-
-  for (const scope of SCOPE_KINDS) {
-    const scopeWindow = getScopePopoutWindow(scope)
-    if (scopeWindow) {
-      scopeWindow.webContents.send('scope-popout:state', payload)
-    }
-  }
-}
-
 function parseMetaBoolean(value: string | null, fallback: boolean): boolean {
   if (value === '1') return true
   if (value === '0') return false
@@ -1611,98 +1448,6 @@ function normalizeLyricsImportFormat(rawFormat: unknown): LyricsFormat {
   return rawFormat === 'xlrc' || rawFormat === 'plain' || rawFormat === 'lrc' ? rawFormat : 'lrc'
 }
 
-async function createScopePopoutWindow(scope: ScopeKind): Promise<void> {
-  const existing = getScopePopoutWindow(scope)
-  if (existing) {
-    if (existing.isMinimized()) {
-      existing.restore()
-    }
-    existing.focus()
-    setScopePopoutOpenState(scope, true)
-    return
-  }
-
-  const defaults = SCOPE_POPOUT_DEFAULTS[scope]
-  const position = resolveScopePopoutPosition(scope)
-
-  const scopeWindow = new BrowserWindow({
-    width: defaults.width,
-    height: defaults.height,
-    minWidth: defaults.minWidth,
-    minHeight: defaults.minHeight,
-    frame: false,
-    transparent: false,
-    backgroundColor: '#05070c',
-    autoHideMenuBar: true,
-    resizable: true,
-    maximizable: false,
-    fullscreenable: false,
-    title: defaults.title,
-    ...position,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true,
-      nodeIntegration: false,
-      backgroundThrottling: false
-    }
-  })
-  scopePopoutWindows[scope] = scopeWindow
-  setScopePopoutOpenState(scope, true)
-  logMemoryDiagnosticsMainEvent('window_opened', {
-    windowType: 'scope_popout',
-    scope
-  })
-
-  scopeWindow.on('ready-to-show', () => {
-    scopeWindow.show()
-  })
-
-  scopeWindow.on('closed', () => {
-    scopePopoutWindows[scope] = null
-    setScopePopoutOpenState(scope, false)
-    logMemoryDiagnosticsMainEvent('window_closed', {
-      windowType: 'scope_popout',
-      scope
-    })
-  })
-
-  scopeWindow.webContents.on('did-finish-load', () => {
-    const latestChunk = latestScopePopoutChunks[scope]
-    if (latestChunk) {
-      scopeWindow.webContents.send('scope-popout:chunk', latestChunk)
-    }
-    broadcastScopePopoutState()
-  })
-
-  if (isDev && process.env['ELECTRON_RENDERER_URL']) {
-    await scopeWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}?window=scope-popout&scope=${scope}`)
-  } else {
-    await scopeWindow.loadFile(join(__dirname, '../renderer/index.html'), {
-      query: { window: 'scope-popout', scope }
-    })
-  }
-}
-
-function recallScopePopoutWindow(scope: ScopeKind): void {
-  const scopeWindow = getScopePopoutWindow(scope)
-  if (scopeWindow) {
-    scopeWindow.close()
-    return
-  }
-
-  setScopePopoutOpenState(scope, false)
-}
-
-function closeAllScopePopoutWindows(): void {
-  for (const scope of SCOPE_KINDS) {
-    const scopeWindow = getScopePopoutWindow(scope)
-    if (scopeWindow) {
-      scopeWindow.close()
-    }
-  }
-}
-
 function applyRuntimeIconImage(image: Electron.NativeImage): void {
   if (process.platform === 'darwin') {
     app.dock?.setIcon(image)
@@ -1719,13 +1464,6 @@ function applyRuntimeIconImage(image: Electron.NativeImage): void {
 
   if (lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()) {
     lyricsPopoutWindow.setIcon(image)
-  }
-
-  for (const scope of SCOPE_KINDS) {
-    const scopeWindow = getScopePopoutWindow(scope)
-    if (scopeWindow) {
-      scopeWindow.setIcon(image)
-    }
   }
 }
 
@@ -2818,14 +2556,12 @@ function schedulePersistMainWindowPrefs(): void {
 function captureMiniWindowPrefs(): MiniPlayerWindowPrefs | null {
   if (!miniWindow || miniWindow.isDestroyed()) return null
   const bounds = miniWindow.getBounds()
-  const visualizerMode = normalizeMiniPlayerVisualizerMode(miniWindowPrefs?.visualizerMode)
   return {
     x: bounds.x,
     y: bounds.y,
     width: bounds.width,
     height: bounds.height,
-    alwaysOnTop: miniWindow.isAlwaysOnTop(),
-    visualizerMode
+    alwaysOnTop: miniWindow.isAlwaysOnTop()
   }
 }
 
@@ -2962,9 +2698,6 @@ async function createMiniPlayerWindow(): Promise<void> {
   miniWindow.webContents.on('did-finish-load', () => {
     if (latestMiniPlayerSnapshot) {
       miniWindow?.webContents.send('mini-player:snapshot', latestMiniPlayerSnapshot)
-    }
-    if (latestMiniVisualizerChunk) {
-      miniWindow?.webContents.send('mini-player:visualizerChunk', latestMiniVisualizerChunk)
     }
     broadcastMiniWindowState()
   })
@@ -3161,7 +2894,6 @@ function createWindow(): void {
     if (lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()) {
       lyricsPopoutWindow.close()
     }
-    closeAllScopePopoutWindows()
     logMemoryDiagnosticsMainEvent('window_closed', {
       windowType: 'main'
     }, { captureSample: false })
@@ -3191,7 +2923,6 @@ function createWindow(): void {
   flushAssociatedOpenFiles()
   broadcastMiniWindowState()
   broadcastLyricsPopoutWindowState()
-  broadcastScopePopoutState()
   broadcastLyricsStatus()
 }
 
@@ -3871,7 +3602,6 @@ app.on('before-quit', () => {
   void persistMainWindowPrefs()
   void persistMiniWindowPrefs()
   void persistLyricsPopoutWindowPrefs()
-  closeAllScopePopoutWindows()
   void memoryDiagnosticsService?.shutdown()
   void libraryDiagnosticsService?.shutdown()
   library.closeDatabase()
@@ -3989,23 +3719,6 @@ ipcMain.handle('mini-player:isCursorInsideWindow', (event) => {
     && cursor.y < bounds.y + bounds.height
 })
 
-ipcMain.handle('mini-player:setVisualizerMode', async (_event, mode: unknown) => {
-  const visualizerMode = normalizeMiniPlayerVisualizerMode(mode)
-
-  if (!miniWindowPrefs) {
-    miniWindowPrefs = await loadMiniWindowPrefs()
-  }
-
-  miniWindowPrefs = {
-    ...miniWindowPrefs,
-    visualizerMode,
-  }
-
-  await saveMiniWindowPrefs(miniWindowPrefs)
-  broadcastMiniWindowState()
-  return getMiniWindowState()
-})
-
 ipcMain.handle('mini-player:toggleAlwaysOnTop', async () => {
   if (!miniWindow || miniWindow.isDestroyed()) {
     await createMiniPlayerWindow()
@@ -4033,14 +3746,6 @@ ipcMain.on('mini-player:publishSnapshot', (event, snapshot: MiniPlayerSnapshot) 
     miniWindow.webContents.send('mini-player:snapshot', mergedSnapshot)
   }
   refreshTrayMenu()
-})
-
-ipcMain.on('mini-player:publishVisualizerChunk', (event, chunk: MiniPlayerVisualizerStreamChunk) => {
-  if (event.sender !== mainWindow?.webContents) return
-  latestMiniVisualizerChunk = chunk
-  if (miniWindow && !miniWindow.isDestroyed()) {
-    miniWindow.webContents.send('mini-player:visualizerChunk', chunk)
-  }
 })
 
 ipcMain.on('mini-player:sendCommand', (_event, command: MiniPlayerCommand) => {
@@ -4080,44 +3785,6 @@ ipcMain.on('lyrics-popout:sendCommand', (_event, command: LyricsPopoutCommand) =
     return
   }
   mainWindow.webContents.send('lyrics-popout:command', command)
-})
-
-// Scope popout window controls/state
-ipcMain.handle('scope-popout:open', async (_event, rawScope: unknown) => {
-  const scope = normalizeScopeKind(rawScope)
-  if (!scope) {
-    return getScopePopoutState()
-  }
-
-  await createScopePopoutWindow(scope)
-  return getScopePopoutState()
-})
-
-ipcMain.handle('scope-popout:recall', async (_event, rawScope: unknown) => {
-  const scope = normalizeScopeKind(rawScope)
-  if (!scope) {
-    return getScopePopoutState()
-  }
-
-  recallScopePopoutWindow(scope)
-  return getScopePopoutState()
-})
-
-ipcMain.handle('scope-popout:getState', () => {
-  return getScopePopoutState()
-})
-
-ipcMain.on('scope-popout:publishChunk', (_event, rawChunk: unknown) => {
-  if (!rawChunk || typeof rawChunk !== 'object') return
-  const chunk = rawChunk as ScopePopoutChunk
-  if (!isScopeKind(chunk.scope)) return
-
-  latestScopePopoutChunks[chunk.scope] = chunk
-
-  const scopeWindow = getScopePopoutWindow(chunk.scope)
-  if (scopeWindow) {
-    scopeWindow.webContents.send('scope-popout:chunk', chunk)
-  }
 })
 
 // App info

@@ -1,7 +1,7 @@
 import { app, screen, type Rectangle } from 'electron'
 import { join } from 'path'
 import { readFile, writeFile } from 'fs/promises'
-import type { MiniPlayerVisualizerMode, MiniPlayerWindowPrefs } from '../../types/miniPlayer'
+import type { MiniPlayerWindowPrefs } from '../../types/miniPlayer'
 
 const PREFS_FILE_NAME = 'mini-player-window.json'
 
@@ -12,13 +12,11 @@ export const MINI_WINDOW_DEFAULT_HEIGHT = 164
 export const MINI_WINDOW_MAX_WIDTH = 720
 export const MINI_WINDOW_MAX_HEIGHT = 720
 
-const DEFAULT_MINI_PLAYER_VISUALIZER_MODE: MiniPlayerVisualizerMode = 'off'
 
 const DEFAULT_PREFS: MiniPlayerWindowPrefs = {
   width: MINI_WINDOW_DEFAULT_WIDTH,
   height: MINI_WINDOW_DEFAULT_HEIGHT,
-  alwaysOnTop: true,
-  visualizerMode: DEFAULT_MINI_PLAYER_VISUALIZER_MODE
+  alwaysOnTop: true
 }
 
 function prefsPath(): string {
@@ -44,17 +42,6 @@ function isOnAnyDisplay(bounds: Rectangle): boolean {
   return screen.getAllDisplays().some((display) => intersects(bounds, display.workArea))
 }
 
-export function normalizeMiniPlayerVisualizerMode(value: unknown): MiniPlayerVisualizerMode {
-  switch (value) {
-    case 'off':
-    case 'oscilloscope':
-    case 'spectrum':
-      return value
-    default:
-      return DEFAULT_MINI_PLAYER_VISUALIZER_MODE
-  }
-}
-
 export function normalizeMiniWindowPrefs(value: unknown): MiniPlayerWindowPrefs {
   if (!value || typeof value !== 'object') {
     return { ...DEFAULT_PREFS }
@@ -74,12 +61,11 @@ export function normalizeMiniWindowPrefs(value: unknown): MiniPlayerWindowPrefs 
   const alwaysOnTop = typeof raw.alwaysOnTop === 'boolean'
     ? raw.alwaysOnTop
     : DEFAULT_PREFS.alwaysOnTop
-  const visualizerMode = normalizeMiniPlayerVisualizerMode(raw.visualizerMode)
 
   const x = toFiniteNumber(raw.x)
   const y = toFiniteNumber(raw.y)
   if (x === undefined || y === undefined) {
-    return { width, height, alwaysOnTop, visualizerMode }
+    return { width, height, alwaysOnTop }
   }
 
   const bounds: Rectangle = {
@@ -90,7 +76,7 @@ export function normalizeMiniWindowPrefs(value: unknown): MiniPlayerWindowPrefs 
   }
 
   if (!isOnAnyDisplay(bounds)) {
-    return { width, height, alwaysOnTop, visualizerMode }
+    return { width, height, alwaysOnTop }
   }
 
   return {
@@ -98,8 +84,7 @@ export function normalizeMiniWindowPrefs(value: unknown): MiniPlayerWindowPrefs 
     y: bounds.y,
     width: bounds.width,
     height: bounds.height,
-    alwaysOnTop,
-    visualizerMode
+    alwaysOnTop
   }
 }
 

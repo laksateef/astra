@@ -8,7 +8,7 @@ export interface RgbaColor extends RgbColor {
   a: number
 }
 
-export const DEFAULT_VISUALIZER_TINT: RgbColor = { r: 56, g: 189, b: 248 }
+export const DEFAULT_TINT: RgbColor = { r: 56, g: 189, b: 248 }
 
 function clampByte(value: number): number {
   return Math.max(0, Math.min(255, value))
@@ -154,7 +154,7 @@ export function colorToRgbChannels(color: string): string | null {
   return `${rgb.r}, ${rgb.g}, ${rgb.b}`
 }
 
-export function resolveColorToRgb(color: string, fallback: RgbColor = DEFAULT_VISUALIZER_TINT): RgbColor {
+export function resolveColorToRgb(color: string, fallback: RgbColor = DEFAULT_TINT): RgbColor {
   return parseColorToRgb(color) ?? fallback
 }
 

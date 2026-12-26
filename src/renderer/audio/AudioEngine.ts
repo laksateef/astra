@@ -1,4 +1,3 @@
-import { createMonoSampleQueue, createStereoSampleQueue, createMultichannelSampleQueue, createMiniSampleQueue } from './visualizerSampleQueue'
 import type { PlaybackState, EQBand, Track } from '../types/audio'
 import type { RemoteStreamChunk, RemoteStreamEvent, RemoteStreamInfo } from '../../types/remoteStream'
 import type {
@@ -12,11 +11,8 @@ import type {
   NativeAudioTrackMetadata,
   NativeAudioTrackLoadResult,
   NativeAudioTrackGain,
-  NativeAudioVisualizerTapDemand,
   PlaybackOutputMode
 } from '../../types/nativeAudio'
-import type { MultichannelAudioChunk } from '../../types/audioAnalysis'
-import type { ScopeKind } from '../../types/scopePopout'
 import {
   builtinHrtfProfile,
   type HrtfProfileError,
@@ -24,7 +20,6 @@ import {
   type HrtfProfileSummary,
   type HrtfProfileValidationError,
 } from '../../types/hrtfProfiles'
-import { SCOPE_KINDS } from '../../types/scopePopout'
 import { ProgressiveWaveformAccumulator } from './waveformExtractor'
 import {
   deinterleaveProgressivePcm,
@@ -171,10 +166,6 @@ const SPEAKER_TEST_LEVEL_GAIN = Math.pow(10, -18 / 20)
 const NORMALIZATION_MIN_GAIN_DB = -18
 const NORMALIZATION_MAX_GAIN_DB = 6
 const NORMALIZATION_PEAK_CEILING_LINEAR = 0.98
-const BIT_PERFECT_VISUALIZER_TARGET_PEAK = 0.92
-const BIT_PERFECT_VISUALIZER_GAIN_RISE_SMOOTHING = 0.08
-const BIT_PERFECT_VISUALIZER_GAIN_FALL_SMOOTHING = 0.28
-const BIT_PERFECT_VISUALIZER_SILENCE_RMS = 1e-4
 
 const CALIBRATION_RTT_MAX_MS = 2500
 const CALIBRATION_CAPTURE_WINDOW_SEC = 4
@@ -248,23 +239,6 @@ interface GainState {
   gainDb: number
   linearGain: number
   mode: GainApplicationMode
-}
-
-export interface VisualizerConsumerDemand {
-  spectrum?: boolean
-  // Stereo side-line feed for the spectrum scope; only enqueued when a consumer
-  // actually renders it (side-line enabled), so the queue stays empty otherwise.
-  spectrumStereo?: boolean
-  oscilloscope?: boolean
-  vectorscope?: boolean
-  spectrogram?: boolean
-  vumeter?: boolean
-  lufsmeter?: boolean
-  waveform?: boolean
-  // Stereo waveform feed; only enqueued while a consumer runs in stereo mode.
-  waveformStereo?: boolean
-  miniSpectrum?: boolean
-  miniOscilloscope?: boolean
 }
 
 export interface ExternalLoudnessResult {
@@ -469,8 +443,7 @@ interface CalibrationToneSignal {
  *
  * Audio Graph:
  * Playback: Source -> logical speaker matrix -> Normalization/EQ/Volume -> hardware output mapper -> Destination
- * Analysis tap: Source -> AnalysisNormalizationGain -> AnalysisDelay -> AudioWorklet -> Silent sink (for pull)
- * EQ visual tap: Post-EQ -> EQAnalysisDelay -> EQAnalyser -> Silent sink (for delayed EQ/fullscreen visuals)
+ * EQ visual tap: Post-EQ -> EQAnalysisDelay -> EQAnalyser -> Silent sink (for delayed EQ visuals)
  */
 export class AudioEngine {
   private context: AudioContext | null = null
@@ -491,10 +464,6 @@ export class AudioEngine {
   // Pending teardown of a faded-out source after pause(); cleared if play/stop/seek/load takes over.
   private pauseFadeTimer: ReturnType<typeof setTimeout> | null = null
   private normalizationGainNode: GainNode | null = null
-  private analysisNormalizationGainNode: GainNode | null = null
-  private analysisDelayNode: DelayNode | null = null
-  private analysisTapSinkNode: GainNode | null = null
-  private workletNode: AudioWorkletNode | null = null
   private remoteStreamNode: AudioWorkletNode | null = null
   private workletLoaded: boolean = false
   private disableStandardAnalysisGraphDev: boolean = false
@@ -510,28 +479,6 @@ export class AudioEngine {
   private requestedEQBands: EQBand[] = []
   private requestedEQPreampDb: number = 0
   private requestedEQEnabled: boolean = false
-
-  // Latest audio data from worklet (for visualizers)
-  private latestLeftChannel: Float32Array = new Float32Array(0)
-  private latestRightChannel: Float32Array = new Float32Array(0)
-  private latestMonoChannel: Float32Array = new Float32Array(0)
-
-  // Queue for accumulating oscilloscope samples (prevents sample loss)
-  private readonly pendingOscilloscopeSamples = createMonoSampleQueue()
-  private readonly pendingSpectrumSamples = createMonoSampleQueue()
-  // Stereo spectrum chunks for the ported mid/side spectrum mode (references the same
-  // left/right buffers; no extra allocation, only queued when spectrum is demanded).
-  private readonly pendingSpectrumStereoSamples = createStereoSampleQueue()
-  private readonly pendingSpectrogramSamples = createMonoSampleQueue()
-  private readonly pendingVectorscopeSamples = createStereoSampleQueue()
-  private readonly pendingVUMeterSamples = createMultichannelSampleQueue()
-  private readonly pendingLUFSMeterSamples = createStereoSampleQueue()
-  private readonly pendingWaveformSamples = createMonoSampleQueue()
-  // Stereo waveform chunks for the ported stereo/multiband waveform mode.
-  private readonly pendingWaveformStereoSamples = createStereoSampleQueue()
-  private readonly pendingMiniVisualizerChunks = createMiniSampleQueue()
-  private visualizerConsumerDemand: Map<string, VisualizerConsumerDemand> = new Map()
-  private static readonly EMPTY_SAMPLES = new Float32Array(0)
 
   private audioBuffer: AudioBuffer | null = null
   private currentWaveformRequestId: number | null = null
@@ -558,8 +505,6 @@ export class AudioEngine {
   private nextNormalizationGainDb: number | null = null
   private nextNormalizationLinearGain: number | null = null
   private nextNormalizationMode: GainApplicationMode | null = null
-  private bitPerfectVisualizerGain: number = 1
-  private bitPerfectVisualizerGainInitialized: boolean = false
 
   // Gapless playback support
   private nextBuffer: AudioBuffer | null = null
@@ -620,7 +565,6 @@ export class AudioEngine {
   private nativeSnapshot: NativeAudioPlaybackSnapshot | null = null
   private nativeRequestedSampleRate: number | null = null
   private nativeLimiterEnabled: boolean = true
-  private nativeScopePollFrameId: number | null = null
   private nativeEventUnsubscribe: (() => void) | null = null
   private nextNativeLifecycleSuppressionToken: number = 1
   private nativeLifecycleSuppressionTokens: Set<number> = new Set()
@@ -632,7 +576,6 @@ export class AudioEngine {
   private nativeCurrentPlaybackSequence: number | null = null
   private nativeNextPlaybackSequence: number | null = null
   private lastNativeProcessingStatusRefreshAt = 0
-  private lastNativeVisualizerTapDemand: NativeAudioVisualizerTapDemand | null = null
   private nativeSeekPromise: Promise<void> | null = null
   private pendingNativeSeekTime: number | null = null
   private remoteStreamState: RemoteStreamRuntimeState | null = null
@@ -649,9 +592,6 @@ export class AudioEngine {
   private activeCurrentPcmDecodeRequestId: number | null = null
   private activePrebufferPcmDecodeRequestId: number | null = null
   private activePrebufferPcmDecodeTrackPath: string | null = null
-
-  // Track change callbacks (for visualizer reset)
-  private trackChangeCallbacks: (() => void)[] = []
 
   constructor() {
     // Lazy init AudioContext on first user interaction
@@ -730,8 +670,6 @@ export class AudioEngine {
       this.nativeNextPlaybackSequence = null
       this.nativeLifecycleSuppressionTokens.clear()
       this.retainedNativeLoadSuppressionToken = null
-      this.stopNativeScopePolling()
-      this.notifyTrackChange()
       if (this.context) {
         this.rebuildStandardAnalysisGraphRouting()
         await this.ensureAdaptiveUpmixer()
@@ -742,7 +680,6 @@ export class AudioEngine {
         // so this only prepares the worklet + routing prefs.
         void this.setSpatialMode('binaural')
       }
-      this.syncVisualizerTransportState()
       return {
         activeMode: this.playbackOutputMode,
         capabilities: this.nativeCapabilities,
@@ -764,8 +701,6 @@ export class AudioEngine {
       this.nativeNextPlaybackSequence = null
       this.nativeLifecycleSuppressionTokens.clear()
       this.retainedNativeLoadSuppressionToken = null
-      this.stopNativeScopePolling()
-      this.syncVisualizerTransportState()
       return {
         activeMode: this.playbackOutputMode,
         capabilities,
@@ -795,8 +730,6 @@ export class AudioEngine {
       ? 'Exclusive DSP output is verified only while the native stream is running.'
       : BIT_PERFECT_UNSUPPORTED_MESSAGE
     this.syncSpatialNodeConnection()
-    this.notifyTrackChange()
-    this.syncVisualizerTransportState()
     return {
       activeMode: this.playbackOutputMode,
       capabilities: this.nativeCapabilities,
@@ -876,404 +809,8 @@ export class AudioEngine {
     return this.nativeLimiterEnabled
   }
 
-  // Register callback for track changes (for visualizer reset)
-  onTrackChange(callback: () => void): () => void {
-    this.trackChangeCallbacks.push(callback)
-    // Return unsubscribe function
-    return () => {
-      const index = this.trackChangeCallbacks.indexOf(callback)
-      if (index !== -1) {
-        this.trackChangeCallbacks.splice(index, 1)
-      }
-    }
-  }
-
-  // Notify all track change listeners
-  private notifyTrackChange(): void {
-    // Clear pending samples from previous track to prevent buffer pollution
-    this.pendingOscilloscopeSamples.clear()
-    this.pendingSpectrumSamples.clear()
-    this.pendingSpectrumStereoSamples.clear()
-    this.pendingSpectrogramSamples.clear()
-    this.pendingVectorscopeSamples.clear()
-    this.pendingVUMeterSamples.clear()
-    this.pendingLUFSMeterSamples.clear()
-    this.pendingWaveformSamples.clear()
-    this.pendingWaveformStereoSamples.clear()
-    this.pendingMiniVisualizerChunks.clear()
-    this.clearLatestVisualizerChannels()
-    this.resetBitPerfectVisualizerGain()
-    this.trackChangeCallbacks.forEach(cb => cb())
-  }
-
-  setVisualizerConsumerDemand(consumerId: string, demand: VisualizerConsumerDemand): void {
-    const nextDemand: VisualizerConsumerDemand = {
-      spectrum: Boolean(demand.spectrum),
-      spectrumStereo: Boolean(demand.spectrumStereo),
-      oscilloscope: Boolean(demand.oscilloscope),
-      vectorscope: Boolean(demand.vectorscope),
-      spectrogram: Boolean(demand.spectrogram),
-      vumeter: Boolean(demand.vumeter),
-      lufsmeter: Boolean(demand.lufsmeter),
-      waveform: Boolean(demand.waveform),
-      waveformStereo: Boolean(demand.waveformStereo),
-      miniSpectrum: Boolean(demand.miniSpectrum),
-      miniOscilloscope: Boolean(demand.miniOscilloscope),
-    }
-
-    const hasAnyDemand = Object.values(nextDemand).some(Boolean)
-    if (hasAnyDemand) {
-      this.visualizerConsumerDemand.set(consumerId, nextDemand)
-    } else {
-      this.visualizerConsumerDemand.delete(consumerId)
-    }
-    this.pruneVisualizerQueuesForDemand()
-    this.syncVisualizerTransportState()
-  }
-
-  clearVisualizerConsumerDemand(consumerId: string): void {
-    if (this.visualizerConsumerDemand.delete(consumerId)) {
-      this.pruneVisualizerQueuesForDemand()
-      this.syncVisualizerTransportState()
-    }
-  }
-
-  private hasVisualizerDemand(scope: Exclude<keyof VisualizerConsumerDemand, 'miniSpectrum' | 'miniOscilloscope'>): boolean {
-    for (const demand of this.visualizerConsumerDemand.values()) {
-      if (demand[scope]) {
-        return true
-      }
-    }
-    return false
-  }
-
-  private hasMiniVisualizerDemand(mode: 'spectrum' | 'oscilloscope'): boolean {
-    const demandKey = mode === 'spectrum' ? 'miniSpectrum' : 'miniOscilloscope'
-    for (const demand of this.visualizerConsumerDemand.values()) {
-      if (demand[demandKey]) {
-        return true
-      }
-    }
-    return false
-  }
-
-  private hasAnyVisualizerDemand(): boolean {
-    for (const demand of this.visualizerConsumerDemand.values()) {
-      if (Object.values(demand).some(Boolean)) {
-        return true
-      }
-    }
-    return false
-  }
-
-  private clearLatestVisualizerChannels(): void {
-    this.latestLeftChannel = new Float32Array(0)
-    this.latestRightChannel = new Float32Array(0)
-    this.latestMonoChannel = new Float32Array(0)
-  }
-
   private shouldBypassStandardAnalysisGraph(): boolean {
     return this.playbackOutputMode === 'standard' && this.disableStandardAnalysisGraphDev
-  }
-
-  private syncStandardVisualizerStreaming(): void {
-    if (!this.workletNode) return
-    this.workletNode.port.postMessage({
-      type: 'set-visualizer-streaming-enabled',
-      enabled: (
-        this.playbackOutputMode === 'standard'
-        && !this.shouldBypassStandardAnalysisGraph()
-        && this.hasAnyVisualizerDemand()
-      )
-    })
-  }
-
-  private getNativeVisualizerTapDemand(): NativeAudioVisualizerTapDemand {
-    return {
-      oscilloscope: (
-        this.hasVisualizerDemand('oscilloscope')
-        || this.hasVisualizerDemand('waveform')
-        || this.hasMiniVisualizerDemand('oscilloscope')
-      ),
-      spectrum: (
-        this.hasVisualizerDemand('spectrum')
-        || this.hasVisualizerDemand('spectrumStereo')
-        || this.hasVisualizerDemand('spectrogram')
-        || this.hasMiniVisualizerDemand('spectrum')
-      ),
-      vectorscope: (
-        this.hasVisualizerDemand('vectorscope')
-        || this.hasVisualizerDemand('lufsmeter')
-        || this.hasVisualizerDemand('waveformStereo')
-      ),
-      vumeter: this.hasVisualizerDemand('vumeter'),
-    }
-  }
-
-  private syncNativeVisualizerTapDemand(): void {
-    if (!this.isNativeExclusiveMode() && this.lastNativeVisualizerTapDemand === null) {
-      return
-    }
-
-    const demand = this.isNativeExclusiveMode()
-      ? this.getNativeVisualizerTapDemand()
-      : {
-          oscilloscope: false,
-          spectrum: false,
-          vectorscope: false,
-          vumeter: false,
-        }
-
-    if (
-      this.lastNativeVisualizerTapDemand
-      && this.lastNativeVisualizerTapDemand.oscilloscope === demand.oscilloscope
-      && this.lastNativeVisualizerTapDemand.spectrum === demand.spectrum
-      && this.lastNativeVisualizerTapDemand.vectorscope === demand.vectorscope
-      && this.lastNativeVisualizerTapDemand.vumeter === demand.vumeter
-    ) {
-      return
-    }
-
-    this.lastNativeVisualizerTapDemand = demand
-    void window.nativeAudioAPI.setVisualizerTapDemand(demand).catch(() => {
-      // Ignore demand sync failures while native playback is unavailable or switching modes.
-    })
-  }
-
-  private shouldPollNativeScopeData(): boolean {
-    return this.isNativeExclusiveMode()
-      && this._playbackState === 'playing'
-      && this.hasAnyVisualizerDemand()
-  }
-
-  private syncNativeScopePolling(): void {
-    if (this.shouldPollNativeScopeData()) {
-      this.startNativeScopePolling()
-    } else {
-      this.stopNativeScopePolling()
-    }
-  }
-
-  private syncVisualizerTransportState(): void {
-    this.syncStandardVisualizerStreaming()
-    this.syncNativeVisualizerTapDemand()
-    this.syncNativeScopePolling()
-  }
-
-  private discardNativeScopeChunks(): void {
-    if (!this.isNativeExclusiveMode()) return
-    try {
-      window.nativeAudioAPI.flushVisualizerChunks()
-    } catch {
-      // Ignore flush failures while tearing down visualizer demand.
-    }
-  }
-
-  private pruneVisualizerQueuesForDemand(): void {
-    if (!this.hasVisualizerDemand('oscilloscope')) {
-      this.pendingOscilloscopeSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('spectrum')) {
-      this.pendingSpectrumSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('spectrumStereo')) {
-      this.pendingSpectrumStereoSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('spectrogram')) {
-      this.pendingSpectrogramSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('vectorscope')) {
-      this.pendingVectorscopeSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('vumeter')) {
-      this.pendingVUMeterSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('lufsmeter')) {
-      this.pendingLUFSMeterSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('waveform')) {
-      this.pendingWaveformSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('waveformStereo')) {
-      this.pendingWaveformStereoSamples.clear()
-    }
-    if (!this.hasMiniVisualizerDemand('spectrum') && !this.hasMiniVisualizerDemand('oscilloscope')) {
-      this.pendingMiniVisualizerChunks.clear()
-    }
-    if (!this.hasAnyVisualizerDemand()) {
-      this.clearLatestVisualizerChannels()
-      this.discardNativeScopeChunks()
-    }
-  }
-
-  private queueVisualizerSamples(channels: Float32Array[]): void {
-    if (channels.length === 0 || channels[0].length === 0) return
-    if (!this.hasAnyVisualizerDemand()) {
-      this.clearLatestVisualizerChannels()
-      return
-    }
-    const normalizedChannels = this.normalizeBitPerfectVisualizerSamples(channels) ?? channels
-    this.queueCompatibilityVisualizerSamples(normalizedChannels)
-    if (this.hasVisualizerDemand('vumeter')) {
-      this.pendingVUMeterSamples.push({ channels: normalizedChannels }, this.visualizerFrameBudget())
-    }
-  }
-
-  private visualizerFrameBudget(): number {
-    return Math.max(1, Math.floor(this.getSampleRate() * 0.25))
-  }
-
-  // Queued chunks are shared by reference across queues and consumers:
-  // every source hands the engine exclusively owned arrays (structured-clone
-  // worklet messages, native flush results, normalization copies) and flush
-  // consumers treat chunks as read only, so per-queue copies are unnecessary.
-  private queueCompatibilityVisualizerSamples(channels: Float32Array[]): void {
-    const normalizedLeft = channels[0]
-    const normalizedRight = channels[1] ?? normalizedLeft
-    this.latestLeftChannel = normalizedLeft
-    this.latestRightChannel = normalizedRight
-
-    const oscilloscopeDemand = this.hasVisualizerDemand('oscilloscope')
-    const spectrumDemand = this.hasVisualizerDemand('spectrum')
-    const spectrumStereoDemand = this.hasVisualizerDemand('spectrumStereo')
-    const spectrogramDemand = this.hasVisualizerDemand('spectrogram')
-    const vectorscopeDemand = this.hasVisualizerDemand('vectorscope')
-    const lufsMeterDemand = this.hasVisualizerDemand('lufsmeter')
-    const waveformDemand = this.hasVisualizerDemand('waveform')
-    const waveformStereoDemand = this.hasVisualizerDemand('waveformStereo')
-    const miniSpectrumDemand = this.hasMiniVisualizerDemand('spectrum')
-    const miniOscilloscopeDemand = this.hasMiniVisualizerDemand('oscilloscope')
-
-    const shouldComputeMono = spectrumDemand || spectrogramDemand || miniSpectrumDemand
-    let mono: Float32Array | null = null
-    if (shouldComputeMono) {
-      mono = normalizedLeft
-      if (normalizedLeft !== normalizedRight) {
-        mono = new Float32Array(Math.min(normalizedLeft.length, normalizedRight.length))
-        for (let i = 0; i < mono.length; i++) {
-          mono[i] = (normalizedLeft[i] + normalizedRight[i]) / 2
-        }
-      }
-      this.latestMonoChannel = mono
-    } else {
-      this.latestMonoChannel = AudioEngine.EMPTY_SAMPLES
-    }
-
-    const maxFrames = this.visualizerFrameBudget()
-    if (oscilloscopeDemand) this.pendingOscilloscopeSamples.push(normalizedLeft, maxFrames)
-    if (spectrumDemand && mono) this.pendingSpectrumSamples.push(mono, maxFrames)
-    if (spectrumStereoDemand) this.pendingSpectrumStereoSamples.push({ left: normalizedLeft, right: normalizedRight }, maxFrames)
-    if (spectrogramDemand && mono) this.pendingSpectrogramSamples.push(mono, maxFrames)
-    if (miniSpectrumDemand || miniOscilloscopeDemand) {
-      this.pendingMiniVisualizerChunks.push({
-        left: miniOscilloscopeDemand ? normalizedLeft : AudioEngine.EMPTY_SAMPLES,
-        mono: miniSpectrumDemand && mono ? mono : AudioEngine.EMPTY_SAMPLES,
-      }, maxFrames)
-    }
-    if (vectorscopeDemand) this.pendingVectorscopeSamples.push({ left: normalizedLeft, right: normalizedRight }, maxFrames)
-    if (lufsMeterDemand) this.pendingLUFSMeterSamples.push({ left: normalizedLeft, right: normalizedRight }, maxFrames)
-    if (waveformDemand) this.pendingWaveformSamples.push(normalizedLeft, maxFrames)
-    if (waveformStereoDemand) this.pendingWaveformStereoSamples.push({ left: normalizedLeft, right: normalizedRight }, maxFrames)
-  }
-
-  private resetBitPerfectVisualizerGain(): void {
-    this.bitPerfectVisualizerGain = 1
-    this.bitPerfectVisualizerGainInitialized = false
-  }
-
-  private normalizeBitPerfectVisualizerSamples(channels: Float32Array[]): Float32Array[] | null {
-    if (this.playbackOutputMode !== 'bitperfect' || (!this._normalizationEnabled && !this._replayGainEnabled)) {
-      return null
-    }
-
-    const desiredGain = this.resolveBitPerfectVisualizerGain(channels)
-    if (!Number.isFinite(desiredGain) || Math.abs(desiredGain - 1) < 1e-4) {
-      this.bitPerfectVisualizerGain = 1
-      this.bitPerfectVisualizerGainInitialized = true
-      return null
-    }
-
-    const appliedGain = this.bitPerfectVisualizerGainInitialized
-      ? this.smoothBitPerfectVisualizerGain(desiredGain)
-      : desiredGain
-
-    this.bitPerfectVisualizerGain = appliedGain
-    this.bitPerfectVisualizerGainInitialized = true
-
-    return channels.map((channel) => {
-      const normalizedChannel = new Float32Array(channel.length)
-      for (let i = 0; i < channel.length; i++) {
-        normalizedChannel[i] = Math.max(-1, Math.min(1, channel[i] * appliedGain))
-      }
-      return normalizedChannel
-    })
-  }
-
-  private smoothBitPerfectVisualizerGain(desiredGain: number): number {
-    const smoothing = desiredGain > this.bitPerfectVisualizerGain
-      ? BIT_PERFECT_VISUALIZER_GAIN_RISE_SMOOTHING
-      : BIT_PERFECT_VISUALIZER_GAIN_FALL_SMOOTHING
-
-    return this.bitPerfectVisualizerGain + ((desiredGain - this.bitPerfectVisualizerGain) * smoothing)
-  }
-
-  private resolveBitPerfectVisualizerGain(channels: Float32Array[]): number {
-    if (!this._normalizationEnabled) {
-      return 1
-    }
-
-    let desiredGainDb: number
-    if (this._replayGainEnabled && this.currentReplayGainDb != null) {
-      desiredGainDb = this.currentReplayGainDb
-    } else {
-      const chunkLoudnessDb = this.calculateChunkLoudness(channels)
-      if (chunkLoudnessDb == null) {
-        return this.bitPerfectVisualizerGainInitialized ? this.bitPerfectVisualizerGain : 1
-      }
-      desiredGainDb = this._targetLufs - chunkLoudnessDb
-    }
-
-    const clampedGain = this.toLinearGain(this.clampGainDb(desiredGainDb))
-    const peak = this.getChunkPeak(channels)
-    if (!Number.isFinite(peak) || peak <= 0) {
-      return clampedGain
-    }
-
-    return Math.min(clampedGain, BIT_PERFECT_VISUALIZER_TARGET_PEAK / peak)
-  }
-
-  private calculateChunkLoudness(channels: Float32Array[]): number | null {
-    const sampleCount = channels.reduce((minimum, channel) => (
-      minimum === null ? channel.length : Math.min(minimum, channel.length)
-    ), null as number | null)
-    if (sampleCount == null || sampleCount === 0 || channels.length === 0) return null
-
-    let sumSquares = 0
-    for (const channel of channels) {
-      for (let i = 0; i < sampleCount; i++) {
-        const sample = channel[i]
-        sumSquares += sample * sample
-      }
-    }
-
-    const rms = Math.sqrt(sumSquares / (sampleCount * channels.length))
-    if (!Number.isFinite(rms) || rms < BIT_PERFECT_VISUALIZER_SILENCE_RMS) {
-      return null
-    }
-
-    return 20 * Math.log10(rms + 1e-10)
-  }
-
-  private getChunkPeak(channels: Float32Array[]): number {
-    let peak = 0
-
-    for (const channel of channels) {
-      for (let i = 0; i < channel.length; i++) {
-        peak = Math.max(peak, Math.abs(channel[i]))
-      }
-    }
-
-    return peak
   }
 
   private async initNativeAudio(): Promise<NativeAudioCapabilities> {
@@ -1376,7 +913,6 @@ export class AudioEngine {
         if (this._playbackState !== 'playing' || this.isNativeExclusiveMode()) {
           this.stopTimeUpdate()
         }
-        this.syncNativeScopePolling()
         break
       case 'timeUpdate':
         if (this.nativeSnapshot) {
@@ -1410,7 +946,6 @@ export class AudioEngine {
         this.currentBufferTrackPath = this.nextBufferTrackPath
         this.nextBufferTrackPath = null
         void this.refreshNativeSnapshot()
-        this.notifyTrackChange()
         this.emit('gaplessTransition')
         break
       case 'ended':
@@ -1424,8 +959,6 @@ export class AudioEngine {
             currentTime: 0
           }
         }
-        this.notifyTrackChange()
-        this.syncNativeScopePolling()
         this.emit('ended')
         break
       case 'deviceReopened':
@@ -1439,12 +972,10 @@ export class AudioEngine {
         }
         void this.refreshNativeCapabilities()
         void this.refreshNativeSnapshot()
-        this.notifyTrackChange()
         break
       case 'sampleRateChanged':
         void this.refreshNativeCapabilities()
         void this.refreshNativeSnapshot()
-        this.notifyTrackChange()
         break
       case 'error':
         this.emit('error', new Error(event.message))
@@ -1455,32 +986,6 @@ export class AudioEngine {
         })
         break
     }
-  }
-
-  private pollNativeScopeData = (): void => {
-    if (!this.shouldPollNativeScopeData()) {
-      this.nativeScopePollFrameId = null
-      return
-    }
-
-    for (const chunk of window.nativeAudioAPI.flushVisualizerChunks()) {
-      this.queueVisualizerSamples(chunk.channels)
-    }
-
-    this.nativeScopePollFrameId = window.requestAnimationFrame(this.pollNativeScopeData)
-  }
-
-  private startNativeScopePolling(): void {
-    if (this.nativeScopePollFrameId !== null) return
-    this.nativeScopePollFrameId = window.requestAnimationFrame(this.pollNativeScopeData)
-  }
-
-  private stopNativeScopePolling(): void {
-    if (this.nativeScopePollFrameId !== null) {
-      window.cancelAnimationFrame(this.nativeScopePollFrameId)
-      this.nativeScopePollFrameId = null
-    }
-    this.discardNativeScopeChunks()
   }
 
   private buildNativeTrackMetadata(track: Track): NativeAudioTrackMetadata {
@@ -1754,7 +1259,6 @@ export class AudioEngine {
         this.assertCurrentLoadOperation(loadOperation)
         await this.refreshNativeSnapshot()
         this.assertCurrentLoadOperation(loadOperation)
-        this.notifyTrackChange()
         this._playbackState = 'stopped'
         this.emit('stateChange', this._playbackState)
         this.emit('durationChange', result.duration)
@@ -1788,7 +1292,6 @@ export class AudioEngine {
     this.assertCurrentLoadOperation(loadOperation)
     await this.refreshNativeSnapshot()
     this.assertCurrentLoadOperation(loadOperation)
-    this.notifyTrackChange()
     this._playbackState = 'stopped'
     this.emit('stateChange', this._playbackState)
     this.emit('durationChange', result.duration)
@@ -2006,24 +1509,6 @@ export class AudioEngine {
     }
 
     this.rebuildHardwareOutputRouting()
-  }
-
-  private applyAnalysisRoutingPreferences(sourceChannels?: number): void {
-    const analysisChannels = Math.max(1, sourceChannels ?? this.audioBuffer?.numberOfChannels ?? 2)
-    const useDiscreteRouting = analysisChannels > 2
-    const mode: ChannelCountMode = useDiscreteRouting ? 'explicit' : 'max'
-    const interpretation: ChannelInterpretation = useDiscreteRouting ? 'discrete' : 'speakers'
-
-    const nodes: Array<AudioNode | null> = [
-      this.analysisNormalizationGainNode,
-      this.analysisDelayNode,
-      this.workletNode,
-      this.analysisTapSinkNode,
-    ]
-
-    for (const node of nodes) {
-      this.applyNodeRoutingMode(node, analysisChannels, mode, interpretation)
-    }
   }
 
   private connectSourceWithRouting(sourceNode: AudioNode, sourceChannels: number): void {
@@ -2310,7 +1795,6 @@ export class AudioEngine {
       ANALYSIS_DELAY_MAX_SEC,
       this.analysisDelayMs / 1000 + this.getAdaptiveUpmixLatencySeconds()
     )
-    this.analysisDelayNode?.delayTime.setValueAtTime(effectiveDelaySeconds, this.context.currentTime)
     this.eqAnalysisDelayNode?.delayTime.setValueAtTime(effectiveDelaySeconds, this.context.currentTime)
   }
 
@@ -2507,45 +1991,6 @@ export class AudioEngine {
     return [silenceSource]
   }
 
-  private connectSourceToAnalysisTap(sourceNode: AudioNode, sourceChannels: number): void {
-    if (!this.analysisNormalizationGainNode || this.shouldBypassStandardAnalysisGraph()) return
-
-    this.applyAnalysisRoutingPreferences(sourceChannels)
-
-    try {
-      sourceNode.disconnect(this.analysisNormalizationGainNode)
-    } catch {
-      // Ignore missing connections while reconfiguring the analysis graph.
-    }
-    sourceNode.connect(this.analysisNormalizationGainNode)
-  }
-
-  private disconnectSourceFromAnalysisTap(sourceNode: AudioNode | null): void {
-    if (!sourceNode || !this.analysisNormalizationGainNode) return
-
-    try {
-      sourceNode.disconnect(this.analysisNormalizationGainNode)
-    } catch {
-      // Ignore missing connections while reconfiguring the analysis graph.
-    }
-  }
-
-  private syncSourceAnalysisTapConnection(sourceNode: AudioNode | null, sourceChannels?: number): void {
-    if (!sourceNode) return
-
-    this.disconnectSourceFromAnalysisTap(sourceNode)
-    if (this.shouldBypassStandardAnalysisGraph()) return
-    if (!sourceChannels || sourceChannels <= 0) return
-
-    this.connectSourceToAnalysisTap(sourceNode, sourceChannels)
-  }
-
-  private syncLiveSourceAnalysisTapConnections(): void {
-    this.syncSourceAnalysisTapConnection(this.sourceNode, this.audioBuffer?.numberOfChannels)
-    this.syncSourceAnalysisTapConnection(this.nextSourceNode, this.nextBuffer?.numberOfChannels)
-    this.syncSourceAnalysisTapConnection(this.remoteStreamNode, this.remoteStreamState?.channels)
-  }
-
   private getPostEQOutputNode(): AudioNode | null {
     if (this.isNativeExclusiveMode()) {
       return null
@@ -2567,10 +2012,6 @@ export class AudioEngine {
     try { this.eqAnalysisDelayNode?.disconnect() } catch { /* ignore */ }
     try { this.eqDisplayAnalyserNode?.disconnect() } catch { /* ignore */ }
     try { this.eqAnalysisTapSinkNode?.disconnect() } catch { /* ignore */ }
-    try { this.analysisNormalizationGainNode?.disconnect() } catch { /* ignore */ }
-    try { this.analysisDelayNode?.disconnect() } catch { /* ignore */ }
-    try { this.workletNode?.disconnect() } catch { /* ignore */ }
-    try { this.analysisTapSinkNode?.disconnect() } catch { /* ignore */ }
     try { this.gainNode.disconnect() } catch { /* ignore */ }
     try { this.fadeGainNode?.disconnect() } catch { /* ignore */ }
 
@@ -2594,30 +2035,9 @@ export class AudioEngine {
           this.eqAnalysisTapSinkNode.connect(this.context.destination)
         }
       }
-
-      if (this.workletNode && this.analysisNormalizationGainNode && this.analysisDelayNode && this.analysisTapSinkNode) {
-        this.analysisNormalizationGainNode.connect(this.analysisDelayNode)
-        this.analysisDelayNode.connect(this.workletNode)
-        this.workletNode.connect(this.analysisTapSinkNode)
-        this.analysisTapSinkNode.connect(this.context.destination)
-      }
-    } else {
-      this.pendingOscilloscopeSamples.clear()
-      this.pendingSpectrumSamples.clear()
-      this.pendingSpectrumStereoSamples.clear()
-      this.pendingSpectrogramSamples.clear()
-      this.pendingVectorscopeSamples.clear()
-      this.pendingVUMeterSamples.clear()
-      this.pendingLUFSMeterSamples.clear()
-      this.pendingWaveformSamples.clear()
-      this.pendingWaveformStereoSamples.clear()
-      this.pendingMiniVisualizerChunks.clear()
-      this.clearLatestVisualizerChannels()
     }
 
     this.updateEQ(this.requestedEQBands, this.requestedEQPreampDb, this.requestedEQEnabled)
-    this.syncLiveSourceAnalysisTapConnections()
-    this.syncStandardVisualizerStreaming()
   }
 
   setDisableStandardAnalysisGraphDev(disabled: boolean): void {
@@ -2632,8 +2052,6 @@ export class AudioEngine {
       this.rebuildStandardAnalysisGraphRouting()
       return
     }
-
-    this.syncStandardVisualizerStreaming()
   }
 
   private disconnectSourceRouting(sourceNode: AudioNode | null, preserveAdaptiveTail = false): void {
@@ -2769,7 +2187,6 @@ export class AudioEngine {
         this._playbackState = 'stopped'
         this.emit('stateChange', this._playbackState)
         this.emit('timeUpdate', 0)
-        this.notifyTrackChange()
         this.stopTimeUpdate()
         void this.clearRemoteStreamState(false)
         this.emit('ended')
@@ -2777,7 +2194,6 @@ export class AudioEngine {
     }
 
     this.connectSourceWithRouting(node, channelCount)
-    this.connectSourceToAnalysisTap(node, channelCount)
     return node
   }
 
@@ -2870,7 +2286,7 @@ export class AudioEngine {
     }
 
     const now = this.context.currentTime
-    const params = [this.normalizationGainNode?.gain, this.analysisNormalizationGainNode?.gain].filter(Boolean) as AudioParam[]
+    const params = [this.normalizationGainNode?.gain].filter(Boolean) as AudioParam[]
     this._normalizationGainDb = gainState.gainDb
     this._normalizationMode = gainState.mode
     for (const param of params) {
@@ -3104,7 +2520,6 @@ export class AudioEngine {
     this.currentBufferTrackPath = null
     this.pauseTime = 0
     this.currentReplayGainDb = this.normalizeReplayGainCandidate(options.replayGainDb)
-    this.notifyTrackChange()
 
     const sourceType = track.sourceType ?? 'local'
 
@@ -3180,7 +2595,6 @@ export class AudioEngine {
     }
 
     this.applyChannelRoutingPreferences(info.channels)
-    this.applyAnalysisRoutingPreferences(info.channels)
     this.emit('durationChange', this.remoteStreamState.durationSeconds)
 
     if (sourceType === 'local') {
@@ -3916,10 +3330,6 @@ export class AudioEngine {
       this.normalizationGainNode.gain.value = 1.0
       this.spatialInputNode = this.context.createGain()
       this.spatialInputNode.gain.value = 1.0
-      this.analysisNormalizationGainNode = this.context.createGain()
-      this.analysisNormalizationGainNode.gain.value = 1.0
-      this.analysisDelayNode = this.context.createDelay(ANALYSIS_DELAY_MAX_SEC)
-      this.analysisDelayNode.delayTime.value = this.analysisDelayMs / 1000
 
       // Preamp node (after metering worklet, before EQ filters)
       this.preampNode = this.context.createGain()
@@ -3940,28 +3350,11 @@ export class AudioEngine {
       // Load and create AudioWorklet for real-time analysis
       if (!this.workletLoaded) {
         try {
-          await this.context.audioWorklet.addModule('./oscilloscope-worklet.js')
+          await this.context.audioWorklet.addModule('./audio-worklet.js')
           this.workletLoaded = true
         } catch (err) {
           console.error('Failed to load audio worklet:', err)
         }
-      }
-
-      if (this.workletLoaded) {
-        this.workletNode = new AudioWorkletNode(this.context, 'oscilloscope-processor')
-
-        // Set up worklet message handler
-        this.workletNode.port.onmessage = (event: MessageEvent) => {
-          const { channels, left, right } = event.data ?? {}
-          if (Array.isArray(channels) && channels.length > 0) {
-            this.queueVisualizerSamples(channels)
-            return
-          }
-          if (left && right && left.length > 0) {
-            this.queueVisualizerSamples([left, right])
-          }
-        }
-        this.syncStandardVisualizerStreaming()
       }
 
       if (this.remoteStreamChunkUnsubscribe === null) {
@@ -3976,16 +3369,10 @@ export class AudioEngine {
         })
       }
 
-      if (this.workletNode && this.analysisNormalizationGainNode && this.analysisDelayNode) {
-        this.analysisTapSinkNode = this.context.createGain()
-        this.analysisTapSinkNode.gain.value = 0
-      }
-
       this.rebuildStandardAnalysisGraphRouting()
 
       // Keep stereo behavior for stereo sinks. Enable explicit/discrete routing on multichannel sinks.
       this.applyChannelRoutingPreferences(this.audioBuffer?.numberOfChannels)
-      this.applyAnalysisRoutingPreferences(this.audioBuffer?.numberOfChannels)
     } else if (Number.isFinite(options.sampleRate) && Number(options.sampleRate) > 0) {
       const requestedSampleRate = Math.max(8_000, Math.round(Number(options.sampleRate)))
       if (!options.allowSampleRateMismatch && Math.abs(this.context.sampleRate - requestedSampleRate) > 1) {
@@ -4177,9 +3564,6 @@ export class AudioEngine {
     if (this.normalizationGainNode) {
       this.normalizationGainNode.gain.value = gainState.linearGain
     }
-    if (this.analysisNormalizationGainNode) {
-      this.analysisNormalizationGainNode.gain.value = gainState.linearGain
-    }
   }
 
   private getCurrentNormalizationLinearGain(): number {
@@ -4222,11 +3606,11 @@ export class AudioEngine {
   }
 
   private scheduleNormalizationTransition(targetLinearGain: number, transitionTime: number): void {
-    if (!this.context || !this.normalizationGainNode || !this.analysisNormalizationGainNode) return
+    if (!this.context || !this.normalizationGainNode) return
 
     const now = this.context.currentTime
     const currentLinearGain = this.getCurrentNormalizationLinearGain()
-    const params = [this.normalizationGainNode.gain, this.analysisNormalizationGainNode.gain]
+    const params = [this.normalizationGainNode.gain]
 
     for (const param of params) {
       param.cancelScheduledValues(now)
@@ -4236,11 +3620,11 @@ export class AudioEngine {
   }
 
   private restoreCurrentNormalizationGainNow(): void {
-    if (!this.context || !this.normalizationGainNode || !this.analysisNormalizationGainNode) return
+    if (!this.context || !this.normalizationGainNode) return
 
     const now = this.context.currentTime
     const currentLinearGain = this.getCurrentNormalizationLinearGain()
-    const params = [this.normalizationGainNode.gain, this.analysisNormalizationGainNode.gain]
+    const params = [this.normalizationGainNode.gain]
 
     for (const param of params) {
       param.cancelScheduledValues(now)
@@ -4546,42 +3930,12 @@ export class AudioEngine {
     remoteBufferedFrames: number
     remoteAnalyzedFrames: number
     normalizationApproximate: boolean
-    visualizerConsumerCount: number
-    activeVisualizerScopes: ScopeKind[]
-    activeMiniVisualizerModes: Array<'spectrum' | 'oscilloscope'>
-    pendingOscilloscopeChunks: number
-    pendingSpectrumChunks: number
-    pendingSpectrogramChunks: number
-    pendingVectorscopeChunks: number
-    pendingVUMeterChunks: number
-    pendingLUFSMeterChunks: number
-    pendingWaveformChunks: number
-    pendingMiniVisualizerChunks: number
-    pendingVisualizerChunksTotal: number
   } {
     const currentBufferBytes = this.getDecodedAudioBufferBytes(this.audioBuffer)
     const nextBufferBytes = this.getDecodedAudioBufferBytes(this.nextBuffer)
-    const activeVisualizerScopes = SCOPE_KINDS.filter((scope) => this.hasVisualizerDemand(scope))
-    const activeMiniVisualizerModes: Array<'spectrum' | 'oscilloscope'> = []
-    if (this.hasMiniVisualizerDemand('spectrum')) {
-      activeMiniVisualizerModes.push('spectrum')
-    }
-    if (this.hasMiniVisualizerDemand('oscilloscope')) {
-      activeMiniVisualizerModes.push('oscilloscope')
-    }
     const gaplessTargetDeltaSeconds = this.context && this.scheduledEndTime > 0
       ? Math.max(0, this.scheduledEndTime - this.context.currentTime)
       : null
-    const pendingVisualizerChunksTotal =
-      this.pendingOscilloscopeSamples.length +
-      this.pendingSpectrumSamples.length +
-      this.pendingSpectrogramSamples.length +
-      this.pendingVectorscopeSamples.length +
-      this.pendingVUMeterSamples.length +
-      this.pendingLUFSMeterSamples.length +
-      this.pendingWaveformSamples.length +
-      this.pendingMiniVisualizerChunks.length
-
     return {
       playbackOutputMode: this.playbackOutputMode,
       bitPerfectActive: this.isBitPerfectActive(),
@@ -4603,18 +3957,6 @@ export class AudioEngine {
       remoteBufferedFrames: this.remoteStreamState?.bufferedFrames ?? 0,
       remoteAnalyzedFrames: this.remoteStreamState?.analyzedFrames ?? 0,
       normalizationApproximate: this.normalizationApproximate,
-      visualizerConsumerCount: this.visualizerConsumerDemand.size,
-      activeVisualizerScopes,
-      activeMiniVisualizerModes,
-      pendingOscilloscopeChunks: this.pendingOscilloscopeSamples.length,
-      pendingSpectrumChunks: this.pendingSpectrumSamples.length,
-      pendingSpectrogramChunks: this.pendingSpectrogramSamples.length,
-      pendingVectorscopeChunks: this.pendingVectorscopeSamples.length,
-      pendingVUMeterChunks: this.pendingVUMeterSamples.length,
-      pendingLUFSMeterChunks: this.pendingLUFSMeterSamples.length,
-      pendingWaveformChunks: this.pendingWaveformSamples.length,
-      pendingMiniVisualizerChunks: this.pendingMiniVisualizerChunks.length,
-      pendingVisualizerChunksTotal
     }
   }
 
@@ -5017,7 +4359,7 @@ export class AudioEngine {
       }
 
       try {
-        await btContext.audioWorklet.addModule('./oscilloscope-worklet.js')
+        await btContext.audioWorklet.addModule('./audio-worklet.js')
       } catch {
         return {
           ok: false,
@@ -6072,7 +5414,6 @@ export class AudioEngine {
       await this.initNativeAudio()
       this.nativeCapabilities = await window.nativeAudioAPI.setOutputDevice(deviceId)
       await this.refreshNativeSnapshot()
-      this.notifyTrackChange()
       return
     }
 
@@ -6102,76 +5443,6 @@ export class AudioEngine {
         : this.nativeCapabilities.bitPerfectAvailable
     }
     return this.context !== null && this.workletLoaded
-  }
-
-  get worklet(): AudioWorkletNode | null {
-    if (this.isNativeExclusiveMode()) {
-      return null
-    }
-    return this.workletNode
-  }
-
-  // Latest audio data from worklet (for visualizers)
-  getLatestLeftChannel(): Float32Array {
-    return this.latestLeftChannel
-  }
-
-  getLatestRightChannel(): Float32Array {
-    return this.latestRightChannel
-  }
-
-  getLatestMonoChannel(): Float32Array {
-    return this.latestMonoChannel
-  }
-
-  // Flush all pending oscilloscope samples (prevents sample loss from worklet timing)
-  flushPendingOscilloscopeSamples(): Float32Array[] {
-    return this.pendingOscilloscopeSamples.drain()
-  }
-
-  // Flush all pending mono chunks for spectrum processing.
-  flushPendingSpectrumSamples(): Float32Array[] {
-    return this.pendingSpectrumSamples.drain()
-  }
-
-  // Flush all pending stereo chunks for mid/side spectrum processing.
-  flushPendingSpectrumStereoSamples(): { left: Float32Array; right: Float32Array }[] {
-    return this.pendingSpectrumStereoSamples.drain()
-  }
-
-  // Flush all pending mono chunks for spectrogram processing.
-  flushPendingSpectrogramSamples(): Float32Array[] {
-    return this.pendingSpectrogramSamples.drain()
-  }
-
-  // Flush all pending stereo chunks for vectorscope processing.
-  flushPendingVectorscopeSamples(): { left: Float32Array; right: Float32Array }[] {
-    return this.pendingVectorscopeSamples.drain()
-  }
-
-  // Flush all pending multichannel chunks for VU meter processing.
-  flushPendingVUMeterSamples(): MultichannelAudioChunk[] {
-    return this.pendingVUMeterSamples.drain()
-  }
-
-  // Flush all pending stereo chunks for LUFS meter processing.
-  flushPendingLUFSMeterSamples(): { left: Float32Array; right: Float32Array }[] {
-    return this.pendingLUFSMeterSamples.drain()
-  }
-
-  // Flush all pending mono chunks for scrolling waveform processing.
-  flushPendingWaveformSamples(): Float32Array[] {
-    return this.pendingWaveformSamples.drain()
-  }
-
-  // Flush all pending stereo chunks for stereo/multiband waveform processing.
-  flushPendingWaveformStereoSamples(): { left: Float32Array; right: Float32Array }[] {
-    return this.pendingWaveformStereoSamples.drain()
-  }
-
-  // Flush all pending chunks for mini-player real-time visualizer stream.
-  flushPendingMiniVisualizerChunks(): { left: Float32Array; mono: Float32Array }[] {
-    return this.pendingMiniVisualizerChunks.drain()
   }
 
   get hasNextBuffered(): boolean {
@@ -6434,9 +5705,6 @@ export class AudioEngine {
       this.currentBufferTrackPath = options.trackPath ?? null
       this.applyChannelRoutingPreferences(this.audioBuffer.numberOfChannels)
 
-      // Notify visualizers of track change (reset their state for fresh pitch detection)
-      this.notifyTrackChange()
-
       this.applyNormalization()
 
       this._playbackState = 'stopped'
@@ -6468,7 +5736,7 @@ export class AudioEngine {
   /**
    * Loads a complete native float32 decode through the same AudioBuffer path
    * as loadAudioData. Only compressed decoding changes; routing, DSP,
-   * visualizers, seeking, and gapless playback remain unchanged.
+   * seeking, and gapless playback remain unchanged.
    */
   private async loadPcmDataForOperation(
     pcm: CompleteFloat32Pcm,
@@ -6525,8 +5793,6 @@ export class AudioEngine {
       this.currentNormalizationAnalysis = normalizationAnalysis
       this.currentBufferTrackPath = options.trackPath ?? null
       this.applyChannelRoutingPreferences(this.audioBuffer.numberOfChannels)
-
-      this.notifyTrackChange()
       this.applyNormalization()
 
       this._playbackState = 'stopped'
@@ -6934,7 +6200,6 @@ export class AudioEngine {
     this.nextSourceNode = this.context.createBufferSource()
     this.nextSourceNode.buffer = this.nextBuffer
     this.connectSourceWithRouting(this.nextSourceNode, this.nextBuffer.numberOfChannels)
-    this.connectSourceToAnalysisTap(this.nextSourceNode, this.nextBuffer.numberOfChannels)
 
     // Schedule to start exactly when current track ends
     this.nextSourceNode.start(this.scheduledEndTime)
@@ -7026,9 +6291,6 @@ export class AudioEngine {
 
     this.isGaplessTransition = false
 
-    // Notify visualizers of track change (reset their state for fresh pitch detection)
-    this.notifyTrackChange()
-
     // Emit events for the track change
     this.emit('durationChange', this.audioBuffer.duration)
     this.emit('gaplessTransition')
@@ -7070,7 +6332,6 @@ export class AudioEngine {
     const newSource = this.context.createBufferSource()
     newSource.buffer = nextBuffer
     this.connectSourceWithRouting(newSource, nextBuffer.numberOfChannels)
-    this.connectSourceToAnalysisTap(newSource, nextBuffer.numberOfChannels)
     newSource.onended = () => this.handleStandardSourceEnded(newSource)
 
     const now = this.context.currentTime
@@ -7129,7 +6390,6 @@ export class AudioEngine {
     const transitionedBuffer = this.audioBuffer
     const emitTransition = () => {
       if (this.sourceNode !== newSource || this.audioBuffer !== transitionedBuffer) return
-      this.notifyTrackChange()
       this.emit('durationChange', transitionedBuffer.duration)
       this.emit('gaplessTransition')
       this.emit('bufferReady', transitionedBuffer, {
@@ -7218,7 +6478,6 @@ export class AudioEngine {
         this.assertCurrentLoadOperation(playLoadGeneration)
         this._playbackState = this.nativeSnapshot.playbackState as PlaybackState
         this.emit('stateChange', this._playbackState)
-        this.syncNativeScopePolling()
         return
       } catch (error) {
         if (playLoadGeneration === this.loadGeneration) {
@@ -7298,7 +6557,6 @@ export class AudioEngine {
     this.sourceNode = this.context.createBufferSource()
     this.sourceNode.buffer = this.audioBuffer
     this.connectSourceWithRouting(this.sourceNode, this.audioBuffer.numberOfChannels)
-    this.connectSourceToAnalysisTap(this.sourceNode, this.audioBuffer.numberOfChannels)
 
     // Handle track end
     const playingSource = this.sourceNode
@@ -7379,7 +6637,6 @@ export class AudioEngine {
       const pauseLoadGeneration = this.loadGeneration
       const lifecycleSuppression = this.beginNativeLifecycleSuppression()
       this.consumeRetainedNativeLoadSuppression()
-      this.stopNativeScopePolling()
       return window.nativeAudioAPI.pause().then((snapshot) => {
         if (pauseLoadGeneration !== this.loadGeneration) return
         this.nativeSnapshot = snapshot
@@ -7387,7 +6644,6 @@ export class AudioEngine {
         this.emit('nativeOutputStatusChange', snapshot.outputStatus)
         this._playbackState = snapshot.playbackState as PlaybackState
         this.emit('stateChange', this._playbackState)
-        this.syncNativeScopePolling()
       }).catch((error) => {
         this.emit('error', error instanceof Error ? error : new Error('Failed to pause native playback'))
       }).finally(() => {
@@ -7459,7 +6715,6 @@ export class AudioEngine {
       this.currentBufferTrackPath = null
       this.nextBufferTrackPath = null
       this.stopTimeUpdate()
-      this.stopNativeScopePolling()
       return window.nativeAudioAPI.stop().then((snapshot) => {
         if (stopLoadGeneration !== this.loadGeneration) return
         this.nativeSnapshot = snapshot
@@ -7468,8 +6723,6 @@ export class AudioEngine {
         this._playbackState = snapshot.playbackState as PlaybackState
         this.emit('stateChange', this._playbackState)
         this.emit('timeUpdate', 0)
-        this.notifyTrackChange()
-        this.syncNativeScopePolling()
       }).catch((error) => {
         this.emit('error', error instanceof Error ? error : new Error('Failed to stop native playback'))
       }).finally(() => {
@@ -7484,7 +6737,6 @@ export class AudioEngine {
       this._playbackState = 'stopped'
       this.emit('stateChange', this._playbackState)
       this.emit('timeUpdate', 0)
-      this.notifyTrackChange()
       this.stopTimeUpdate()
       return
     }
@@ -7577,7 +6829,6 @@ export class AudioEngine {
       this.sourceNode = this.context.createBufferSource()
       this.sourceNode.buffer = this.audioBuffer
       this.connectSourceWithRouting(this.sourceNode, this.audioBuffer.numberOfChannels)
-      this.connectSourceToAnalysisTap(this.sourceNode, this.audioBuffer.numberOfChannels)
 
       const seekSource = this.sourceNode
       seekSource.onended = () => this.handleStandardSourceEnded(seekSource)
@@ -7614,7 +6865,6 @@ export class AudioEngine {
           this.adoptNativePlaybackSequence(this.nativeSnapshot)
           this._playbackState = this.nativeSnapshot.playbackState as PlaybackState
           this.emit('timeUpdate', this.nativeSnapshot.currentTime)
-          this.notifyTrackChange()
         }
       } finally {
         this.nativeSeekPromise = null
@@ -7797,8 +7047,6 @@ export class AudioEngine {
     this.eqFilters = []
   }
 
-  // Audio analysis is now handled by AudioWorklet -> Native C++
-  // Visualizers should listen to worklet.port messages instead
 
   // Private helpers
   private stopSource(): void {
@@ -7849,18 +7097,6 @@ export class AudioEngine {
     }
     void this.clearRemoteStreamState(true)
     this.stopTimeUpdate()
-    this.stopNativeScopePolling()
-    if (this.lastNativeVisualizerTapDemand !== null) {
-      void window.nativeAudioAPI.setVisualizerTapDemand({
-        oscilloscope: false,
-        spectrum: false,
-        vectorscope: false,
-        vumeter: false,
-      }).catch(() => {
-        // Ignore teardown errors.
-      })
-      this.lastNativeVisualizerTapDemand = null
-    }
     if (this.nativeEventUnsubscribe) {
       this.nativeEventUnsubscribe()
       this.nativeEventUnsubscribe = null
@@ -7901,19 +7137,7 @@ export class AudioEngine {
       this.eqAnalysisDelayNode = null
     }
 
-    if (this.workletNode) {
-      this.workletNode.disconnect()
-      this.workletNode = null
-    }
     this.disconnectRemoteStreamNode()
-    if (this.analysisTapSinkNode) {
-      try { this.analysisTapSinkNode.disconnect() } catch { /* ignore */ }
-      this.analysisTapSinkNode = null
-    }
-    if (this.analysisDelayNode) {
-      try { this.analysisDelayNode.disconnect() } catch { /* ignore */ }
-      this.analysisDelayNode = null
-    }
 
     this.stopSpeakerTestTone()
     this.disconnectHardwareOutputRouting()
@@ -7949,7 +7173,6 @@ export class AudioEngine {
 
     this.gainNode = null
     this.normalizationGainNode = null
-    this.analysisNormalizationGainNode = null
     this.analysisDelayMs = 0
     this._normalizationGainDb = 0
     this._normalizationMode = 'off'
@@ -7968,19 +7191,6 @@ export class AudioEngine {
     this.currentBufferTrackPath = null
     this.nextBufferTrackPath = null
     this.remoteStreamState = null
-    this.latestLeftChannel = new Float32Array(0)
-    this.latestRightChannel = new Float32Array(0)
-    this.latestMonoChannel = new Float32Array(0)
-    this.pendingOscilloscopeSamples.clear()
-    this.pendingSpectrumSamples.clear()
-    this.pendingSpectrumStereoSamples.clear()
-    this.pendingSpectrogramSamples.clear()
-    this.pendingVectorscopeSamples.clear()
-    this.pendingVUMeterSamples.clear()
-    this.pendingLUFSMeterSamples.clear()
-    this.pendingWaveformSamples.clear()
-    this.pendingWaveformStereoSamples.clear()
-    this.pendingMiniVisualizerChunks.clear()
     this.eventListeners.clear()
   }
 }

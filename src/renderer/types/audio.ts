@@ -77,11 +77,3 @@ export interface EQPreset {
   preamp: number
   isCustom?: boolean
 }
-
-// Visualizer config
-export interface VisualizerConfig {
-  type: 'oscilloscope' | 'spectrum' | 'spectrogram' | 'vu' | 'loudness' | 'stereo'
-  fftSize: 1024 | 2048 | 4096 | 8192 | 16384
-  pitchLock?: boolean
-  scale?: 'linear' | 'log' | 'mel'
-}

@@ -1,7 +1,6 @@
 export type MiniPlayerPlaybackState = 'stopped' | 'playing' | 'paused' | 'loading'
 export type MiniPlayerRepeatMode = 'none' | 'one' | 'all'
 export type MiniPlayerTimeDisplayMode = 'remaining' | 'duration'
-export type MiniPlayerVisualizerMode = 'off' | 'oscilloscope' | 'spectrum'
 export type MiniPlayerLayoutMode = 'strip' | 'card' | 'cover'
 
 export const DEFAULT_MINI_PLAYER_TIME_DISPLAY_MODE: MiniPlayerTimeDisplayMode = 'remaining'
@@ -87,7 +86,7 @@ export interface MiniPlayerSnapshot {
   outputDeviceLabel: string | null
   currentTrack: MiniPlayerTrackSnapshot | null
   timeDisplayMode: MiniPlayerTimeDisplayMode
-  visualizerLineColor: string
+  accentColor: string
 }
 
 export interface MiniPlayerResolvedArtwork {
@@ -136,18 +135,6 @@ export function mergeMiniPlayerSnapshots(
   }
 }
 
-export interface MiniPlayerVisualizerStreamChunk {
-  capturedAt: number
-  sampleRate: number
-  leftChunks: Float32Array[]
-  monoChunks: Float32Array[]
-  fftSize: number
-  pitchLock: boolean
-  oscilloscopeUnderfillEnabled: boolean
-  lineColor: string
-  reset: boolean
-}
-
 export type MiniPlayerCommand =
   | { type: 'setVolume'; volume: number }
   | { type: 'toggleMute' }
@@ -160,14 +147,12 @@ export type MiniPlayerCommand =
   | { type: 'toggleFavoriteCurrent' }
   | { type: 'toggleShuffle' }
   | { type: 'toggleRepeat' }
-  | { type: 'playQueueItem'; queueId: string }
   | { type: 'seek'; time: number }
   | { type: 'toggleFavorite'; trackPath: string }
 
 export interface MiniPlayerWindowState {
   isOpen: boolean
   alwaysOnTop: boolean
-  visualizerMode: MiniPlayerVisualizerMode
 }
 
 export interface MiniPlayerWindowPrefs {
@@ -176,5 +161,4 @@ export interface MiniPlayerWindowPrefs {
   width: number
   height: number
   alwaysOnTop: boolean
-  visualizerMode: MiniPlayerVisualizerMode
 }

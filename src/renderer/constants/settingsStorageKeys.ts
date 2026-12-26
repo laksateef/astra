@@ -6,8 +6,6 @@ export const PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_STORAGE_KEY = 'astra-playlist-ove
 export const HOME_SKY_TIME_STORAGE_KEY = 'astra-home-sky-time-v1'
 export const HOME_LAYOUT_STORAGE_KEY = 'astra-home-layout-v1'
 export const HOME_REDISCOVERY_ROTATION_STORAGE_KEY = 'astra-home-rediscovery-rotation-v1'
-export const ANALYZER_HEIGHT_STORAGE_KEY = 'astra-analyzer-height-px'
-export const ANALYZER_RACK_VISIBILITY_STORAGE_KEY = 'astra-show-analyzer-rack'
 export const JUMP_TO_PLAYING_DESTINATION_STORAGE_KEY = 'astra-jump-to-playing-destination-v1'
 export const WAVEFORM_TIME_DISPLAY_MODE_STORAGE_KEY = 'astra-waveform-time-display-mode'
 export const TRANSPORT_INFO_LINE_MODE_STORAGE_KEY = 'astra-transport-info-line-mode-v1'
@@ -31,11 +29,6 @@ export const PLAYLIST_SIDEBAR_PINS_STORAGE_KEY = 'astra-playlist-sidebar-pins-v1
 export const ASTRA_SESSION_STATE_STORAGE_KEY = 'astra-session-state-v1'
 export const ASTRA_SESSION_POSITION_CHECKPOINT_STORAGE_KEY = 'astra-session-position-checkpoint-v1'
 
-export const ANALYZER_PROFILES_STORAGE_KEY = 'astra-analyzer-profiles-v1'
-export const OSCILLOSCOPE_UNDERFILL_STORAGE_KEY = 'astra-oscilloscope-underfill-enabled'
-export const VECTORSCOPE_MULTIBAND_STORAGE_KEY = 'astra-vectorscope-multiband'
-export const WAVEFORM_MULTIBAND_STORAGE_KEY = 'astra-waveform-multiband'
-export const SPECTRUM_HEATMAP_STORAGE_KEY = 'astra-spectrum-heatmap'
 
 export const EQ_STORAGE_KEY = 'astra-eq-custom-presets'
 export const EQ_DEVICE_PROFILE_STORAGE_KEY = 'astra-eq-device-profiles-v1'

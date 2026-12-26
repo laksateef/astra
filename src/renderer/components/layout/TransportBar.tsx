@@ -158,8 +158,7 @@ export default function TransportBar() {
   const eqPopoverPresence = usePresence(showEQPopover)
   const [miniWindowState, setMiniWindowState] = useState<MiniPlayerWindowState>({
     isOpen: false,
-    alwaysOnTop: true,
-    visualizerMode: 'spectrum'
+    alwaysOnTop: true
   })
 
   // Marquee scroll for long titles
