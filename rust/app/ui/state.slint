@@ -192,22 +192,6 @@ export global Words {
     /// The current line cut in words, when their times are known, and how many have started.
     in property <[string]> words;
     in property <int> sung;
-
-    // The editor. It keeps its track when another one starts.
-    in property <bool> editing;
-    in property <string> edited;
-    /// The track being edited is the one playing, so its times can be set.
-    in property <bool> edits-current;
-    /// These lyrics are the listener's, and can be given up.
-    in property <bool> own;
-    in-out property <string> draft;
-    callback edit();
-    callback save();
-    callback cancel();
-    callback remove();
-    /// Times the line or the word at a place in the draft. Returns the next place.
-    callback time-line(int) -> int;
-    callback time-word(int) -> int;
 }
 
 export struct Shortcut { name: string, keys: string, changed: bool }

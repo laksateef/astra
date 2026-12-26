@@ -107,8 +107,6 @@ pub struct Collection {
     pub loudness: BTreeMap<String, Loudness>,
     /// Seconds added to the times of the lyrics.
     pub lyrics_offsets: BTreeMap<String, f64>,
-    /// Lyrics the listener wrote, used before any other.
-    pub lyrics: BTreeMap<String, String>,
     #[serde(skip)]
     file: PathBuf,
 }

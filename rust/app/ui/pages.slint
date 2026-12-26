@@ -96,71 +96,6 @@ export component LyricsView inherits Rectangle {
 }
 
 /// The lyrics as text, with the times set while listening.
-component LyricsEditor inherits VerticalLayout {
-    function time-line() { input.go(Words.time-line(input.cursor-position-byte-offset)); }
-    function time-word() { input.go(Words.time-word(input.cursor-position-byte-offset)); }
-    HorizontalLayout {
-        padding: 14px;
-        padding-left: 24px;
-        padding-right: 24px;
-        spacing: 8px;
-        Button { text: Player.playing ? "Pause (F7)" : "Play (F7)"; hint: "Play or pause without leaving the text"; clicked => { Player.toggle-play(); input.focus(); } }
-        Button { text: "Time line (F8)"; hint: "Give the line of the cursor the current time"; enabled: Words.edits-current; clicked => { root.time-line(); } }
-        Button { text: "Time word (F9)"; hint: "Give the word at the cursor the current time"; enabled: Words.edits-current; clicked => { root.time-word(); } }
-        Mono { text: Player.elapsed; vertical-alignment: center; }
-        Rectangle { horizontal-stretch: 1; }
-        if Words.own: Button { text: "Remove mine"; hint: "Delete your lyrics and go back to those that were found"; clicked => { Words.remove(); } }
-        Button { text: "Cancel"; hint: "Leave without saving"; clicked => { Words.cancel(); } }
-        Button { text: "Save"; hint: "Keep these lyrics for this track"; active: true; clicked => { Words.save(); } }
-    }
-    Rectangle {
-        vertical-stretch: 1;
-        clip: true;
-        view := ScrollView {
-            x: 24px;
-            y: 0;
-            width: parent.width - 48px;
-            height: parent.height;
-            content-width: self.visible-width;
-            content-height: max(self.visible-height, input.preferred-height + 24px);
-            input := TextInput {
-                function go(place: int) { self.set-selection-offsets(place, place); self.focus(); }
-                text <=> Words.draft;
-                single-line: false;
-                wrap: word-wrap;
-                color: Theme.text;
-                font-size: 15px;
-                selection-background-color: Theme.accent.with-alpha(0.35);
-                selection-foreground-color: Theme.text;
-                accessible-label: "Lyrics";
-                init => { self.go(0); }
-                key-pressed(event) => {
-                    if event.text == Key.F7 { Player.toggle-play(); return accept; }
-                    if event.text == Key.F8 && Words.edits-current { root.time-line(); return accept; }
-                    if event.text == Key.F9 && Words.edits-current { root.time-word(); return accept; }
-                    if event.text == "s" && event.modifiers.control { Words.save(); return accept; }
-                    if event.text == Key.Escape { Words.cancel(); return accept; }
-                    reject
-                }
-                // Keeps the next lines in view too.
-                cursor-position-changed(cursor) => {
-                    if cursor.y + view.content-y < 0px {
-                        view.content-y = -cursor.y;
-                    } else if cursor.y + view.content-y > view.visible-height - 80px {
-                        view.content-y = max(view.visible-height - view.content-height, view.visible-height - 80px - cursor.y);
-                    }
-                }
-            }
-        }
-        if Words.draft == "": Label {
-            x: 24px;
-            y: 0;
-            text: "Paste or write the lyrics here, one line each. Then play the track, and press F8 when each line starts.";
-            color: Theme.tertiary;
-        }
-    }
-}
-
 export component LyricsPage inherits VerticalLayout {
     HorizontalLayout {
         height: 64px;
@@ -172,23 +107,21 @@ export component LyricsPage inherits VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
             spacing: 3px;
-            Label { text: Words.editing ? Words.edited : Player.title; font-weight: 600; }
-            Mono { text: Words.editing ? "Editing" : Words.source; }
+            Label { text: Player.title; font-weight: 600; }
+            Mono { text: Words.source; }
         }
-        if Words.lines.length > 0 && !Words.editing: HorizontalLayout {
+        if Words.lines.length > 0: HorizontalLayout {
             spacing: 4px;
             Button { text: "−0.1 s"; hint: "Show the lyrics 0.1 s earlier"; clicked => { Words.shift(-0.1); } }
             Mono { width: 56px; text: (Words.offset > 0 ? "+" : "") + round(Words.offset * 10) / 10 + " s"; horizontal-alignment: center; }
             Button { text: "+0.1 s"; hint: "Show the lyrics 0.1 s later"; clicked => { Words.shift(0.1); } }
         }
-        if !Words.editing: Button { text: "Edit…"; hint: "Write or time the lyrics yourself"; enabled: Player.has-track; clicked => { Words.edit(); } }
-        if !Words.editing: Button { text: "Import…"; hint: "Load the lyrics from a file"; enabled: Player.has-track; clicked => { Words.import(); } }
-        if !Words.editing: Button { text: "Refresh"; hint: "Look for the lyrics again"; enabled: Player.has-track; clicked => { Words.refresh(); } }
+        Button { text: "Import…"; hint: "Load the lyrics from a file"; enabled: Player.has-track; clicked => { Words.import(); } }
+        Button { text: "Refresh"; hint: "Look for the lyrics again"; enabled: Player.has-track; clicked => { Words.refresh(); } }
         Button { text: "Own window"; hint: "Show the lyrics in a separate window"; active: Player.lyrics-open; clicked => { Player.toggle-lyrics-window(); } }
     }
     Rectangle { height: 1px; background: Theme.border; }
-    if !Words.editing: LyricsView { vertical-stretch: 1; }
-    if Words.editing: LyricsEditor { vertical-stretch: 1; }
+    LyricsView { vertical-stretch: 1; }
 }
 
 export component QueuePanel inherits Rectangle {

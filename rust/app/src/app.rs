@@ -103,8 +103,6 @@ pub struct App {
     lyrics: RefCell<Option<Lyrics>>,
     /// Track whose lyrics were looked up.
     lyrics_of: Cell<Option<u32>>,
-    /// The track whose lyrics are being edited, and their text before.
-    editing: RefCell<Option<(String, String)>>,
     changed: Cell<bool>,
     /// Files to play once the folders given with them are in the library.
     opening: RefCell<Vec<PathBuf>>,
@@ -192,7 +190,6 @@ impl App {
             band: Cell::new(0),
             curve_size: Cell::default(),
             found: RefCell::default(),
-            editing: RefCell::default(),
             window,
             mini: RefCell::default(),
             audio,
@@ -1168,7 +1165,6 @@ impl App {
         self.show_cover();
         self.show_marks();
         self.show_look();
-        self.show_edited();
         self.tracks.set_playing(current);
         self.queue_list.set_playing_place(current.map(|_| self.queue.borrow().at));
         self.changed.set(true);

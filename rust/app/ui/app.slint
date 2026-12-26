@@ -265,8 +265,6 @@ export component MainWindow inherits Window {
     // The keyboard goes back to the window when a dialog closes.
     property <bool> dialog: Dialog.kind != DialogKind.none || Finder.open;
     changed dialog => { if !root.dialog { keys.focus(); } }
-    property <bool> editing: Words.editing;
-    changed editing => { if !root.editing { keys.focus(); } }
     property <int> waiting: Shortcuts.waiting;
     changed waiting => { if root.waiting >= 0 { keys.focus(); } }
     property <int> searches: Shortcuts.searches;

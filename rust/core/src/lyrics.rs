@@ -197,95 +197,6 @@ pub fn parse(text: &str, source: &'static str) -> Option<Lyrics> {
     (!plain.is_empty()).then_some(Lyrics { source, lines, plain })
 }
 
-fn time_tag(seconds: f64) -> String {
-    let hundredths = (seconds.max(0.0) * 100.0).round() as u64;
-    format!("{:02}:{:02}.{:02}", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
-}
-
-/// The lyrics as LRC text, to be edited.
-pub fn to_lrc(lyrics: &Lyrics) -> String {
-    if lyrics.lines.is_empty() {
-        return lyrics.plain.clone();
-    }
-    let mut text = String::new();
-    for line in &lyrics.lines {
-        text.push_str(&format!("[{}]", time_tag(line.at)));
-        if line.words.is_empty() {
-            text.push_str(&line.text);
-        }
-        for word in &line.words {
-            text.push_str(&format!("<{}>{}", time_tag(word.at), word.text));
-        }
-        text.push('\n');
-    }
-    text
-}
-
-/// Length of the `[…]` tags that start a line.
-fn tags_length(line: &str) -> usize {
-    let mut length = 0;
-    while let Some(end) = line[length..].strip_prefix('[').and_then(|rest| rest.find(']')) {
-        length += end + 2;
-    }
-    length
-}
-
-/// Gives the time `at` to the line holding `cursor`. Returns the text, and the next line with words.
-pub fn time_line(text: &str, cursor: usize, at: f64) -> (String, usize) {
-    let cursor = text.floor_char_boundary(cursor);
-    let start = text[..cursor].rfind('\n').map_or(0, |end| end + 1);
-    let end = text[start..].find('\n').map_or(text.len(), |length| start + length);
-    let line = &text[start..end];
-    let timed = format!("{}[{}]{}\n", &text[..start], time_tag(at), &line[tags_length(line)..]);
-    let rest = text.get(end + 1..).unwrap_or_default();
-    let skipped: usize = rest.split_inclusive('\n').take_while(|line| line.trim().is_empty()).map(str::len).sum();
-    let next = (timed.len() + skipped).min(timed.len() + rest.len());
-    (timed + rest, next)
-}
-
-/// Where each word starts, with the time tag before it when it has one, and where it ends.
-fn word_places(text: &str) -> Vec<(usize, usize, usize)> {
-    let mut places = Vec::new();
-    let mut start = 0;
-    for line in text.split_inclusive('\n') {
-        let mut at = start + tags_length(line);
-        start += line.len();
-        let mut tag = None;
-        while at < start {
-            let rest = &text[at..start];
-            let tag_length = rest.strip_prefix('<').and_then(|r| r.split_once('>')).filter(|(t, _)| timestamp(t).is_some());
-            if let Some((time, _)) = tag_length {
-                tag = Some(at);
-                at += time.len() + 2;
-            } else if rest.starts_with(char::is_whitespace) {
-                at += rest.chars().next().map_or(1, char::len_utf8);
-            } else {
-                let mut after = rest.char_indices().skip(1);
-                let length = after.find(|(_, c)| c.is_whitespace() || *c == '<').map_or(rest.len(), |(l, _)| l);
-                places.push((tag.take().unwrap_or(at), at, at + length));
-                at += length;
-            }
-        }
-    }
-    places
-}
-
-/// Gives the time `at` to the word at `cursor` or after it. Returns the text, and the next word.
-pub fn time_word(text: &str, cursor: usize, at: f64) -> (String, usize) {
-    let places = word_places(text);
-    let Some(index) = places.iter().position(|(_, _, end)| *end > cursor) else { return (text.into(), cursor) };
-    let (tag, word, _) = places[index];
-    let line = text[..tag].rfind('\n').map_or(0, |end| end + 1);
-    let mut timed = text.to_string();
-    timed.replace_range(tag..word, &format!("<{}>", time_tag(at)));
-    // The line starts with its first word.
-    if tags_length(&text[line..]) == 0 {
-        timed.insert_str(line, &format!("[{}]", time_tag(at)));
-    }
-    let next = word_places(&timed).get(index + 1).map_or(timed.len(), |(_, word, _)| *word);
-    (timed, next)
-}
-
 /// Lyrics kept beside the track or in its tags.
 pub fn find_local(track: &Path) -> Option<Lyrics> {
     let beside = sidecar(track);
@@ -437,23 +348,6 @@ mod tests {
         assert!(line("[00:01.00]Hello").words.is_empty());
         let again = parse("[00:01.00][00:11.00]<00:01.00>La <00:02.00>la", "File").unwrap();
         assert_eq!(again.lines[1].words[1].at, 12.0);
-        assert_eq!(to_lrc(&again), "[00:01.00]<00:01.00>La <00:02.00>la\n[00:11.00]<00:11.00>La <00:12.00>la\n");
-    }
-
-    #[test]
-    fn times_lines_then_words() {
-        let (text, next) = time_line("One two\n\nÉté là", 3, 61.239);
-        assert_eq!((text.as_str(), &text[next..]), ("[01:01.24]One two\n\nÉté là", "Été là"));
-        let (text, next) = time_line(&text, next, 65.0);
-        assert_eq!((text.as_str(), next), ("[01:01.24]One two\n\n[01:05.00]Été là\n", text.len()));
-        assert_eq!(time_line(&text, 0, 60.0).0, text.replace("01:01.24", "01:00.00"));
-
-        let (text, next) = time_word("Été là\nfin", 0, 1.0);
-        assert_eq!((text.as_str(), &text[next..]), ("[00:01.00]<00:01.00>Été là\nfin", "là\nfin"));
-        let (text, next) = time_word(&text, next, 1.5);
-        assert_eq!((text.as_str(), &text[next..]), ("[00:01.00]<00:01.00>Été <00:01.50>là\nfin", "fin"));
-        assert_eq!(time_word(&text, 22, 1.2).0, text.replace("<00:01.00>", "<00:01.20>"));
-        assert_eq!(time_word("one", 3, 1.0), ("one".into(), 3));
     }
 
     #[test]

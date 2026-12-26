@@ -9,7 +9,7 @@ Astra light entièrement en Rust, sans Electron ni vue web.
   - `ui/*.slint` : ce qui est affiché. `state.slint` liste ce que Rust fournit et ce qu'on lui demande.
   - `src/app.rs` : relie l'interface à la lecture et à la bibliothèque.
     `src/app/lists.rs` (listes, dialogues, tags), `sound.rs` (égaliseur), `finder.rs` (recherche rapide),
-    `words.rs` (paroles et leur éditeur), `shortcuts.rs`, `look.rs` (thèmes) et `stats.rs` en font partie.
+    `words.rs` (paroles), `shortcuts.rs`, `look.rs` (thèmes) et `stats.rs` en font partie.
   - `src/shelf.rs`, `src/art.rs` : listes et pochettes, créées seulement quand elles sont à l'écran.
   - `src/queue.rs`, `src/settings.rs`, `src/media.rs` : file d'attente, réglages, touches multimédias.
 
@@ -32,7 +32,7 @@ Une infobulle explique chaque bouton quand le pointeur y reste 0,6 seconde.
 Au lancement, Astra écrit son entrée de menu dans `~/.local/share/applications/io.github.laksateef.astra.desktop` :
 sous Wayland, la barre des tâches y prend l'icône.
 
-Favoris, notes, compteurs, listes et paroles écrites dans l'éditeur sont dans `collection.json`, l'historique d'écoute dans
+Favoris, notes, compteurs et listes sont dans `collection.json`, l'historique d'écoute dans
 `history.jsonl`, à côté de la bibliothèque.
 
 L'audio spatial utilise `core/assets/hrtf.bin`, tiré des mesures SADIE II par `core/assets/make_hrtf.py`

@@ -1,7 +1,7 @@
-//! The lyrics of the playing track, and their editor.
+//! The lyrics of the playing track.
 
 use super::*;
-use crate::{Dialog, DialogKind, LyricLine, Words};
+use crate::{LyricLine, Words};
 
 impl App {
     pub(super) fn look_for_lyrics(&self) {
@@ -10,10 +10,6 @@ impl App {
         self.show_lyrics(None, if current.is_some() { "Looking for lyrics…" } else { "Nothing playing" });
         let library = self.library.borrow();
         let Some(track) = current.and_then(|id| library.tracks().get(id as usize)).cloned() else { return };
-        let own = self.collection.borrow().lyrics.get(&track.path).and_then(|text| lyrics::parse(text, "Yours"));
-        if own.is_some() {
-            return self.show_lyrics(own, "");
-        }
         let online = self.settings.borrow().online_lyrics;
         std::thread::spawn(move || {
             let found = match lyrics::find_local(std::path::Path::new(&track.path)) {
@@ -141,81 +137,10 @@ impl App {
         });
     }
 
-    // --- Editor ----------------------------------------------------------------------------
-
-    fn edit_lyrics(&self) {
-        let Some(path) = self.current_path() else { return };
-        let own = self.collection.borrow().lyrics.get(&path).cloned();
-        let text = own.clone().or_else(|| self.lyrics.borrow().as_ref().map(lyrics::to_lrc)).unwrap_or_default();
-        let words = self.window.global::<Words>();
-        words.set_edited(self.window.global::<Player>().get_title());
-        words.set_own(own.is_some());
-        words.set_draft(text.as_str().into());
-        words.set_editing(true);
-        *self.editing.borrow_mut() = Some((path, text));
-        self.show_edited();
-    }
-
-    pub(super) fn show_edited(&self) {
-        let current = self.current_path();
-        let same = self.editing.borrow().as_ref().is_some_and(|(path, _)| current.as_ref() == Some(path));
-        self.window.global::<Words>().set_edits_current(same);
-    }
-
-    fn time(&self, cursor: i32, change: fn(&str, usize, f64) -> (String, usize)) -> i32 {
-        let words = self.window.global::<Words>();
-        // The shift set for these lyrics is added again when they are shown.
-        let at = self.playback.position.get() - self.lyrics_offset();
-        let (text, next) = change(&words.get_draft(), cursor.max(0) as usize, at);
-        words.set_draft(text.into());
-        next as i32
-    }
-
-    /// Leaves the editor, but asks first when something would be lost.
-    fn cancel_editing(&self) {
-        let draft = self.window.global::<Words>().get_draft();
-        if self.editing.borrow().as_ref().is_some_and(|(_, before)| draft != before.as_str()) {
-            self.open_dialog(lists::Task::LeaveLyrics, DialogKind::Confirm, "Leave without saving", "Leave");
-            self.window.global::<Dialog>().set_message("The changes to these lyrics will be lost.".into());
-        } else {
-            self.stop_editing();
-        }
-    }
-
-    pub(super) fn stop_editing(&self) {
-        self.editing.take();
-        let words = self.window.global::<Words>();
-        words.set_editing(false);
-        words.set_draft("".into());
-    }
-
-    /// Kept with the ratings and playlists: the music files stay as they are.
-    fn save_lyrics(&self, text: Option<String>) {
-        let Some((path, _)) = self.editing.borrow().clone() else { return };
-        {
-            let lyrics = &mut self.collection.borrow_mut().lyrics;
-            match text.filter(|text| !text.trim().is_empty()) {
-                Some(text) => drop(lyrics.insert(path, text)),
-                None => drop(lyrics.remove(&path)),
-            }
-        }
-        self.collection_changed.set(true);
-        self.stop_editing();
-        self.look_for_lyrics();
-    }
-
     pub(super) fn connect_words(self: &Rc<Self>) {
         let words = self.window.global::<Words>();
         on!(self, words, on_refresh, |app| app.look_for_lyrics());
         on!(self, words, on_import, |app| app.import_lyrics());
         on!(self, words, on_shift, |app, seconds| app.shift_lyrics(f64::from(seconds)));
-        on!(self, words, on_edit, |app| app.edit_lyrics());
-        on!(self, words, on_cancel, |app| app.cancel_editing());
-        on!(self, words, on_save, |app| app.save_lyrics(Some(app.window.global::<Words>().get_draft().into())));
-        on!(self, words, on_remove, |app| app.save_lyrics(None));
-        let weak = Rc::downgrade(self);
-        words.on_time_line(move |cursor| weak.upgrade().map_or(cursor, |app| app.time(cursor, lyrics::time_line)));
-        let weak = Rc::downgrade(self);
-        words.on_time_word(move |cursor| weak.upgrade().map_or(cursor, |app| app.time(cursor, lyrics::time_word)));
     }
 }
