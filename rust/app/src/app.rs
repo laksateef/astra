@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use astra_core::collection::{Collection, Condition};
 use astra_core::engine::{self, Command, Engine};
@@ -74,7 +74,6 @@ pub struct App {
     heard_seconds: Cell<f64>,
     heard_since: Cell<u64>,
     stats_waiting: Cell<bool>,
-    sleep_at: Cell<Option<Instant>>,
     devices: RefCell<Vec<String>>,
     /// The place in the settings of the shortcut waiting for its keys.
     new_shortcut: Cell<Option<usize>>,
@@ -175,7 +174,6 @@ impl App {
             heard_seconds: Cell::default(),
             heard_since: Cell::default(),
             stats_waiting: Cell::default(),
-            sleep_at: Cell::default(),
             devices: RefCell::default(),
             new_shortcut: Cell::default(),
             tracks: TrackList::new(covers.clone(), library.clone(), collection.clone()),
@@ -316,11 +314,6 @@ impl App {
             }
             app.save_collection();
         });
-        every(1, |app| {
-            if app.sleep_at.get().is_some() && app.follow_sleep() && app.playback.playing.get() {
-                app.toggle_play();
-            }
-        });
         drop(timers);
 
         std::thread::spawn(|| {
@@ -365,7 +358,6 @@ impl App {
             let current = app.queue.borrow().current();
             app.rate(current.into_iter().collect(), stars);
         });
-        on!(self, player, on_sleep_in, |app, minutes| app.sleep_in(minutes));
         on!(self, player, on_waveform_size, |app, width, height| {
             app.waveform_size.set((width, height));
             app.show_waveform();

@@ -57,8 +57,6 @@ export global Player {
     in property <bool> favorite;
     in property <float> rating;
     in property <string> up-next;
-    /// Time left before the sleep timer pauses the music, empty when it is off.
-    in property <string> sleep;
     in property <bool> mini-open;
     in property <bool> lyrics-open;
     in property <bool> fullscreen;
@@ -75,8 +73,6 @@ export global Player {
     callback cycle-repeat();
     callback toggle-favorite();
     callback rate(float);
-    /// 0 turns the timer off.
-    callback sleep-in(/* minutes */ int);
     callback toggle-mini();
     callback toggle-lyrics-window();
     callback toggle-fullscreen();

@@ -226,17 +226,6 @@ component Transport inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 2px;
-            sleep := ContextMenuArea {
-                y: 21px;
-                width: Player.sleep == "" ? 34px : 78px;
-                height: 34px;
-                Menu {
-                    for minutes in [15, 30, 45, 60, 90]: MenuItem { title: "Pause in " + minutes + " minutes"; activated => { Player.sleep-in(minutes); } }
-                    if Player.sleep != "": MenuItem { title: "Turn the timer off"; activated => { Player.sleep-in(0); } }
-                }
-                IconButton { x: 0; icon-size: 17px; icon: @image-url("icons/moon.svg"); label: "Sleep timer"; active: Player.sleep != ""; clicked => { sleep.show({ x: 0px, y: -170px }); } }
-                if Player.sleep != "": Mono { x: 34px; width: 44px; text: Player.sleep; color: Theme.accent; }
-            }
             IconButton { y: 21px; icon-size: 17px; icon: @image-url("icons/info.svg"); label: "Track information"; active: Shelf.info-open; clicked => { Shelf.info-open = !Shelf.info-open; } }
             IconButton { y: 21px; icon-size: 17px; icon: @image-url("icons/fullscreen.svg"); label: "Full screen"; clicked => { Player.toggle-fullscreen(); } }
             IconButton { y: 21px; icon: @image-url("icons/mini.svg"); label: "Mini player"; active: Player.mini-open; clicked => { Player.toggle-mini(); } }

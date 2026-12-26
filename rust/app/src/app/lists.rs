@@ -10,7 +10,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{on_ui, App};
 use crate::shelf::{self, clock, List};
-use crate::{DetailKind, Dialog, DialogKind, Fact, Info, Player, Rule, Shelf, Tab};
+use crate::{DetailKind, Dialog, DialogKind, Fact, Info, Rule, Shelf, Tab};
 
 const FIELDS: [(&str, Field); 13] = [
     ("Title", Field::Title),
@@ -659,27 +659,6 @@ impl App {
         if let Some(index) = found {
             self.open_group(index);
         }
-    }
-
-    pub(super) fn sleep_in(&self, minutes: i32) {
-        self.sleep_at.set((minutes > 0).then(|| std::time::Instant::now() + std::time::Duration::from_secs(minutes as u64 * 60)));
-        self.follow_sleep();
-    }
-
-    /// Returns whether the time has come to pause.
-    pub(super) fn follow_sleep(&self) -> bool {
-        let left = self.sleep_at.get().map(|at| at.saturating_duration_since(std::time::Instant::now()));
-        let over = left.is_some_and(|left| left.is_zero());
-        if over {
-            self.sleep_at.set(None);
-        }
-        let text: SharedString = left.filter(|_| !over).map(|left| clock(left.as_secs_f64().ceil()).into()).unwrap_or_default();
-        self.show(|player: &Player| {
-            if player.get_sleep() != text {
-                player.set_sleep(text.clone());
-            }
-        });
-        over
     }
 
     pub(super) fn detail_kind(&self) -> DetailKind {
