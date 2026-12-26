@@ -2,11 +2,13 @@ import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+const nodeModules = resolve(import.meta.dirname, 'lyricsNode.ts')
 const root = resolve(import.meta.dirname, '../src/renderer')
 
 // Builds the unmodified Astra renderer. The only addition is bridge.ts, loaded first,
 // which provides the window.electronAPI / window.nativeAudioAPI that Electron's preload
-// normally exposes.
+// normally exposes. The bridge runs Astra's lyrics service, whose Node imports go to
+// lyricsNode.ts.
 export default defineConfig({
   root,
   base: './',
@@ -14,6 +16,11 @@ export default defineConfig({
     react(),
     {
       name: 'astra-tauri-bridge',
+      enforce: 'pre',
+      resolveId: (source, importer) =>
+        importer?.endsWith('/main/services/lyrics.ts') && ['crypto', 'music-metadata', './library', './lyricsSidecar'].includes(source)
+          ? nodeModules
+          : null,
       transformIndexHtml: {
         order: 'pre',
         handler: (html) => html.replace(

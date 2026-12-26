@@ -11073,9 +11073,10 @@ body::after {
 }
 
 .titlebar-stats {
-  gap: 4px;
-  font-size: 8px;
-  color: var(--text-readable-muted, rgba(var(--tint), 0.42));
+  gap: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
 }
 
 .titlebar-stats-breakdown {
@@ -11084,21 +11085,21 @@ body::after {
 }
 
 .titlebar-stats-breakdown-title {
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .titlebar-stats-breakdown-label,
 .titlebar-stats-breakdown-value {
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .titlebar-stat {
-  gap: 2px;
+  gap: 5px;
 }
 
 .titlebar-stat-label {
-  color: rgba(var(--tint), 0.3);
-  letter-spacing: 0.08em;
+  color: var(--text-tertiary);
+  letter-spacing: 0.04em;
   opacity: 1;
 }
 

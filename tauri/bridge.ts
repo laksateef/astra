@@ -10,11 +10,16 @@ import type {
 } from '../src/types/nativeAudio'
 import type { DbTrack, LibraryTrackPage } from '../src/preload/index'
 import { STATIC_TRACK_WAVEFORM_RESULT_VERSION, type StaticTrackWaveformResult } from '../src/shared/localPcmStream'
+import { mergeMiniPlayerSnapshots } from '../src/types/miniPlayer'
+import { lyricsApi } from './lyrics'
 import { PLAYBACK_OUTPUT_MODE_STORAGE_KEY } from '../src/renderer/constants/settingsStorageKeys'
 
 interface TauriGlobal {
   core: { invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T> }
-  event: { listen: <T>(name: string, handler: (event: { payload: T }) => void) => Promise<() => void> }
+  event: {
+    listen: <T>(name: string, handler: (event: { payload: T }) => void) => Promise<() => void>
+    emitTo: (window: string, name: string, payload?: unknown) => Promise<void>
+  }
   window: {
     getCurrentWindow: () => {
       minimize: () => Promise<void>
@@ -29,6 +34,7 @@ interface TauriGlobal {
 const tauri = (window as unknown as { __TAURI__: TauriGlobal }).__TAURI__
 const { invoke } = tauri.core
 const appWindow = tauri.window.getCurrentWindow()
+const isMainWindow = !new URLSearchParams(location.search).has('window')
 
 const platform = navigator.userAgent.includes('Windows')
   ? 'win32'
@@ -41,6 +47,17 @@ const logError = (error: unknown) => {
 }
 window.addEventListener('error', (event) => logError(event.error ?? event.message))
 window.addEventListener('unhandledrejection', (event) => logError(event.reason))
+
+// The page may only talk to the application itself, so web requests (lyrics) go through Rust.
+const pageFetch = window.fetch.bind(window)
+window.fetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input, location.href)
+  if (!/^https?:$/.test(url.protocol) || url.origin === location.origin || url.hostname.endsWith('localhost')) {
+    return pageFetch(input, init)
+  }
+  const { status, body } = await invoke<{ status: number; body: string }>('http_get', { url: url.href })
+  return new Response(body, { status })
+}
 
 // --- Audio -----------------------------------------------------------------------------
 
@@ -191,9 +208,11 @@ async function sendWaveform(trackPath: string): Promise<void> {
 }
 
 const audioListeners = new Set<(event: NativeAudioEvent) => void>()
-void tauri.event.listen<NativeAudioEvent>('native-audio', ({ payload }) => {
-  for (const listener of audioListeners) listener(payload)
-})
+if (isMainWindow) {
+  void tauri.event.listen<NativeAudioEvent>('native-audio', ({ payload }) => {
+    for (const listener of audioListeners) listener(payload)
+  })
+}
 
 const nativeAudioAPI: Partial<Window['nativeAudioAPI']> = {
   initialize: async () => capabilities,
@@ -252,7 +271,45 @@ const list = (kind: string) => invoke('library_list', { kind })
 const nothing = async () => []
 const nullResult = async () => null
 const idleSources = { listSources: nothing, getStatus: async () => ({ isSyncing: false, updatedAt: 0, sources: [] }) }
-const closedWindow = { getWindowState: async () => ({ isOpen: false, alwaysOnTop: false }), getSnapshot: nullResult }
+
+interface WindowState { isOpen: boolean; alwaysOnTop: boolean }
+
+/**
+ * A small window driven by the main one: it receives snapshots and sends commands back.
+ * Snapshots are only sent while it is open; when it starts, it asks for the latest.
+ */
+function secondaryWindow<Snapshot>(label: string, merge: (previous: Snapshot | null, next: Snapshot) => Snapshot) {
+  let latest: Snapshot | null = null
+  let isOpen = false
+  const on = <T>(name: string) => (callback: (payload: T) => void) => {
+    const stop = tauri.event.listen<T>(`${label}:${name}`, ({ payload }) => callback(payload))
+    return () => { void stop.then((unlisten) => unlisten()) }
+  }
+  const send = () => { if (latest) void tauri.event.emitTo(label, `${label}:snapshot`, latest) }
+  if (isMainWindow) {
+    on('ready')(send)
+    on<WindowState>('state')((state) => { isOpen = state.isOpen })
+  }
+  return {
+    open: () => invoke<void>('secondary_open', { label }),
+    close: () => invoke<void>('secondary_close', { label }),
+    getWindowState: () => invoke<WindowState>('secondary_state', { label }),
+    toggleAlwaysOnTop: () => invoke<WindowState>('mini_toggle_on_top'),
+    getSnapshot: async () => {
+      if (!isMainWindow) await tauri.event.emitTo('main', `${label}:ready`)
+      return latest
+    },
+    publishSnapshot: (snapshot: Snapshot) => {
+      latest = merge(latest, snapshot)
+      if (isOpen) void tauri.event.emitTo(label, `${label}:snapshot`, snapshot)
+    },
+    sendCommand: (command: unknown) => { void tauri.event.emitTo('main', `${label}:command`, command) },
+    onSnapshot: on<Snapshot>('snapshot'),
+    onCommand: on('command'),
+    onWindowState: on<WindowState>('state')
+  }
+}
+
 const diagnosticsOff = {
   getStatus: async () => ({
     enabled: false, schemaVersion: 1, sampleIntervalMs: 0, currentLogPath: '', previousLogPath: '',
@@ -271,6 +328,8 @@ const electronAPI = withGaps('electronAPI', {
   getAppVersion: async () => '0.8.0-beta (Tauri)',
   getAppBuildInfo: async () => ({ version: '0.8.0-beta (Tauri)', commitHash: null, shortCommitHash: null, isDirty: false }),
   getAppPerformanceStats: () => invoke('app_usage'),
+  openFileDialog: () => invoke('choose_text_file'),
+  readTextFile: (path: string) => invoke('read_text_file', { path }),
   openAudioFolder: () => invoke('choose_folder'),
   getAudioMetadata: (path: string) => invoke('track_metadata', { path }),
   onStaticTrackWaveformResult: (callback: (result: StaticTrackWaveformResult) => void) => {
@@ -301,16 +360,12 @@ const electronAPI = withGaps('electronAPI', {
   trayControls: {},
   theme: {},
   statsShare: {},
-  miniPlayer: { ...closedWindow },
-  lyricsPopout: { ...closedWindow },
+  miniPlayer: secondaryWindow('mini', mergeMiniPlayerSnapshots),
+  lyricsPopout: secondaryWindow('lyrics-popout', (_previous, next) => next),
   hrtfProfiles: { list: nothing },
   subsonic: { ...idleSources },
   jellyfin: { ...idleSources },
-  lyrics: {
-    getStatus: async () => ({
-      enabled: false, provider: 'lrclib', lrclibBaseUrl: '', statusMessage: 'Not available in the Tauri prototype.', lastError: null
-    })
-  },
+  lyrics: lyricsApi,
   library: {
     getTracksPage: (request?: { offset?: number; limit?: number }) =>
       invoke<LibraryTrackPage>('library_page', { offset: request?.offset ?? 0, limit: request?.limit ?? 500 }),
@@ -363,6 +418,7 @@ Object.assign(window, { electronAPI, nativeAudioAPI })
 // Electron drags the window through CSS (app-region); here it has to be asked for.
 document.addEventListener('mousedown', (event) => {
   const target = event.target as Element
-  if (event.button !== 0 || !target.closest('.titlebar') || target.closest('button, input, a')) return
-  void (event.detail === 2 ? appWindow.toggleMaximize() : appWindow.startDragging())
+  const bar = target.closest('.titlebar, .mini-player-header, .lyrics-popout-top')
+  if (event.button !== 0 || !bar || target.closest('button, input, a')) return
+  void (event.detail === 2 && isMainWindow ? appWindow.toggleMaximize() : appWindow.startDragging())
 })

@@ -13,6 +13,11 @@ utilisée telle quelle ; les corrections qu'elle a reçues valent aussi pour Ele
 - `src-tauri/src/source.rs` : décodage (symphonia) et conversion de fréquence (rubato).
 - `src-tauri/src/dsp.rs` : volume, gain de piste, égaliseur.
 - `src-tauri/src/usage.rs` : mémoire et processeur affichés dans la barre de titre (Linux).
+- `lyrics.ts`, `lyricsNode.ts`, `src-tauri/src/lyrics.rs` : paroles. Le service d'Astra
+  (`src/main/services/lyrics.ts`) tourne tel quel dans l'interface ; Rust lit les fichiers et le web.
+- `src-tauri/src/windows.rs` : fenêtres du mini-lecteur et des paroles. Sous Linux, elles partagent
+  le processus web de la fenêtre principale. Sous Wayland, une application ne peut pas se placer
+  elle-même au premier plan : l'épingle du mini-lecteur peut rester sans effet.
 - `src-tauri/src/library.rs` : bibliothèque minimale, dans son propre fichier JSON. Elle ne
   touche pas à la bibliothèque d'Astra.
 
@@ -35,7 +40,7 @@ Tests : `cargo test` dans `tauri/src-tauri`.
 - Audio spatial, multicanal (le 5.1 est réduit en stéréo), limiteur, normalisation du volume
 - Sortie exclusive et bit-perfect : l'interface affiche « exclusive », mais la sortie est partagée
 - Opus, IAMF, Atmos, Subsonic, Jellyfin
-- Paroles, mini-lecteur, icône de notification
+- Icône de notification ; paroles : balises synchronisées SYLT des MP3, résultats en ligne gardés après fermeture
 - Listes de lecture, favoris, notes, statistiques, édition des tags, lecture de la bibliothèque existante
 - Windows et macOS : non testés. Sous Windows, l'adresse des pochettes devra changer.
 

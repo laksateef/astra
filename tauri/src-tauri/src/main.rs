@@ -3,8 +3,10 @@
 mod dsp;
 mod engine;
 mod library;
+mod lyrics;
 mod source;
 mod usage;
+mod windows;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -145,6 +147,32 @@ async fn choose_folder(app: tauri::AppHandle) -> Result<Option<String>, String> 
 }
 
 #[tauri::command]
+async fn choose_text_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let dialog = app.dialog().file().add_filter("Lyrics", &["lrc", "xlrc", "txt"]);
+    Ok(dialog.blocking_pick_file().map(|file| file.to_string()))
+}
+
+#[tauri::command]
+async fn read_text_file(path: String) -> Result<String, String> {
+    lyrics::read_text(Path::new(&path))
+}
+
+#[tauri::command]
+async fn lyrics_sidecar(path: String) -> serde_json::Map<String, Value> {
+    lyrics::sidecar(Path::new(&path))
+}
+
+#[tauri::command]
+async fn lyrics_tags(path: String) -> Vec<String> {
+    lyrics::tags(Path::new(&path))
+}
+
+#[tauri::command]
+async fn http_get(url: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || lyrics::http_get(&url)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn app_usage(meter: State<'_, usage::Meter>) -> Result<Value, String> {
     meter.read()
 }
@@ -178,6 +206,12 @@ fn main() {
             std::thread::spawn(move || responder.respond(serve_artwork(&app, request.uri().path())));
         })
         .manage(usage::Meter::default())
+        // The small windows have nothing to show without the main one.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .setup(|app| {
             let mut library = Library::open(&app.path().app_data_dir()?, &app.path().app_cache_dir()?);
             // Folders given on the command line join the library.
@@ -205,6 +239,15 @@ fn main() {
             artwork,
             track_metadata,
             choose_folder,
+            choose_text_file,
+            read_text_file,
+            lyrics_sidecar,
+            lyrics_tags,
+            http_get,
+            windows::secondary_open,
+            windows::secondary_close,
+            windows::secondary_state,
+            windows::mini_toggle_on_top,
             app_usage,
             waveform,
             launch_files,
