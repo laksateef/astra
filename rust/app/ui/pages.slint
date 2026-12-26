@@ -1,5 +1,5 @@
 import { ScrollView, ListView, ComboBox } from "std-widgets.slint";
-import { Theme, Label, Mono, IconButton, Button, Slider, PlayButton, Cover, Stars, Heart, ScrollingText } from "widgets.slint";
+import { Theme, HintArea, Label, Mono, IconButton, Button, Slider, PlayButton, Cover, Stars, Heart, ScrollingText } from "widgets.slint";
 import { Player, Words, Sound, Preferences, Shelf, Stats, Info, Ranked, Bar, Shortcuts } from "state.slint";
 import { TrackLine } from "library.slint";
 
@@ -104,14 +104,14 @@ component LyricsEditor inherits VerticalLayout {
         padding-left: 24px;
         padding-right: 24px;
         spacing: 8px;
-        Button { text: Player.playing ? "Pause (F7)" : "Play (F7)"; clicked => { Player.toggle-play(); input.focus(); } }
-        Button { text: "Time line (F8)"; enabled: Words.edits-current; clicked => { root.time-line(); } }
-        Button { text: "Time word (F9)"; enabled: Words.edits-current; clicked => { root.time-word(); } }
+        Button { text: Player.playing ? "Pause (F7)" : "Play (F7)"; hint: "Play or pause without leaving the text"; clicked => { Player.toggle-play(); input.focus(); } }
+        Button { text: "Time line (F8)"; hint: "Give the line of the cursor the current time"; enabled: Words.edits-current; clicked => { root.time-line(); } }
+        Button { text: "Time word (F9)"; hint: "Give the word at the cursor the current time"; enabled: Words.edits-current; clicked => { root.time-word(); } }
         Mono { text: Player.elapsed; vertical-alignment: center; }
         Rectangle { horizontal-stretch: 1; }
-        if Words.own: Button { text: "Remove mine"; clicked => { Words.remove(); } }
-        Button { text: "Cancel"; clicked => { Words.cancel(); } }
-        Button { text: "Save"; active: true; clicked => { Words.save(); } }
+        if Words.own: Button { text: "Remove mine"; hint: "Delete your lyrics and go back to those that were found"; clicked => { Words.remove(); } }
+        Button { text: "Cancel"; hint: "Leave without saving"; clicked => { Words.cancel(); } }
+        Button { text: "Save"; hint: "Keep these lyrics for this track"; active: true; clicked => { Words.save(); } }
     }
     Rectangle {
         vertical-stretch: 1;
@@ -177,14 +177,14 @@ export component LyricsPage inherits VerticalLayout {
         }
         if Words.lines.length > 0 && !Words.editing: HorizontalLayout {
             spacing: 4px;
-            Button { text: "−0.1 s"; clicked => { Words.shift(-0.1); } }
+            Button { text: "−0.1 s"; hint: "Show the lyrics 0.1 s earlier"; clicked => { Words.shift(-0.1); } }
             Mono { width: 56px; text: (Words.offset > 0 ? "+" : "") + round(Words.offset * 10) / 10 + " s"; horizontal-alignment: center; }
-            Button { text: "+0.1 s"; clicked => { Words.shift(0.1); } }
+            Button { text: "+0.1 s"; hint: "Show the lyrics 0.1 s later"; clicked => { Words.shift(0.1); } }
         }
-        if !Words.editing: Button { text: "Edit…"; enabled: Player.has-track; clicked => { Words.edit(); } }
-        if !Words.editing: Button { text: "Import…"; enabled: Player.has-track; clicked => { Words.import(); } }
-        if !Words.editing: Button { text: "Refresh"; enabled: Player.has-track; clicked => { Words.refresh(); } }
-        Button { text: "Own window"; active: Player.lyrics-open; clicked => { Player.toggle-lyrics-window(); } }
+        if !Words.editing: Button { text: "Edit…"; hint: "Write or time the lyrics yourself"; enabled: Player.has-track; clicked => { Words.edit(); } }
+        if !Words.editing: Button { text: "Import…"; hint: "Load the lyrics from a file"; enabled: Player.has-track; clicked => { Words.import(); } }
+        if !Words.editing: Button { text: "Refresh"; hint: "Look for the lyrics again"; enabled: Player.has-track; clicked => { Words.refresh(); } }
+        Button { text: "Own window"; hint: "Show the lyrics in a separate window"; active: Player.lyrics-open; clicked => { Player.toggle-lyrics-window(); } }
     }
     Rectangle { height: 1px; background: Theme.border; }
     if !Words.editing: LyricsView { vertical-stretch: 1; }
@@ -201,8 +201,8 @@ export component QueuePanel inherits Rectangle {
             padding-left: 16px;
             spacing: 8px;
             Mono { horizontal-stretch: 1; text: "QUEUE · " + Shelf.queue-length; color: Theme.text; }
-            Button { y: 10px; text: "Save"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-save(); } }
-            Button { y: 10px; text: "Clear"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-clear(); } }
+            Button { y: 10px; text: "Save"; hint: "Save the queue as a playlist"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-save(); } }
+            Button { y: 10px; text: "Clear"; hint: "Empty the queue"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-clear(); } }
         }
         Rectangle { height: 1px; background: Theme.border; }
         ListView {
@@ -220,6 +220,7 @@ export component QueuePanel inherits Rectangle {
 }
 
 component Fader inherits Rectangle {
+    in property <string> hint;
     in property <string> name;
     in property <float> gain;
     in property <bool> selected;
@@ -245,9 +246,9 @@ component Fader inherits Rectangle {
             enabled: Sound.enabled;
             moved(value) => { root.chosen(); root.changed-to(round((value * 24 - 12) * 2) / 2); }
         }
-        TouchArea {
+        HintArea {
             height: 18px;
-            mouse-cursor: pointer;
+            hint: root.hint;
             clicked => { root.chosen(); }
             Mono { width: 100%; height: 100%; text: root.name; color: root.selected ? Theme.accent : Theme.tertiary; horizontal-alignment: center; }
         }
@@ -262,11 +263,11 @@ export component EqualizerPage inherits ScrollView {
         HorizontalLayout {
             spacing: 8px;
             Title { text: "Equalizer"; horizontal-stretch: 1; }
-            Button { text: "Import AutoEQ…"; clicked => { Sound.import(); } }
-            Button { text: "Save as…"; clicked => { Sound.save-preset(); } }
-            if Sound.custom: Button { text: "Delete preset"; clicked => { Sound.delete-preset(); } }
+            Button { text: "Import AutoEQ…"; hint: "Load a correction file made for your headphones"; clicked => { Sound.import(); } }
+            Button { text: "Save as…"; hint: "Keep these settings as a preset"; clicked => { Sound.save-preset(); } }
+            if Sound.custom: Button { text: "Delete preset"; hint: "Delete this preset"; clicked => { Sound.delete-preset(); } }
             Button {
-                text: Sound.enabled ? "Enabled" : "Disabled";
+                text: Sound.enabled ? "Enabled" : "Disabled"; hint: Sound.enabled ? "Turn the equalizer off" : "Turn the equalizer on";
                 active: Sound.enabled;
                 clicked => { Sound.toggle(); }
             }
@@ -277,6 +278,7 @@ export component EqualizerPage inherits ScrollView {
             for name[index] in Sound.presets: Button {
                 text: name;
                 active: Sound.enabled && Sound.preset == name;
+                    hint: "Use the " + name + " preset";
                 clicked => { Sound.choose-preset(index); }
             }
         }
@@ -317,6 +319,7 @@ export component EqualizerPage inherits ScrollView {
                 Fader {
                     horizontal-stretch: 1;
                     name: "PREAMP";
+                    hint: "Volume before the equalizer";
                     gain: Sound.preamp;
                     changed-to(gain) => { Sound.set-preamp(gain); }
                 }
@@ -326,6 +329,7 @@ export component EqualizerPage inherits ScrollView {
                     name: band.name;
                     gain: band.gain;
                     selected: Sound.selected == index;
+                    hint: "Choose the kind and frequency of this band below";
                     chosen => { Sound.select(index); }
                     changed-to(gain) => { Sound.set-band(index, gain); }
                 }
@@ -336,11 +340,12 @@ export component EqualizerPage inherits ScrollView {
             for name[index] in ["Peak", "Low shelf", "High shelf", "High-pass", "Low-pass"]: Button {
                 text: name;
                 active: Sound.kind == index;
+                    hint: ["Raise or lower around the frequency", "Raise or lower everything below the frequency", "Raise or lower everything above the frequency", "Remove what is below the frequency", "Remove what is above the frequency"][index];
                 clicked => { Sound.set-kind(index); }
             }
             Rectangle { horizontal-stretch: 1; }
-            Button { text: "Add band"; enabled: Sound.bands.length < 20; clicked => { Sound.add-band(); } }
-            Button { text: "Remove band"; enabled: Sound.bands.length > 1; clicked => { Sound.remove-band(); } }
+            Button { text: "Add band"; hint: "Add a band to the equalizer"; enabled: Sound.bands.length < 20; clicked => { Sound.add-band(); } }
+            Button { text: "Remove band"; hint: "Remove the selected band"; enabled: Sound.bands.length > 1; clicked => { Sound.remove-band(); } }
         }
         HorizontalLayout {
             height: 24px;
@@ -380,8 +385,8 @@ export component InfoPanel inherits Rectangle {
             if Player.has-track: HorizontalLayout {
                 alignment: start;
                 spacing: 8px;
-                Button { text: "Show in folder"; clicked => { Info.show-file(); } }
-                Button { text: "Edit tags…"; clicked => { Info.edit-tags(); } }
+                Button { text: "Show in folder"; hint: "Open the folder that holds this file"; clicked => { Info.show-file(); } }
+                Button { text: "Edit tags…"; hint: "Change the title, artist, album, cover…"; clicked => { Info.edit-tags(); } }
             }
         }
     }
@@ -433,11 +438,12 @@ export component StatsPage inherits ScrollView {
             for name[index] in ["7 days", "30 days", "1 year", "All"]: Button {
                 text: name;
                 active: Stats.range == index;
+                    hint: index == 3 ? "Since the beginning" : "The last " + name;
                 clicked => { Stats.refresh(index, Stats.by-time); }
             }
             Rectangle { width: 8px; }
-            Button { text: "Plays"; active: !Stats.by-time; clicked => { Stats.refresh(Stats.range, false); } }
-            Button { text: "Time"; active: Stats.by-time; clicked => { Stats.refresh(Stats.range, true); } }
+            Button { text: "Plays"; hint: "Count the plays"; active: !Stats.by-time; clicked => { Stats.refresh(Stats.range, false); } }
+            Button { text: "Time"; hint: "Count the listening time"; active: Stats.by-time; clicked => { Stats.refresh(Stats.range, true); } }
         }
         HorizontalLayout {
             spacing: 12px;
@@ -541,6 +547,7 @@ export component FullscreenPage inherits Rectangle {
                 y: 13px;
                 icon: Player.repeat == 2 ? @image-url("icons/repeat-one.svg") : @image-url("icons/repeat.svg");
                 label: "Repeat";
+                hint: Player.repeat == 0 ? "Repeat: off" : Player.repeat == 1 ? "Repeat: all" : "Repeat: this track";
                 active: Player.repeat > 0;
                 clicked => { Player.cycle-repeat(); }
             }
@@ -572,6 +579,7 @@ component Switch inherits Button {
     in property <bool> on;
     text: root.on ? "Enabled" : "Disabled";
     active: root.on;
+    hint: root.on ? "Turn off" : "Turn on";
 }
 
 component Section inherits Rectangle {
@@ -601,7 +609,7 @@ export component SettingsPage inherits ScrollView {
                 spacing: 12px;
                 Label { horizontal-stretch: 1; min-width: 0px; text: folder; }
                 Button {
-                    text: "Remove";
+                    text: "Remove"; hint: "Take this folder out of the library; the files stay on the disk";
                     enabled: !Shelf.scanning;
                     clicked => { Preferences.remove-folder(index); }
                 }
@@ -610,9 +618,9 @@ export component SettingsPage inherits ScrollView {
             HorizontalLayout {
                 spacing: 10px;
                 alignment: start;
-                Button { text: "Add folder…"; active: true; enabled: !Shelf.scanning; clicked => { Preferences.add-folder(); } }
+                Button { text: "Add folder…"; hint: "Add a music folder to the library"; active: true; enabled: !Shelf.scanning; clicked => { Preferences.add-folder(); } }
                 Button {
-                    text: Shelf.scanning ? "Scanning…" : "Scan again";
+                    text: Shelf.scanning ? "Scanning…" : "Scan again"; hint: "Look for new and changed files";
                     enabled: !Shelf.scanning && Preferences.folders.length > 0;
                     clicked => { Preferences.rescan(); }
                 }
@@ -625,6 +633,7 @@ export component SettingsPage inherits ScrollView {
                 for name[index] in Preferences.themes: Button {
                     text: name;
                     active: Preferences.theme == index;
+                    hint: "Use the " + name + " theme";
                     clicked => { Preferences.choose-theme(index); }
                 }
             }
@@ -640,7 +649,7 @@ export component SettingsPage inherits ScrollView {
                     accessible-role: button;
                     accessible-label: swatch.name;
                     accessible-action-default => { Preferences.choose-accent(index); }
-                    TouchArea { mouse-cursor: pointer; clicked => { Preferences.choose-accent(index); } }
+                    HintArea { hint: swatch.name; clicked => { Preferences.choose-accent(index); } }
                 }
             }
             Setting {
@@ -660,7 +669,7 @@ export component SettingsPage inherits ScrollView {
                     current-index: Preferences.device;
                     selected => { Preferences.choose-device(self.current-index); }
                 }
-                Button { text: "Refresh"; clicked => { Preferences.refresh-devices(); } }
+                Button { text: "Refresh"; hint: "Look for connected devices again"; clicked => { Preferences.refresh-devices(); } }
             }
             Setting {
                 name: "Volume normalization";
@@ -668,6 +677,7 @@ export component SettingsPage inherits ScrollView {
                 for name[index] in ["Off", "Track", "Album"]: Button {
                     text: name;
                     active: Preferences.normalization == index;
+                    hint: ["Leave the loudness as it is", "Same loudness for every track", "Keep the differences inside an album"][index];
                     clicked => { Preferences.choose-normalization(index); }
                 }
             }
@@ -688,6 +698,7 @@ export component SettingsPage inherits ScrollView {
                 for name[index] in ["Off", "Speakers", "Surround"]: Button {
                     text: name;
                     active: Preferences.spatial == index;
+                    hint: ["Plain stereo", "As if from speakers in front of you", "Spread around you"][index];
                     clicked => { Preferences.choose-spatial(index); }
                 }
             }
@@ -725,10 +736,10 @@ export component SettingsPage inherits ScrollView {
             for shortcut[index] in Shortcuts.list: HorizontalLayout {
                 spacing: 6px;
                 Label { horizontal-stretch: 1; text: shortcut.name; }
-                if shortcut.changed: Button { text: "Reset"; clicked => { Shortcuts.reset(index); } }
+                if shortcut.changed: Button { text: "Reset"; hint: "Go back to the default keys"; clicked => { Shortcuts.reset(index); } }
                 Button {
                     min-width: 130px;
-                    text: Shortcuts.waiting == index ? "Press the keys…" : shortcut.keys == "" ? "None" : shortcut.keys;
+                    text: Shortcuts.waiting == index ? "Press the keys…" : shortcut.keys == "" ? "None" : shortcut.keys; hint: "Click, then press the new keys";
                     active: Shortcuts.waiting == index;
                     clicked => { Shortcuts.change(index); }
                 }

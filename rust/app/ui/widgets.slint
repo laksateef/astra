@@ -19,6 +19,86 @@ export global Theme {
     out property <string> mono: "JetBrains Mono";
 }
 
+/// What the pointed button does. Each window has its own, drawn by its HintLayer.
+export global Hint {
+    in-out property <string> text;
+    in-out property <Point> at;
+    in-out property <length> wide;
+    in-out property <length> high;
+    in-out property <bool> waiting;
+    in-out property <bool> shown;
+    /// Which button spoke last: the one being left may answer after the next one.
+    in-out property <int> turn;
+    public function aim(text: string, at: Point, wide: length, high: length) -> int {
+        self.text = text;
+        self.at = at;
+        self.wide = wide;
+        self.high = high;
+        self.shown = false;
+        self.waiting = text != "";
+        self.turn += 1;
+        return self.turn;
+    }
+    public function leave(turn: int) {
+        if turn == self.turn { self.waiting = false; self.shown = false; }
+    }
+}
+
+/// The clickable part of a button, which explains it when the pointer stays there.
+export component HintArea inherits TouchArea {
+    in property <string> hint;
+    property <int> turn;
+    mouse-cursor: pointer;
+    changed has-hover => {
+        if self.has-hover {
+            self.turn = Hint.aim(self.hint, self.absolute-position, self.width, self.height);
+        } else {
+            Hint.leave(self.turn);
+        }
+    }
+    changed hint => { if self.has-hover && self.turn == Hint.turn { Hint.text = self.hint; } }
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down { Hint.leave(self.turn); }
+    }
+}
+
+/// Goes above everything else in a window.
+export component HintLayer inherits Rectangle {
+    property <int> turn: Hint.turn;
+    changed turn => { if Hint.waiting { delay.restart(); } }
+    delay := Timer {
+        interval: 600ms;
+        running: Hint.waiting;
+        triggered => { Hint.waiting = false; Hint.shown = true; }
+    }
+    // A button that disappears under the pointer never says it was left.
+    Timer {
+        interval: 8s;
+        running: Hint.shown;
+        triggered => { Hint.shown = false; }
+    }
+    if Hint.shown && Hint.text != "": Rectangle {
+        property <length> below: Hint.at.y + Hint.high + 6px;
+        width: min(caption.preferred-width + 18px, root.width - 12px);
+        height: 26px;
+        x: clamp(Hint.at.x + (Hint.wide - self.width) / 2, 6px, root.width - self.width - 6px);
+        y: self.below + self.height + 4px <= root.height ? self.below : max(Hint.at.y - self.height - 6px, 2px);
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.light ? white : #1c1c1c;
+        caption := Text {
+            x: 9px;
+            width: parent.width - 18px;
+            text: Hint.text;
+            color: Theme.text;
+            font-size: 12px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component Label inherits Text {
     color: Theme.text;
     font-size: 13px;
@@ -37,6 +117,8 @@ export component Mono inherits Text {
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <string> label;
+    /// Instead of the label when the pointer stays on the button.
+    in property <string> hint;
     in property <bool> active;
     in property <bool> enabled: true;
     in property <length> icon-size: 18px;
@@ -48,19 +130,19 @@ export component IconButton inherits Rectangle {
     width: 34px;
     height: 34px;
     border-radius: 8px;
-    background: touch.pressed ? Theme.tint.with-alpha(0.14) : touch.has-hover && root.enabled ? Theme.tint.with-alpha(0.08) : transparent;
+    background: touch.pressed && root.enabled ? Theme.tint.with-alpha(0.14) : touch.has-hover && root.enabled ? Theme.tint.with-alpha(0.08) : transparent;
     opacity: root.enabled ? 1 : 0.35;
 
     Image {
         source: root.icon;
         width: root.icon-size;
         height: root.icon-size;
-        colorize: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.secondary;
+        colorize: root.active ? Theme.accent : touch.has-hover && root.enabled ? Theme.text : Theme.secondary;
     }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+    touch := HintArea {
+        hint: root.hint == "" ? root.label : root.hint;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if root.enabled { root.clicked(); } }
     }
 }
 
@@ -68,6 +150,7 @@ export component IconButton inherits Rectangle {
 export component PlayButton inherits Rectangle {
     out property <bool> hovered: touch.has-hover;
     in property <bool> playing;
+    in property <string> hint: "Play";
     in property <color> fill: Theme.tint;
     in property <bool> enabled: true;
     callback clicked;
@@ -84,15 +167,17 @@ export component PlayButton inherits Rectangle {
         height: self.width;
         colorize: Theme.light ? white : #050505;
     }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+    touch := HintArea {
+        hint: root.playing ? "Pause" : root.hint;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if root.enabled { root.clicked(); } }
     }
 }
 
 export component Button inherits Rectangle {
     in property <string> text;
+    /// What the button does, shown when the pointer stays on it.
+    in property <string> hint;
     in property <bool> active;
     in property <bool> enabled: true;
     callback clicked;
@@ -106,7 +191,7 @@ export component Button inherits Rectangle {
     border-radius: 7px;
     border-width: 1px;
     border-color: root.active ? Theme.accent.with-alpha(0.5) : Theme.border;
-    background: root.active ? Theme.accent.with-alpha(0.14) : touch.has-hover ? Theme.tint.with-alpha(0.07) : Theme.tint.with-alpha(0.03);
+    background: root.active ? Theme.accent.with-alpha(0.14) : touch.has-hover && root.enabled ? Theme.tint.with-alpha(0.07) : Theme.tint.with-alpha(0.03);
     opacity: root.enabled ? 1 : 0.4;
     caption := Text {
         text: root.text;
@@ -115,15 +200,17 @@ export component Button inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+    touch := HintArea {
+        hint: root.hint;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if root.enabled { root.clicked(); } }
     }
 }
 
 export component Tab inherits Rectangle {
     in property <string> text;
+    /// What the button does, shown when the pointer stays on it.
+    in property <string> hint;
     in property <bool> active;
     /// Without the room around the name.
     in property <bool> tight;
@@ -144,8 +231,8 @@ export component Tab inherits Rectangle {
         color: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.tertiary;
         horizontal-alignment: center;
     }
-    touch := TouchArea {
-        mouse-cursor: pointer;
+    touch := HintArea {
+        hint: root.hint;
         clicked => { root.clicked(); }
     }
 }
@@ -357,8 +444,8 @@ export component Stars inherits Rectangle {
             }
         }
     }
-    touch := TouchArea {
-        mouse-cursor: pointer;
+    touch := HintArea {
+        hint: root.aimed == root.rating ? "Remove the rating" : "Rate " + root.aimed + (root.aimed > 1 ? " stars" : " star");
         clicked => { root.rate(root.aimed == root.rating ? 0 : root.aimed); }
     }
 }
@@ -379,8 +466,8 @@ export component Heart inherits Rectangle {
         source: root.active ? @image-url("icons/heart-full.svg") : @image-url("icons/heart.svg");
         colorize: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.tertiary;
     }
-    touch := TouchArea {
-        mouse-cursor: pointer;
+    touch := HintArea {
+        hint: root.accessible-label;
         clicked => { root.clicked(); }
     }
 }

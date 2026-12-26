@@ -23,7 +23,7 @@ component TagsForm inherits VerticalLayout {
         spacing: 12px;
         Label { width: 90px; text: "Cover"; color: Theme.secondary; }
         Label { horizontal-stretch: 1; min-width: 0px; text: Dialog.cover == "" ? "Unchanged" : Dialog.cover; color: Theme.tertiary; }
-        Button { text: "Choose…"; clicked => { Dialog.choose-cover(); } }
+        Button { text: "Choose…"; hint: "Choose a picture for the cover"; clicked => { Dialog.choose-cover(); } }
     }
 }
 
@@ -33,8 +33,8 @@ component RulesForm inherits VerticalLayout {
         spacing: 8px;
         alignment: start;
         Label { text: "Keep the tracks that match"; }
-        Button { text: "All"; active: !Dialog.any; clicked => { Dialog.any = false; } }
-        Button { text: "Any"; active: Dialog.any; clicked => { Dialog.any = true; } }
+        Button { text: "All"; hint: "A track must match every rule"; active: !Dialog.any; clicked => { Dialog.any = false; } }
+        Button { text: "Any"; hint: "One matching rule is enough"; active: Dialog.any; clicked => { Dialog.any = true; } }
         Label { text: "of these rules."; }
     }
     ScrollView {
@@ -68,7 +68,7 @@ component RulesForm inherits VerticalLayout {
             }
             HorizontalLayout {
                 alignment: start;
-                Button { text: "Add a rule"; clicked => { Dialog.add-rule(); } }
+                Button { text: "Add a rule"; hint: "Add a condition to the list"; clicked => { Dialog.add-rule(); } }
             }
         }
     }
@@ -77,7 +77,7 @@ component RulesForm inherits VerticalLayout {
         height: 34px;
         Label { text: "Sort by"; }
         ComboBox { width: 150px; model: Dialog.fields; current-index <=> Dialog.sort; }
-        Button { text: Dialog.descending ? "Descending" : "Ascending"; clicked => { Dialog.descending = !Dialog.descending; } }
+        Button { text: Dialog.descending ? "Descending" : "Ascending"; hint: "Reverse the order"; clicked => { Dialog.descending = !Dialog.descending; } }
         Rectangle { horizontal-stretch: 1; }
         Label { text: "At most"; }
         Field { width: 70px; placeholder: "all"; text <=> Dialog.limit; }
@@ -120,8 +120,8 @@ export component DialogLayer inherits Rectangle {
             HorizontalLayout {
                 spacing: 10px;
                 alignment: end;
-                Button { text: "Cancel"; clicked => { Dialog.kind = DialogKind.none; } }
-                Button { text: Dialog.action; active: true; clicked => { Dialog.accept(); } }
+                Button { text: "Cancel"; hint: "Close without changing anything"; clicked => { Dialog.kind = DialogKind.none; } }
+                Button { text: Dialog.action; hint: Dialog.action + " (Enter)"; active: true; clicked => { Dialog.accept(); } }
             }
         }
     }

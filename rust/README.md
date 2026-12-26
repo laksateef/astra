@@ -27,6 +27,7 @@ L'affichage est dessiné par le processeur, qui demande bien moins de mémoire q
 graphique. `SLINT_BACKEND=winit-femtovg` utilise OpenGL.
 
 Les raccourcis clavier se choisissent dans les réglages.
+Une infobulle explique chaque bouton quand le pointeur y reste 0,6 seconde.
 
 Favoris, notes, compteurs, listes et paroles écrites dans l'éditeur sont dans `collection.json`, l'historique d'écoute dans
 `history.jsonl`, à côté de la bibliothèque.

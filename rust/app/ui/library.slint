@@ -1,13 +1,12 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, Label, Mono, IconButton, Button, PlayButton, Tab as TabButton, SearchField, Cover, Stars, Heart } from "widgets.slint";
+import { Theme, HintArea, Label, Mono, IconButton, Button, PlayButton, Tab as TabButton, SearchField, Cover, Stars, Heart } from "widgets.slint";
 import { Shelf, Tab, Sort, GroupSort, DetailKind, TrackRow, Group, BranchKind, Player, Status } from "state.slint";
 
-component Heading inherits TouchArea {
+component Heading inherits HintArea {
     in property <string> text;
     in property <Sort> sort;
     in property <TextHorizontalAlignment> align: left;
     property <bool> active: Shelf.sort == root.sort && (!Shelf.detail-open || Shelf.detail-sorted);
-    mouse-cursor: pointer;
     clicked => { Shelf.sort-by(root.sort); }
     Mono {
         width: 100%;
@@ -166,15 +165,15 @@ component TrackTable inherits VerticalLayout {
         padding-left: 54px;
         padding-right: 24px;
         spacing: 12px;
-        Heading { width: root.name-width; text: "TITLE"; sort: Sort.title; }
-        Heading { width: root.name-width * 0.7; text: "ARTIST"; sort: Sort.artist; }
-        Heading { horizontal-stretch: 1; min-width: 0px; text: "ALBUM"; sort: Sort.album; }
-        if Shelf.show-year: Heading { width: 40px; text: "YEAR"; sort: Sort.year; align: right; }
-        if Shelf.show-rating: Heading { width: 68px; text: "RATING"; sort: Sort.rating; }
-        if Shelf.show-plays: Heading { width: 44px; text: "PLAYS"; sort: Sort.plays; align: right; }
-        if Shelf.show-added: Heading { width: 76px; text: "ADDED"; sort: Sort.added; align: right; }
-        Heading { width: 50px; text: "CODEC"; sort: Sort.format; align: right; }
-        Heading { width: 56px; text: "LENGTH"; sort: Sort.length; align: right; }
+        Heading { width: root.name-width; text: "TITLE"; hint: "Sort by title"; sort: Sort.title; }
+        Heading { width: root.name-width * 0.7; text: "ARTIST"; hint: "Sort by artist"; sort: Sort.artist; }
+        Heading { horizontal-stretch: 1; min-width: 0px; text: "ALBUM"; hint: "Sort by album"; sort: Sort.album; }
+        if Shelf.show-year: Heading { width: 40px; text: "YEAR"; hint: "Sort by year"; sort: Sort.year; align: right; }
+        if Shelf.show-rating: Heading { width: 68px; text: "RATING"; hint: "Sort by rating"; sort: Sort.rating; }
+        if Shelf.show-plays: Heading { width: 44px; text: "PLAYS"; hint: "Sort by plays"; sort: Sort.plays; align: right; }
+        if Shelf.show-added: Heading { width: 76px; text: "ADDED"; hint: "Sort by date added"; sort: Sort.added; align: right; }
+        Heading { width: 50px; text: "CODEC"; hint: "Sort by codec"; sort: Sort.format; align: right; }
+        Heading { width: 56px; text: "LENGTH"; hint: "Sort by length"; sort: Sort.length; align: right; }
     }
     Rectangle { height: 1px; background: Theme.border; }
     list := ListView {
@@ -239,6 +238,7 @@ component Card inherits Rectangle {
                 width: 40px;
                 height: 40px;
                 fill: Theme.accent;
+                hint: "Play " + root.group.title;
                 visible: touch.has-hover || self.hovered;
                 clicked => { Shelf.group-play(root.group.index, false); }
             }
@@ -360,11 +360,11 @@ component Detail inherits HorizontalLayout {
         alignment: center;
         HorizontalLayout {
             spacing: 8px;
-            if Shelf.detail-kind == DetailKind.rules: Button { text: "Rules"; clicked => { Shelf.edit-rules(); } }
-            if Shelf.detail-kind != DetailKind.plain: Button { text: "Rename"; clicked => { Shelf.rename-playlist(); } }
-            if Shelf.detail-kind != DetailKind.plain: Button { text: "Export"; clicked => { Shelf.export-playlist(); } }
-            if Shelf.detail-kind != DetailKind.plain: Button { text: "Delete"; clicked => { Shelf.delete-playlist(); } }
-            Button { text: "Back"; clicked => { Shelf.close-group(); } }
+            if Shelf.detail-kind == DetailKind.rules: Button { text: "Rules"; hint: "Change the rules of this smart playlist"; clicked => { Shelf.edit-rules(); } }
+            if Shelf.detail-kind != DetailKind.plain: Button { text: "Rename"; hint: "Rename this playlist"; clicked => { Shelf.rename-playlist(); } }
+            if Shelf.detail-kind != DetailKind.plain: Button { text: "Export"; hint: "Save this playlist as a file"; clicked => { Shelf.export-playlist(); } }
+            if Shelf.detail-kind != DetailKind.plain: Button { text: "Delete"; hint: "Delete this playlist"; clicked => { Shelf.delete-playlist(); } }
+            Button { text: "Back"; hint: "Back to the list"; clicked => { Shelf.close-group(); } }
         }
     }
 }
@@ -384,16 +384,17 @@ export component LibraryPage inherits VerticalLayout {
         padding-bottom: 9px;
         spacing: 2px;
         for tab in [
-            { name: "TRACKS", value: Tab.tracks },
-            { name: "ALBUMS", value: Tab.albums },
-            { name: "ARTISTS", value: Tab.artists },
-            { name: "GENRES", value: Tab.genres },
-            { name: "YEARS", value: Tab.years },
-            { name: "FOLDERS", value: Tab.folders },
-            { name: "PLAYLISTS", value: Tab.playlists },
+            { name: "TRACKS", hint: "All your tracks", value: Tab.tracks },
+            { name: "ALBUMS", hint: "Your music by album", value: Tab.albums },
+            { name: "ARTISTS", hint: "Your music by artist", value: Tab.artists },
+            { name: "GENRES", hint: "Your music by genre", value: Tab.genres },
+            { name: "YEARS", hint: "Your music by year", value: Tab.years },
+            { name: "FOLDERS", hint: "Your music as it is on the disk", value: Tab.folders },
+            { name: "PLAYLISTS", hint: "Your playlists", value: Tab.playlists },
         ]: TabButton {
             y: 12px;
             text: tab.name;
+            hint: tab.hint;
             active: Shelf.tab == tab.value;
             tight: root.width < 760px;
             clicked => { Shelf.open-tab(tab.value); }
@@ -418,20 +419,20 @@ export component LibraryPage inherits VerticalLayout {
         spacing: 8px;
         Button {
             y: 8px;
-            text: "Play";
+            text: "Play"; hint: "Play everything shown here";
             active: true;
             enabled: !Shelf.empty;
             clicked => { Shelf.play-all(false); }
         }
         Button {
             y: 8px;
-            text: "Shuffle";
+            text: "Shuffle"; hint: "Play everything shown here in random order";
             enabled: !Shelf.empty;
             clicked => { Shelf.play-all(true); }
         }
-        if Shelf.tab == Tab.playlists && !Shelf.detail-open: Button { y: 8px; text: "New playlist"; clicked => { Shelf.new-playlist(false); } }
-        if Shelf.tab == Tab.playlists && !Shelf.detail-open: Button { y: 8px; text: "New smart playlist"; clicked => { Shelf.new-playlist(true); } }
-        if Shelf.tab == Tab.playlists && !Shelf.detail-open: Button { y: 8px; text: "Import…"; clicked => { Shelf.import-playlist(); } }
+        if Shelf.tab == Tab.playlists && !Shelf.detail-open: Button { y: 8px; text: "New playlist"; hint: "Create an empty playlist"; clicked => { Shelf.new-playlist(false); } }
+        if Shelf.tab == Tab.playlists && !Shelf.detail-open: Button { y: 8px; text: "New smart playlist"; hint: "Create a playlist that fills itself from rules"; clicked => { Shelf.new-playlist(true); } }
+        if Shelf.tab == Tab.playlists && !Shelf.detail-open: Button { y: 8px; text: "Import…"; hint: "Add a playlist from a file"; clicked => { Shelf.import-playlist(); } }
         Mono {
             horizontal-stretch: 1;
             min-width: 0px;
@@ -456,6 +457,7 @@ export component LibraryPage inherits VerticalLayout {
                 }
             }
             sort-button := Button {
+                hint: "Choose the order of the list";
                 text: "Sort: " + (Shelf.group-sort == GroupSort.name ? "name" : Shelf.group-sort == GroupSort.artist ? "artist"
                     : Shelf.group-sort == GroupSort.year ? "newest" : Shelf.group-sort == GroupSort.added ? "added" : "tracks");
                 clicked => { sorting.show({ x: 0px, y: 34px }); }
@@ -481,6 +483,7 @@ export component LibraryPage inherits VerticalLayout {
             IconButton {
                 icon: @image-url("icons/columns.svg");
                 label: "Columns";
+                hint: "Choose the columns";
                 clicked => { shown.show({ x: 0px, y: 36px }); }
             }
         }
