@@ -1,8 +1,20 @@
 //! Ties the interface to the player and the library. Everything here runs on the window
 //! thread; what may take time runs elsewhere and comes back through `on_ui`.
 
+/// Runs `$body` with the application when the interface calls back.
+macro_rules! on {
+    ($this:expr, $global:expr, $setter:ident, |$app:ident $(, $argument:ident)*| $body:expr) => {{
+        let weak = Rc::downgrade($this);
+        $global.$setter(move |$($argument),*| {
+            if let Some($app) = weak.upgrade() { $body; }
+        });
+    }};
+}
+
+mod finder;
 mod lists;
 mod look;
+mod sound;
 mod stats;
 
 use std::cell::{Cell, RefCell};
@@ -14,7 +26,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use astra_core::collection::{Collection, Condition};
-use astra_core::dsp::{Band as DspBand, DspConfig};
 use astra_core::engine::{self, Command, Engine};
 use astra_core::library::{self, Library};
 use astra_core::lyrics::{self, Lyrics};
@@ -25,22 +36,12 @@ use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffe
 
 use crate::art::{Covers, HUGE, LARGE};
 use crate::queue::{Queue, Repeat};
-use crate::settings::{Normalization, Settings, BANDS};
+use crate::settings::{Normalization, Settings};
 use crate::shelf::{self, clock, GroupList, List, TrackList};
 use crate::{
-    Band, DetailKind, Frame, LyricLine, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Sound, Status,
+    Band, DetailKind, Frame, LyricLine, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
     Tab, Words,
 };
-
-/// Gains of the ten bands, in decibels.
-const PRESETS: [(&str, [f32; BANDS.len()]); 6] = [
-    ("Flat", [0.0; BANDS.len()]),
-    ("Bass boost", [6.0, 5.0, 4.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-    ("Treble boost", [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 4.0, 5.0, 6.0]),
-    ("Vocal", [-2.0, -2.0, -1.0, 1.0, 3.0, 4.0, 3.0, 1.0, 0.0, -1.0]),
-    ("Electronic", [5.0, 4.0, 1.0, 0.0, -2.0, 1.0, 0.0, 1.0, 4.0, 5.0]),
-    ("Loudness", [5.0, 3.0, 0.0, 0.0, -1.0, 0.0, -1.0, 0.0, 3.0, 5.0]),
-];
 
 type AudioJob = Box<dyn FnOnce(&Engine) + Send>;
 
@@ -85,6 +86,10 @@ pub struct App {
     groups: Rc<GroupList>,
     queue_list: Rc<TrackList>,
     bands: Rc<VecModel<Band>>,
+    /// The band being adjusted.
+    band: Cell<usize>,
+    curve_size: Cell<(f32, f32)>,
+    found: RefCell<Vec<finder::Choice>>,
     search: RefCell<String>,
     columns: Cell<usize>,
     levels: RefCell<Vec<f32>>,
@@ -171,6 +176,9 @@ impl App {
             queue_list: TrackList::new(covers.clone(), library.clone(), collection.clone()),
             collection,
             bands: Rc::default(),
+            band: Cell::new(0),
+            curve_size: Cell::default(),
+            found: RefCell::default(),
             window,
             mini: RefCell::default(),
             audio,
@@ -213,77 +221,52 @@ impl App {
     // --- Callbacks of the interface --------------------------------------------------------
 
     fn connect(self: &Rc<Self>) {
-        macro_rules! on {
-            ($global:expr, $setter:ident, |$app:ident $(, $argument:ident)*| $body:expr) => {{
-                let weak = Rc::downgrade(self);
-                $global.$setter(move |$($argument),*| {
-                    if let Some($app) = weak.upgrade() { $body; }
-                });
-            }};
-        }
-
         let shelf = self.window.global::<Shelf>();
         shelf.set_tracks(ModelRc::from(self.tracks.clone()));
         shelf.set_groups(ModelRc::from(self.groups.clone()));
         shelf.set_queue(ModelRc::from(self.queue_list.clone()));
-        on!(shelf, on_open_tab, |app, tab| app.open_tab(tab));
-        on!(shelf, on_sort_by, |app, sort| app.sort_by(sort));
-        on!(shelf, on_search, |app, text| app.search_for(&text));
-        on!(shelf, on_width_changed, |app, width| app.set_width(width));
-        on!(shelf, on_open_group, |app, index| app.open_group(index as usize));
-        on!(shelf, on_close_group, |app| app.close_group());
-        on!(shelf, on_play, |app, index| app.play_list(app.tracks.ids(), Some(index as usize)));
-        on!(shelf, on_play_all, |app, shuffled| app.play_all(shuffled));
-        on!(shelf, on_play_next, |app, index| app.enqueue(app.tracks.concerned_tracks(index as usize), true));
-        on!(shelf, on_enqueue, |app, index| app.enqueue(app.tracks.concerned_tracks(index as usize), false));
-        on!(shelf, on_sort_groups, |app, sort| {
+        on!(self, shelf, on_open_tab, |app, tab| app.open_tab(tab));
+        on!(self, shelf, on_sort_by, |app, sort| app.sort_by(sort));
+        on!(self, shelf, on_search, |app, text| app.search_for(&text));
+        on!(self, shelf, on_width_changed, |app, width| app.set_width(width));
+        on!(self, shelf, on_open_group, |app, index| app.open_group(index as usize));
+        on!(self, shelf, on_close_group, |app| app.close_group());
+        on!(self, shelf, on_play, |app, index| app.play_list(app.tracks.ids(), Some(index as usize)));
+        on!(self, shelf, on_play_all, |app, shuffled| app.play_all(shuffled));
+        on!(self, shelf, on_play_next, |app, index| app.enqueue(app.tracks.concerned_tracks(index as usize), true));
+        on!(self, shelf, on_enqueue, |app, index| app.enqueue(app.tracks.concerned_tracks(index as usize), false));
+        on!(self, shelf, on_sort_groups, |app, sort| {
             app.window.global::<Shelf>().set_group_sort(sort);
             app.refresh_library();
         });
-        on!(shelf, on_toggle_column, |app, column| app.toggle_column(column));
-        on!(shelf, on_queue_move, |app, from, to| app.move_in_queue(from as usize, to.max(0) as usize));
-        on!(shelf, on_queue_play, |app, index| app.play_at(index as usize, 0.0, true));
-        on!(shelf, on_queue_remove, |app, index| app.remove_from_queue(index as usize));
-        on!(shelf, on_queue_clear, |app| app.clear_queue());
+        on!(self, shelf, on_toggle_column, |app, column| app.toggle_column(column));
+        on!(self, shelf, on_queue_move, |app, from, to| app.move_in_queue(from as usize, to.max(0) as usize));
+        on!(self, shelf, on_queue_play, |app, index| app.play_at(index as usize, 0.0, true));
+        on!(self, shelf, on_queue_remove, |app, index| app.remove_from_queue(index as usize));
+        on!(self, shelf, on_queue_clear, |app| app.clear_queue());
 
         let words = self.window.global::<Words>();
-        on!(words, on_refresh, |app| app.look_for_lyrics());
-        on!(words, on_import, |app| app.import_lyrics());
-        on!(words, on_shift, |app, seconds| app.shift_lyrics(f64::from(seconds)));
-
-        let sound = self.window.global::<Sound>();
-        sound.set_bands(ModelRc::from(self.bands.clone()));
-        on!(sound, on_toggle, |app| app.change_sound(|s| s.eq_enabled = !s.eq_enabled));
-        on!(sound, on_set_preamp, |app, gain| app.change_sound(|s| s.eq_preamp = gain));
-        on!(sound, on_set_band, |app, index, gain| app.change_sound(|s| s.eq_gains[index as usize] = gain));
-        on!(sound, on_choose_preset, |app, index| app.change_sound(|s| {
-            s.eq_enabled = true;
-            let index = index as usize;
-            s.eq_gains = PRESETS.get(index).map_or_else(|| s.eq_saved[index - PRESETS.len()].1, |(_, gains)| *gains);
-        }));
-        on!(sound, on_save_preset, |app| app.ask_name(lists::Task::SavePreset, "Save as a preset", "", "Save"));
-        on!(sound, on_delete_preset, |app| app.change_sound(|s| {
-            let gains = s.eq_gains;
-            s.eq_saved.retain(|(_, saved)| *saved != gains);
-        }));
+        on!(self, words, on_refresh, |app| app.look_for_lyrics());
+        on!(self, words, on_import, |app| app.import_lyrics());
+        on!(self, words, on_shift, |app, seconds| app.shift_lyrics(f64::from(seconds)));
 
         let preferences = self.window.global::<Preferences>();
         preferences.set_version(env!("CARGO_PKG_VERSION").into());
-        on!(preferences, on_add_folder, |app| app.choose_folder());
-        on!(preferences, on_remove_folder, |app, index| app.remove_folder(index as usize));
-        on!(preferences, on_rescan, |app| app.scan(|library| library.rescan().map(drop)));
-        on!(preferences, on_toggle_online_lyrics, |app| app.toggle_online_lyrics());
-        on!(preferences, on_refresh_devices, |app| app.look_for_devices());
-        on!(preferences, on_choose_device, |app, index| app.choose_device(index as usize));
-        on!(preferences, on_choose_normalization, |app, mode| app.change_gain(|s| {
+        on!(self, preferences, on_add_folder, |app| app.choose_folder());
+        on!(self, preferences, on_remove_folder, |app, index| app.remove_folder(index as usize));
+        on!(self, preferences, on_rescan, |app| app.scan(|library| library.rescan().map(drop)));
+        on!(self, preferences, on_toggle_online_lyrics, |app| app.toggle_online_lyrics());
+        on!(self, preferences, on_refresh_devices, |app| app.look_for_devices());
+        on!(self, preferences, on_choose_device, |app, index| app.choose_device(index as usize));
+        on!(self, preferences, on_choose_normalization, |app, mode| app.change_gain(|s| {
             s.normalization = [Normalization::Off, Normalization::Track, Normalization::Album][mode as usize];
         }));
-        on!(preferences, on_set_loudness_target, |app, target| app.change_gain(|s| s.loudness_target = target));
-        on!(preferences, on_toggle_limiter, |app| {
+        on!(self, preferences, on_set_loudness_target, |app, target| app.change_gain(|s| s.loudness_target = target));
+        on!(self, preferences, on_toggle_limiter, |app| {
             app.change_sound(|s| s.limiter = !s.limiter);
             app.show_preferences();
         });
-        on!(preferences, on_toggle_fade, |app| {
+        on!(self, preferences, on_toggle_fade, |app| {
             let on = !app.settings.borrow().fade;
             app.settings.borrow_mut().fade = on;
             app.changed.set(true);
@@ -292,13 +275,13 @@ impl App {
         });
 
         let frame = self.window.global::<Frame>();
-        on!(frame, on_drag, |app| app.window.window().with_winit_window(|w| w.drag_window().ok()));
-        on!(frame, on_minimize, |app| app.window.window().set_minimized(true));
-        on!(frame, on_toggle_maximize, |app| {
+        on!(self, frame, on_drag, |app| app.window.window().with_winit_window(|w| w.drag_window().ok()));
+        on!(self, frame, on_minimize, |app| app.window.window().set_minimized(true));
+        on!(self, frame, on_toggle_maximize, |app| {
             let window = app.window.window();
             window.set_maximized(!window.is_maximized());
         });
-        on!(frame, on_close, |_app| slint::quit_event_loop().ok());
+        on!(self, frame, on_close, |_app| slint::quit_event_loop().ok());
         self.window.window().on_close_requested(|| {
             slint::quit_event_loop().ok();
             slint::CloseRequestResponse::HideWindow
@@ -307,6 +290,8 @@ impl App {
         self.connect_lists();
         self.connect_look();
         self.connect_stats();
+        self.connect_sound();
+        self.connect_finder();
 
         let mut timers = self.timers.borrow_mut();
         let mut every = |seconds: u64, action: fn(&Rc<App>)| {
@@ -350,39 +335,31 @@ impl App {
 
     /// The same controls exist in the main window and in the mini player.
     fn connect_player(self: &Rc<Self>, player: Player) {
-        macro_rules! on {
-            ($setter:ident, |$app:ident $(, $argument:ident)*| $body:expr) => {{
-                let weak = Rc::downgrade(self);
-                player.$setter(move |$($argument),*| {
-                    if let Some($app) = weak.upgrade() { $body; }
-                });
-            }};
-        }
-        on!(on_toggle_play, |app| app.toggle_play());
-        on!(on_next, |app| app.skip());
-        on!(on_previous, |app| app.previous());
-        on!(on_seek, |app, share| app.seek(f64::from(share) * app.duration()));
-        on!(on_seek_to, |app, seconds| app.seek(f64::from(seconds)));
-        on!(on_set_volume, |app, volume| app.change_volume(|s| {
+        on!(self, player, on_toggle_play, |app| app.toggle_play());
+        on!(self, player, on_next, |app| app.skip());
+        on!(self, player, on_previous, |app| app.previous());
+        on!(self, player, on_seek, |app, share| app.seek(f64::from(share) * app.duration()));
+        on!(self, player, on_seek_to, |app, seconds| app.seek(f64::from(seconds)));
+        on!(self, player, on_set_volume, |app, volume| app.change_volume(|s| {
             s.volume = volume;
             s.muted = false;
         }));
-        on!(on_toggle_mute, |app| app.change_volume(|s| s.muted = !s.muted));
-        on!(on_toggle_shuffle, |app| app.toggle_shuffle());
-        on!(on_cycle_repeat, |app| app.cycle_repeat());
-        on!(on_toggle_mini, |app| app.toggle_mini());
-        on!(on_toggle_lyrics_window, |app| app.toggle_lyrics_window());
-        on!(on_toggle_fullscreen, |app| app.toggle_fullscreen());
-        on!(on_toggle_favorite, |app| {
+        on!(self, player, on_toggle_mute, |app| app.change_volume(|s| s.muted = !s.muted));
+        on!(self, player, on_toggle_shuffle, |app| app.toggle_shuffle());
+        on!(self, player, on_cycle_repeat, |app| app.cycle_repeat());
+        on!(self, player, on_toggle_mini, |app| app.toggle_mini());
+        on!(self, player, on_toggle_lyrics_window, |app| app.toggle_lyrics_window());
+        on!(self, player, on_toggle_fullscreen, |app| app.toggle_fullscreen());
+        on!(self, player, on_toggle_favorite, |app| {
             let current = app.queue.borrow().current();
             app.toggle_favorites(current.into_iter().collect());
         });
-        on!(on_rate, |app, stars| {
+        on!(self, player, on_rate, |app, stars| {
             let current = app.queue.borrow().current();
             app.rate(current.into_iter().collect(), stars);
         });
-        on!(on_sleep_in, |app, minutes| app.sleep_in(minutes));
-        on!(on_waveform_size, |app, width, height| {
+        on!(self, player, on_sleep_in, |app, minutes| app.sleep_in(minutes));
+        on!(self, player, on_waveform_size, |app, width, height| {
             app.waveform_size.set((width, height));
             app.show_waveform();
         });
@@ -933,6 +910,8 @@ impl App {
         page.set_normalization(settings.normalization as i32);
         page.set_loudness_target(settings.loudness_target);
         page.set_limiter(settings.limiter);
+        page.set_spatial(settings.spatial as i32);
+        page.set_spatial_angle(settings.spatial_angle);
         page.set_fade(settings.fade);
         page.set_online_lyrics(settings.online_lyrics);
     }
@@ -1087,65 +1066,6 @@ impl App {
             player.set_volume(settings.volume);
             player.set_muted(settings.muted);
         });
-    }
-
-    // --- Sound -----------------------------------------------------------------------------
-
-    fn change_sound(&self, change: impl FnOnce(&mut Settings)) {
-        change(&mut self.settings.borrow_mut());
-        self.show_sound();
-        self.apply_sound();
-    }
-
-    fn show_sound(&self) {
-        let settings = self.settings.borrow();
-        let sound = self.window.global::<Sound>();
-        sound.set_enabled(settings.eq_enabled);
-        sound.set_preamp(settings.eq_preamp);
-        let saved = settings.eq_saved.iter().map(|(name, gains)| (name.as_str(), gains));
-        let presets: Vec<_> = PRESETS.iter().map(|(name, gains)| (*name, gains)).chain(saved).collect();
-        let names: Vec<SharedString> = presets.iter().map(|(name, _)| (*name).into()).collect();
-        if !sound.get_presets().iter().eq(names.iter().cloned()) {
-            sound.set_presets(ModelRc::new(VecModel::from(names)));
-        }
-        let current = presets.iter().position(|(_, gains)| **gains == settings.eq_gains);
-        sound.set_preset(current.map(|index| presets[index].0.into()).unwrap_or_default());
-        sound.set_custom(current.is_some_and(|index| index >= PRESETS.len()));
-        for (index, (frequency, gain)) in BANDS.iter().zip(settings.eq_gains).enumerate() {
-            let name = if *frequency < 1000.0 { format!("{frequency}") } else { format!("{}K", frequency / 1000.0) };
-            let band = Band { name: name.into(), gain };
-            // In place: replacing a slider would end the drag that moves it.
-            if index < self.bands.row_count() {
-                self.bands.set_row_data(index, band);
-            } else {
-                self.bands.push(band);
-            }
-        }
-    }
-
-    fn save_preset(&self, name: &str) {
-        let name = if name.trim().is_empty() { "My preset" } else { name.trim() }.to_string();
-        self.change_sound(|s| {
-            s.eq_saved.retain(|(saved, _)| *saved != name);
-            s.eq_saved.push((name, s.eq_gains));
-        });
-    }
-
-    fn apply_sound(&self) {
-        self.changed.set(true);
-        let settings = self.settings.borrow();
-        let bands = BANDS.iter().zip(settings.eq_gains).filter(|(_, gain)| *gain != 0.0);
-        let config = DspConfig {
-            volume: settings.volume,
-            muted: settings.muted,
-            eq_enabled: settings.eq_enabled,
-            preamp_db: settings.eq_preamp,
-            limiter: settings.limiter,
-            eq_bands: bands
-                .map(|(frequency, gain)| DspBand { kind: "peaking".into(), frequency: *frequency, gain, q: 1.41 })
-                .collect(),
-        };
-        self.send(move |engine| drop(engine.call(Command::SetDsp(config))));
     }
 
     // --- Current track ---------------------------------------------------------------------
@@ -1536,6 +1456,7 @@ impl App {
         self.show_volume();
         self.show_sound();
         self.apply_sound();
+        self.apply_room();
         self.show_modes();
         self.show_queue();
         let position = if self.queue.borrow().current().is_some() { self.settings.borrow().position } else { 0.0 };

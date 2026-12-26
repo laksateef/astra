@@ -76,68 +76,60 @@ fn tag_values(track: &Track) -> [String; 8] {
 
 impl App {
     pub(super) fn connect_lists(self: &Rc<Self>) {
-        macro_rules! on {
-            ($global:expr, $setter:ident, |$app:ident $(, $argument:ident)*| $body:expr) => {{
-                let weak = Rc::downgrade(self);
-                $global.$setter(move |$($argument),*| {
-                    if let Some($app) = weak.upgrade() { $body; }
-                });
-            }};
-        }
         let shelf = self.window.global::<Shelf>();
-        on!(shelf, on_open_favorites, |app| app.open_favorites());
-        on!(shelf, on_locate, |app| app.locate());
-        on!(shelf, on_select, |app, row, add, up_to| {
+        on!(self, shelf, on_open_favorites, |app| app.open_favorites());
+        on!(self, shelf, on_locate, |app| app.locate());
+        on!(self, shelf, on_select, |app, row, add, up_to| {
             let count = app.tracks.select(row as usize, add, up_to);
             app.window.global::<Shelf>().set_selected(count as i32);
         });
-        on!(shelf, on_select_all, |app| {
+        on!(self, shelf, on_select_all, |app| {
             let count = app.tracks.select_all();
             app.window.global::<Shelf>().set_selected(count as i32);
         });
-        on!(shelf, on_favorite, |app, row| app.toggle_favorites(app.tracks.concerned_tracks(row as usize)));
-        on!(shelf, on_rate, |app, row, stars| app.rate(app.tracks.concerned_tracks(row as usize), stars));
-        on!(shelf, on_add_to_playlist, |app, row, place| {
+        on!(self, shelf, on_favorite, |app, row| app.toggle_favorites(app.tracks.concerned_tracks(row as usize)));
+        on!(self, shelf, on_rate, |app, row, stars| app.rate(app.tracks.concerned_tracks(row as usize), stars));
+        on!(self, shelf, on_add_to_playlist, |app, row, place| {
             app.add_to_playlist(app.tracks.concerned_tracks(row as usize), place);
         });
-        on!(shelf, on_take_from_playlist, |app, row| app.take_from_playlist(row as usize));
-        on!(shelf, on_move_in_playlist, |app, from, to| app.move_in_playlist(from as usize, to));
-        on!(shelf, on_open_album, |app, row| app.open_group_of(Tab::Albums, row as usize));
-        on!(shelf, on_open_artist, |app, row| app.open_group_of(Tab::Artists, row as usize));
-        on!(shelf, on_edit_tags, |app, row| app.edit_tags(app.tracks.concerned_tracks(row as usize)));
-        on!(shelf, on_show_file, |app, row| {
+        on!(self, shelf, on_take_from_playlist, |app, row| app.take_from_playlist(row as usize));
+        on!(self, shelf, on_move_in_playlist, |app, from, to| app.move_in_playlist(from as usize, to));
+        on!(self, shelf, on_open_album, |app, row| app.open_group_of(Tab::Albums, row as usize));
+        on!(self, shelf, on_open_artist, |app, row| app.open_group_of(Tab::Artists, row as usize));
+        on!(self, shelf, on_edit_tags, |app, row| app.edit_tags(app.tracks.concerned_tracks(row as usize)));
+        on!(self, shelf, on_show_file, |app, row| {
             let id = app.tracks.ids().get(row as usize).copied();
             app.show_file(id);
         });
-        on!(shelf, on_group_play, |app, index, shuffled| {
+        on!(self, shelf, on_group_play, |app, index, shuffled| {
             if let Some(tracks) = app.group_tracks(index) {
                 app.play_tracks(tracks, shuffled);
             }
         });
-        on!(shelf, on_group_enqueue, |app, index, next| {
+        on!(self, shelf, on_group_enqueue, |app, index, next| {
             if let Some(tracks) = app.group_tracks(index) {
                 app.enqueue(tracks, next);
             }
         });
-        on!(shelf, on_group_add_to_playlist, |app, index, place| {
+        on!(self, shelf, on_group_add_to_playlist, |app, index, place| {
             if let Some(tracks) = app.group_tracks(index) {
                 app.add_to_playlist(tracks, place);
             }
         });
-        on!(shelf, on_new_playlist, |app, rules| if rules {
+        on!(self, shelf, on_new_playlist, |app, rules| if rules {
             app.edit_rules(None);
         } else {
             app.ask_name(Task::Create(Vec::new()), "New playlist", "", "Create");
         });
-        on!(shelf, on_import_playlist, |app| app.import_playlist());
-        on!(shelf, on_export_playlist, |app| app.export_playlist());
-        on!(shelf, on_rename_playlist, |app| if let Some(id) = app.opened_playlist() {
+        on!(self, shelf, on_import_playlist, |app| app.import_playlist());
+        on!(self, shelf, on_export_playlist, |app| app.export_playlist());
+        on!(self, shelf, on_rename_playlist, |app| if let Some(id) = app.opened_playlist() {
             let name = app.collection.borrow().playlist(id).map(|p| p.name.clone()).unwrap_or_default();
             app.ask_name(Task::Rename(id), "Rename playlist", &name, "Rename");
         });
-        on!(shelf, on_edit_rules, |app| app.edit_rules(app.opened_playlist()));
-        on!(shelf, on_delete_playlist, |app| app.ask_deletion());
-        on!(shelf, on_queue_save, |app| {
+        on!(self, shelf, on_edit_rules, |app| app.edit_rules(app.opened_playlist()));
+        on!(self, shelf, on_delete_playlist, |app| app.ask_deletion());
+        on!(self, shelf, on_queue_save, |app| {
             let tracks = app.paths(&app.queue.borrow().tracks);
             app.ask_name(Task::Create(tracks), "Save the queue as a playlist", "", "Save");
         });
@@ -145,45 +137,38 @@ impl App {
         self.connect_dialog();
 
         let info = self.window.global::<Info>();
-        on!(info, on_show_file, |app| {
+        on!(self, info, on_show_file, |app| {
             let current = app.queue.borrow().current();
             app.show_file(current);
         });
-        on!(info, on_edit_tags, |app| {
+        on!(self, info, on_edit_tags, |app| {
             let current = app.queue.borrow().current();
             app.edit_tags(current.into_iter().collect());
         });
     }
 
     fn connect_dialog(self: &Rc<Self>) {
-        macro_rules! on {
-            ($setter:ident, |$app:ident $(, $argument:ident)*| $body:expr) => {{
-                let weak = Rc::downgrade(self);
-                self.window.global::<Dialog>().$setter(move |$($argument),*| {
-                    if let Some($app) = weak.upgrade() { $body; }
-                });
-            }};
-        }
-        self.window.global::<Dialog>().set_fields(text_model(FIELDS.map(|(name, _)| name)));
-        on!(on_accept, |app| app.accept_dialog());
-        on!(on_choose_cover, |app| app.choose_cover());
-        on!(on_add_rule, |app| app.change_rules(|rules| {
+        let dialog = self.window.global::<Dialog>();
+        dialog.set_fields(text_model(FIELDS.map(|(name, _)| name)));
+        on!(self, dialog, on_accept, |app| app.accept_dialog());
+        on!(self, dialog, on_choose_cover, |app| app.choose_cover());
+        on!(self, dialog, on_add_rule, |app| app.change_rules(|rules| {
             rules.push(Condition { operator: Operator::Contains, ..Default::default() });
         }));
-        on!(on_remove_rule, |app, index| app.change_rules(|rules| drop(rules.remove(index as usize))));
-        on!(on_set_rule_field, |app, index, field| app.change_rules(|rules| {
+        on!(self, dialog, on_remove_rule, |app, index| app.change_rules(|rules| drop(rules.remove(index as usize))));
+        on!(self, dialog, on_set_rule_field, |app, index, field| app.change_rules(|rules| {
             let field = FIELDS[field as usize].1;
             let rule = &mut rules[index as usize];
             if rule.field != field {
                 *rule = Condition { field, operator: operators(field)[0].1, value: String::new() };
             }
         }));
-        on!(on_set_rule_operator, |app, index, operator| app.change_rules(|rules| {
+        on!(self, dialog, on_set_rule_operator, |app, index, operator| app.change_rules(|rules| {
             let rule = &mut rules[index as usize];
             rule.operator = operators(rule.field)[operator as usize].1;
         }));
         // Without showing the rules again, which would take the keyboard away from the text.
-        on!(on_set_rule_value, |app, index, value| {
+        on!(self, dialog, on_set_rule_value, |app, index, value| {
             app.rules.borrow_mut()[index as usize].value = value.into();
         });
     }
@@ -663,7 +648,13 @@ impl App {
     }
 
     fn open_group_of(self: &Rc<Self>, tab: Tab, row: usize) {
-        let Some(track) = self.tracks.ids().get(row).copied() else { return };
+        if let Some(track) = self.tracks.ids().get(row).copied() {
+            self.open_group_with(tab, track);
+        }
+    }
+
+    /// Opens the album, artist… of a track.
+    pub(super) fn open_group_with(self: &Rc<Self>, tab: Tab, track: u32) {
         *self.search.borrow_mut() = String::new();
         self.open_tab(tab);
         let found = self.groups.groups.borrow().iter().position(|group| group.tracks.contains(&track));

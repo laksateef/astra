@@ -193,7 +193,23 @@ export global Sound {
     in property <string> preset;
     /// The current preset is one the listener saved.
     in property <bool> custom;
+    in property <image> curve;
+    /// The band being adjusted, and what it is.
+    in property <int> selected;
+    in property <int> kind;
+    in property <string> frequency;
+    in property <float> frequency-place;
+    in property <string> width;
+    in property <float> width-place;
     callback toggle();
+    callback curve-size(length, length);
+    callback select(int);
+    callback set-kind(int);
+    callback set-frequency(/* 0 to 1, 20 Hz to 20 kHz */ float);
+    callback set-width(float);
+    callback add-band();
+    callback remove-band();
+    callback import();
     callback set-preamp(float);
     callback set-band(int, float);
     callback choose-preset(int);
@@ -217,6 +233,9 @@ export global Preferences {
     in property <bool> limiter;
     in property <bool> fade;
     in property <string> gain;
+    /// 0: off, 1: two speakers, 2: surround.
+    in property <int> spatial;
+    in property <float> spatial-angle: 30;
 
     in property <[string]> themes;
     in property <int> theme;
@@ -232,6 +251,8 @@ export global Preferences {
     callback choose-normalization(int);
     callback set-loudness-target(float);
     callback toggle-limiter();
+    callback choose-spatial(int);
+    callback set-spatial-angle(float);
     callback toggle-fade();
     callback choose-theme(int);
     callback choose-accent(int);
@@ -292,6 +313,17 @@ export global Dialog {
     callback set-rule-field(int, int);
     callback set-rule-operator(int, int);
     callback set-rule-value(int, string);
+}
+
+export struct Found { title: string, subtitle: string, kind: string, art: image }
+
+/// The quick search over everything.
+export global Finder {
+    in-out property <bool> open;
+    in property <[Found]> results;
+    in-out property <int> selected;
+    callback search(string);
+    callback choose(int);
 }
 
 export global Status {

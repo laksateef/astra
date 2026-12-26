@@ -1,8 +1,8 @@
 //! Volume, track gain and equalizer, applied in the audio callback so changes are heard at once.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Band {
     #[serde(rename = "type")]
     pub kind: String,
@@ -91,6 +91,61 @@ impl Biquad {
         *z2 = b2 * x - a2 * y;
         y
     }
+}
+
+/// What the bands do to a frequency, in decibels.
+pub fn response_db(bands: &[Band], frequency: f32) -> f32 {
+    const RATE: f32 = 48_000.0;
+    let (sin, cos) = (std::f32::consts::TAU * frequency / RATE).sin_cos();
+    let (sin2, cos2) = (2.0 * sin * cos, cos * cos - sin * sin);
+    let power = |c0: f32, c1: f32, c2: f32| {
+        (c0 + c1 * cos + c2 * cos2).powi(2) + (c1 * sin + c2 * sin2).powi(2)
+    };
+    bands
+        .iter()
+        .map(|band| {
+            let [b0, b1, b2, a1, a2] = Biquad::new(band, RATE).coefficients;
+            10.0 * (power(b0, b1, b2).max(1e-12) / power(1.0, a1, a2).max(1e-12)).log10()
+        })
+        .sum()
+}
+
+/// Reads the parametric equalizer files of AutoEQ: the preamp, then up to 20 bands.
+pub fn parse_autoeq(text: &str) -> Option<(f32, Vec<Band>)> {
+    let mut preamp = 0.0;
+    let mut bands = Vec::new();
+    for line in text.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let after = |name: &str| {
+            let place = words.iter().position(|word| word.eq_ignore_ascii_case(name))?;
+            words.get(place + 1)?.parse::<f32>().ok().filter(|value| value.is_finite())
+        };
+        let first = words.first().copied().unwrap_or_default();
+        if first.eq_ignore_ascii_case("preamp:") {
+            preamp = after("preamp:").unwrap_or(0.0).clamp(-12.0, 12.0);
+        } else if first.eq_ignore_ascii_case("filter") && words.iter().any(|word| word.eq_ignore_ascii_case("ON")) {
+            let has = |names: [&str; 2]| words.iter().any(|word| names.contains(&word.to_uppercase().as_str()));
+            let kind = if has(["PK", "PEQ"]) {
+                "peaking"
+            } else if has(["LS", "LSC"]) {
+                "lowshelf"
+            } else if has(["HS", "HSC"]) {
+                "highshelf"
+            } else {
+                continue;
+            };
+            let (Some(frequency), Some(gain)) = (after("Fc"), after("Gain")) else { continue };
+            bands.push(Band {
+                kind: kind.into(),
+                frequency: frequency.clamp(20.0, 20_000.0),
+                gain: gain.clamp(-12.0, 12.0),
+                q: after("Q").unwrap_or(0.707).clamp(0.1, 18.0),
+            });
+        }
+    }
+    bands.sort_by(|a, b| a.frequency.total_cmp(&b.frequency));
+    bands.truncate(20);
+    (!bands.is_empty()).then_some((preamp, bands))
 }
 
 /// Peak limiter: the sound is held back a few milliseconds, so that the gain is already
@@ -232,6 +287,26 @@ mod tests {
         let loud = (0..48_000).map(|i| dsp.run([(i as f32 * 0.05).sin() * if i > 9_000 { 3.0 } else { 0.5 }; 2])[0]);
         let peak = loud.fold(0f32, |peak, x| peak.max(x.abs()));
         assert!((0.9..=0.9801).contains(&peak), "{peak}");
+    }
+
+    #[test]
+    fn the_curve_shows_what_is_heard() {
+        let config = eq("peaking", 1_000.0, 6.0);
+        assert!((response_db(&config.eq_bands, 1_000.0) - 6.0).abs() < 0.01);
+        let shelf = eq("lowshelf", 200.0, -4.0);
+        assert!((response_db(&shelf.eq_bands, 25.0) + 4.0).abs() < 0.1);
+        let heard = level_after(&mut Dsp::new(48_000, &shelf, 0.0), 300.0);
+        assert!((response_db(&shelf.eq_bands, 300.0) - heard).abs() < 0.05);
+    }
+
+    #[test]
+    fn reads_autoeq_files() {
+        let text = "Preamp: -6.2 dB\r\nFilter 1: ON PK Fc 3100 Hz Gain 4.5 dB Q 1.41\r\n\
+            Filter 2: ON LSC Fc 105 Hz Gain -2.1 dB Q 0.71\r\nFilter 3: OFF PK Fc 50 Hz Gain 3 dB Q 1\r\n";
+        let (preamp, bands) = parse_autoeq(text).unwrap();
+        assert_eq!((preamp, bands.len()), (-6.2, 2));
+        assert_eq!((bands[0].kind.as_str(), bands[0].frequency, bands[0].gain, bands[0].q), ("lowshelf", 105.0, -2.1, 0.71));
+        assert!(parse_autoeq("hello").is_none());
     }
 
     #[test]

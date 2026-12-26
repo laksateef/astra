@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use crate::dsp::{Dsp, DspConfig};
 use crate::source::Source;
+use crate::spatial::Room;
 
 /// Fade when playback starts and pauses, in seconds.
 const FADE: f32 = 0.15;
@@ -33,6 +34,7 @@ pub enum Command {
     /// By name, or the system's choice.
     SetDevice(Option<String>),
     SetFade(bool),
+    SetRoom(Room),
     Snapshot,
 }
 
@@ -138,6 +140,7 @@ struct Worker<E> {
     config: DspConfig,
     last_sequence: u64,
     wanted_device: Option<String>,
+    room: Room,
 }
 
 impl<E: Fn(Value)> Worker<E> {
@@ -159,6 +162,7 @@ impl<E: Fn(Value)> Worker<E> {
             config: DspConfig::default(),
             last_sequence: 0,
             wanted_device: None,
+            room: Room::default(),
         }
     }
 
@@ -194,14 +198,14 @@ impl<E: Fn(Value)> Worker<E> {
         match command {
             Command::Load { path, gain_db } => {
                 self.halt();
-                let source = Source::open(&path)?;
+                let source = self.open_source(&path)?;
                 self.open_output(source.source_rate)?;
                 self.start_track(source, gain_db, 0.0)?;
                 Ok(self.load_result(self.current.as_ref()))
             }
             Command::Preload { path, gain_db } => {
                 self.next = None;
-                let mut source = Source::open(&path)?;
+                let mut source = self.open_source(&path)?;
                 if let Some(output) = &self.output {
                     source.set_output_rate(output.rate)?;
                 }
@@ -304,12 +308,32 @@ impl<E: Fn(Value)> Worker<E> {
                 }
                 Ok(self.snapshot())
             }
+            Command::SetRoom(room) => {
+                self.room = room;
+                if let Some(next) = &mut self.next {
+                    next.source.set_room(room);
+                }
+                // What is already in the ring was made for the old room.
+                self.undo_boundary()?;
+                let position = self.position();
+                if let Some(current) = &mut self.current {
+                    current.source.set_room(room);
+                    self.seek(position)?;
+                }
+                Ok(self.snapshot())
+            }
             Command::SetFade(on) => {
                 self.shared.fade.store(on, Relaxed);
                 Ok(Value::Null)
             }
             Command::Snapshot => Ok(self.snapshot()),
         }
+    }
+
+    fn open_source(&self, path: &str) -> Result<Source, String> {
+        let mut source = Source::open(path)?;
+        source.set_room(self.room);
+        Ok(source)
     }
 
     fn new_sequence(&mut self) -> u64 {
@@ -459,7 +483,7 @@ impl<E: Fn(Value)> Worker<E> {
         if let Some(next) = &mut next {
             next.source.seek(0.0)?;
         }
-        self.start_track(Source::open(&boundary.previous_path)?, boundary.previous_gain_db, position)?;
+        self.start_track(self.open_source(&boundary.previous_path)?, boundary.previous_gain_db, position)?;
         self.current.as_mut().unwrap().sequence = boundary.previous_sequence;
         self.next = next;
         self.fill()

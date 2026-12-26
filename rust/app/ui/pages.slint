@@ -133,77 +133,140 @@ export component QueuePanel inherits Rectangle {
     }
 }
 
-component Fader inherits VerticalLayout {
+component Fader inherits Rectangle {
     in property <string> name;
     in property <float> gain;
+    in property <bool> selected;
     callback changed-to(float);
-    spacing: 8px;
-    Mono {
-        text: (root.gain > 0 ? "+" : "") + round(root.gain * 10) / 10;
-        color: Theme.text;
-        horizontal-alignment: center;
+    callback chosen();
+    border-radius: 8px;
+    background: root.selected ? Theme.accent.with-alpha(0.1) : transparent;
+    VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 8px;
+        Mono {
+            text: (root.gain > 0 ? "+" : "") + round(root.gain * 10) / 10;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+        Slider {
+            vertical: true;
+            vertical-stretch: 1;
+            label: root.name;
+            origin: 0.5;
+            value: (root.gain + 12) / 24;
+            enabled: Sound.enabled;
+            moved(value) => { root.chosen(); root.changed-to(round((value * 24 - 12) * 2) / 2); }
+        }
+        TouchArea {
+            height: 18px;
+            mouse-cursor: pointer;
+            clicked => { root.chosen(); }
+            Mono { width: 100%; height: 100%; text: root.name; color: root.selected ? Theme.accent : Theme.tertiary; horizontal-alignment: center; }
+        }
     }
-    Slider {
-        vertical: true;
-        vertical-stretch: 1;
-        label: root.name;
-        origin: 0.5;
-        value: (root.gain + 12) / 24;
-        enabled: Sound.enabled;
-        moved(value) => { root.changed-to(round((value * 24 - 12) * 2) / 2); }
-    }
-    Mono { text: root.name; horizontal-alignment: center; }
 }
 
-export component EqualizerPage inherits VerticalLayout {
-    padding: 28px;
-    spacing: 20px;
-    HorizontalLayout {
-        spacing: 12px;
-        Title { text: "Equalizer"; horizontal-stretch: 1; }
-        Button {
-            text: Sound.enabled ? "Enabled" : "Disabled";
-            active: Sound.enabled;
-            clicked => { Sound.toggle(); }
-        }
-    }
-    HorizontalLayout {
-        spacing: 8px;
+export component EqualizerPage inherits ScrollView {
+    VerticalLayout {
+        padding: 28px;
+        spacing: 16px;
         alignment: start;
-        for name[index] in Sound.presets: Button {
-            text: name;
-            active: Sound.enabled && Sound.preset == name;
-            clicked => { Sound.choose-preset(index); }
-        }
-        Button { text: "Save as…"; clicked => { Sound.save-preset(); } }
-        if Sound.enabled && Sound.custom: Button { text: "Delete"; clicked => { Sound.delete-preset(); } }
-    }
-    Rectangle {
-        vertical-stretch: 1;
-        max-height: 420px;
-        border-radius: 12px;
-        border-width: 1px;
-        border-color: Theme.border;
-        background: Theme.panel;
         HorizontalLayout {
-            padding: 20px;
-            spacing: 6px;
-            Fader {
-                horizontal-stretch: 1;
-                name: "PREAMP";
-                gain: Sound.preamp;
-                changed-to(gain) => { Sound.set-preamp(gain); }
-            }
-            Rectangle { width: 1px; background: Theme.border; }
-            for band[index] in Sound.bands: Fader {
-                horizontal-stretch: 1;
-                name: band.name;
-                gain: band.gain;
-                changed-to(gain) => { Sound.set-band(index, gain); }
+            spacing: 8px;
+            Title { text: "Equalizer"; horizontal-stretch: 1; }
+            Button { text: "Import AutoEQ…"; clicked => { Sound.import(); } }
+            Button { text: "Save as…"; clicked => { Sound.save-preset(); } }
+            if Sound.custom: Button { text: "Delete preset"; clicked => { Sound.delete-preset(); } }
+            Button {
+                text: Sound.enabled ? "Enabled" : "Disabled";
+                active: Sound.enabled;
+                clicked => { Sound.toggle(); }
             }
         }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for name[index] in Sound.presets: Button {
+                text: name;
+                active: Sound.enabled && Sound.preset == name;
+                clicked => { Sound.choose-preset(index); }
+            }
+        }
+        Rectangle {
+            height: 130px;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.panel;
+            clip: true;
+            for share in [0.25, 0.5, 0.75]: Rectangle { y: parent.height * share; height: 1px; background: Theme.border; }
+            for mark in [{ name: "100", at: 0.233 }, { name: "1K", at: 0.566 }, { name: "10K", at: 0.9 }]: Mono {
+                x: parent.width * mark.at + 5px;
+                y: parent.height - 20px;
+                text: mark.name;
+                font-size: 10px;
+            }
+            for mark in [0.233, 0.566, 0.9]: Rectangle { x: parent.width * mark; width: 1px; background: Theme.border; }
+            graph := Image {
+                width: 100%;
+                height: 100%;
+                source: Sound.curve;
+                image-fit: fill;
+                colorize: Sound.enabled ? Theme.accent : Theme.tertiary;
+                init => { Sound.curve-size(self.width, self.height); }
+                changed width => { Sound.curve-size(self.width, self.height); }
+            }
+        }
+        Rectangle {
+            height: 270px;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 2px;
+                Fader {
+                    horizontal-stretch: 1;
+                    name: "PREAMP";
+                    gain: Sound.preamp;
+                    changed-to(gain) => { Sound.set-preamp(gain); }
+                }
+                Rectangle { width: 1px; background: Theme.border; }
+                for band[index] in Sound.bands: Fader {
+                    horizontal-stretch: 1;
+                    name: band.name;
+                    gain: band.gain;
+                    selected: Sound.selected == index;
+                    chosen => { Sound.select(index); }
+                    changed-to(gain) => { Sound.set-band(index, gain); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            for name[index] in ["Peak", "Low shelf", "High shelf", "High-pass", "Low-pass"]: Button {
+                text: name;
+                active: Sound.kind == index;
+                clicked => { Sound.set-kind(index); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: "Add band"; enabled: Sound.bands.length < 20; clicked => { Sound.add-band(); } }
+            Button { text: "Remove band"; enabled: Sound.bands.length > 1; clicked => { Sound.remove-band(); } }
+        }
+        HorizontalLayout {
+            height: 24px;
+            spacing: 10px;
+            Label { text: "Frequency"; color: Theme.secondary; }
+            Slider { horizontal-stretch: 1; label: "Frequency"; value: Sound.frequency-place; moved(value) => { Sound.set-frequency(value); } }
+            Mono { width: 76px; text: Sound.frequency; color: Theme.text; }
+            Label { text: "Q"; color: Theme.secondary; }
+            Slider { horizontal-stretch: 1; label: "Q"; /* Shelves have a fixed slope. */ enabled: Sound.kind != 1 && Sound.kind != 2; value: Sound.width-place; moved(value) => { Sound.set-width(value); } }
+            Mono { width: 44px; text: Sound.width; color: Theme.text; }
+        }
     }
-    Rectangle { vertical-stretch: 0; }
 }
 
 component InfoRow inherits HorizontalLayout {
@@ -534,6 +597,25 @@ export component SettingsPage inherits ScrollView {
                 Mono { width: 70px; text: Preferences.loudness-target + " LUFS"; horizontal-alignment: right; }
             }
             Setting {
+                name: "Spatial audio for headphones";
+                about: "Places the music on speakers around you. Surround also spreads stereo to the back.";
+                for name[index] in ["Off", "Speakers", "Surround"]: Button {
+                    text: name;
+                    active: Preferences.spatial == index;
+                    clicked => { Preferences.choose-spatial(index); }
+                }
+            }
+            if Preferences.spatial > 0: Setting {
+                name: "Angle of the front speakers";
+                Slider {
+                    width: 180px;
+                    label: "Angle of the front speakers";
+                    value: (Preferences.spatial-angle - 10) / 80;
+                    moved(value) => { Preferences.set-spatial-angle(round(value * 16) * 5 + 10); }
+                }
+                Mono { width: 70px; text: Preferences.spatial-angle + "°"; horizontal-alignment: right; }
+            }
+            Setting {
                 name: "Safety limiter";
                 about: "Lowers peaks that the equalizer or the normalization would make clip.";
                 Switch { on: Preferences.limiter; clicked => { Preferences.toggle-limiter(); } }
@@ -557,7 +639,7 @@ export component SettingsPage inherits ScrollView {
             for line in [
                 "Space: play or pause · Left and Right: 5 seconds · Ctrl + Left and Right: previous and next track",
                 "Up and Down: volume · M: mute · S: shuffle · R: repeat · L: lyrics · Q: queue · I: track information",
-                "F or F11: full screen · Ctrl + F: search · Ctrl + A: select all · Ctrl + J: show the playing track",
+                "F or F11: full screen · Ctrl + F: search · Ctrl + K: find anything · Ctrl + A: select all · Ctrl + J: show the playing track",
             ]: Label { text: line; color: Theme.secondary; font-size: 12px; }
         }
         Section {

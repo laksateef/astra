@@ -13,7 +13,7 @@ use lofty::tag::{Accessor, ItemKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-const EXTENSIONS: &[&str] = &["flac", "mp3", "m4a", "aac", "ogg", "oga", "wav", "aif", "aiff"];
+const EXTENSIONS: &[&str] = &["flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff"];
 const UNKNOWN_ARTIST: &str = "Unknown Artist";
 const UNKNOWN_ALBUM: &str = "Unknown Album";
 

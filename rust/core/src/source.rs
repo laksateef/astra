@@ -8,13 +8,26 @@ use ebur128::{EbuR128, Mode};
 use rubato::{FftFixedIn, Resampler};
 use serde::{Deserialize, Serialize};
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::{CodecRegistry, Decoder, DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use symphonia::core::units::Time;
+
+use crate::opus::OpusReader;
+use crate::spatial::{Room, Spatializer};
+
+fn codecs() -> &'static CodecRegistry {
+    static CODECS: std::sync::OnceLock<CodecRegistry> = std::sync::OnceLock::new();
+    CODECS.get_or_init(|| {
+        let mut codecs = CodecRegistry::new();
+        symphonia::default::register_enabled_codecs(&mut codecs);
+        codecs.register_all::<OpusReader>();
+        codecs
+    })
+}
 
 const RESAMPLE_CHUNK: usize = 1024;
 
@@ -85,6 +98,8 @@ pub struct Source {
     samples: Option<SampleBuffer<f32>>,
     stereo: Vec<f32>,
     converter: Option<RateConverter>,
+    room: Room,
+    spatial: Option<Spatializer>,
     /// Frames to drop after a seek that landed before the requested time.
     seek_skip: u64,
     finished: bool,
@@ -113,7 +128,7 @@ impl Source {
             .ok_or("No playable audio track")?;
         let params = &track.codec_params;
         let source_rate = params.sample_rate.unwrap();
-        let decoder = symphonia::default::get_codecs()
+        let decoder = codecs()
             .make(params, &DecoderOptions::default())
             .map_err(|e| format!("Unsupported codec: {e}"))?;
         Ok(Self {
@@ -127,6 +142,8 @@ impl Source {
             samples: None,
             stereo: Vec::new(),
             converter: None,
+            room: Room::default(),
+            spatial: None,
             seek_skip: 0,
             finished: false,
             format,
@@ -139,6 +156,12 @@ impl Source {
         Ok(())
     }
 
+    /// From the next packet on.
+    pub fn set_room(&mut self, room: Room) {
+        self.room = room;
+        self.spatial = None;
+    }
+
     pub fn resampling(&self) -> bool {
         self.converter.is_some()
     }
@@ -149,6 +172,7 @@ impl Source {
             .seek(SeekMode::Accurate, SeekTo::Time { time: Time::from(seconds), track_id: Some(self.track_id) })
             .map_err(|e| format!("Seek failed: {e}"))?;
         self.decoder.reset();
+        self.spatial = None;
         self.seek_skip = landed.required_ts.saturating_sub(landed.actual_ts);
         self.finished = false;
         self.set_output_rate(self.out_rate)
@@ -161,6 +185,11 @@ impl Source {
                 Ok(packet) => packet,
                 Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                     self.finished = true;
+                    self.stereo.clear();
+                    if let Some(spatial) = &mut self.spatial {
+                        spatial.finish(&mut self.stereo);
+                    }
+                    self.deliver(out)?;
                     if let Some(converter) = &mut self.converter {
                         converter.finish(self.source_rate, self.out_rate, out)?;
                     }
@@ -193,19 +222,29 @@ impl Source {
             let skip = (self.seek_skip).min(frames as u64) as usize;
             self.seek_skip -= skip as u64;
             self.stereo.clear();
-            for frame in samples.samples()[skip * self.channels..].chunks_exact(self.channels) {
-                self.stereo.extend(to_stereo(frame));
+            let heard = &samples.samples()[skip * self.channels..];
+            if self.spatial.as_ref().is_none_or(|spatial| !spatial.matches(self.channels)) {
+                self.spatial = Spatializer::new(self.room, self.source_rate, self.channels);
+            }
+            match &mut self.spatial {
+                Some(spatial) => spatial.push(heard, &mut self.stereo),
+                None => self.stereo.extend(heard.chunks_exact(self.channels).flat_map(to_stereo)),
             }
             if self.stereo.is_empty() {
                 continue;
             }
-            match &mut self.converter {
-                Some(converter) => converter.push(&self.stereo, out)?,
-                None => out.extend_from_slice(&self.stereo),
-            }
+            self.deliver(out)?;
             return Ok(true);
         }
         Ok(false)
+    }
+
+    fn deliver(&mut self, out: &mut Vec<f32>) -> Result<(), String> {
+        match &mut self.converter {
+            Some(converter) => converter.push(&self.stereo, out)?,
+            None => out.extend_from_slice(&self.stereo),
+        }
+        Ok(())
     }
 }
 
@@ -371,6 +410,16 @@ pub(crate) mod tests {
         let found = analyze(&write_sine("loudness", 48_000, 240_000)).unwrap().loudness.unwrap();
         assert!((found.lufs + 6.7).abs() < 0.5, "{found:?}");
         assert!((found.peak - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn virtual_speakers_keep_length_and_seeks() {
+        let path = write_sine("room", 44_100, 88_200);
+        let mut source = Source::open(&path).unwrap();
+        source.set_room(Room { mode: crate::spatial::Mode::Surround, angle: 30.0 });
+        assert_eq!(read_all(&mut source).len(), 88_200 * 2);
+        source.seek(1.0).unwrap();
+        assert_eq!(read_all(&mut source).len(), 44_100 * 2);
     }
 
     #[test]

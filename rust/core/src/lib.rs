@@ -7,6 +7,8 @@ pub mod engine;
 pub mod heap;
 pub mod library;
 pub mod lyrics;
+mod opus;
 pub mod source;
+pub mod spatial;
 pub mod tags;
 pub mod usage;

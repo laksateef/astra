@@ -1,6 +1,6 @@
 import { ScrollView, ComboBox } from "std-widgets.slint";
-import { Theme, Label, Mono, IconButton, Button, Field } from "widgets.slint";
-import { Dialog, DialogKind } from "state.slint";
+import { Theme, Label, Mono, IconButton, Button, Field, Cover } from "widgets.slint";
+import { Dialog, DialogKind, Finder } from "state.slint";
 
 component TagField inherits HorizontalLayout {
     in property <string> name;
@@ -122,6 +122,65 @@ export component DialogLayer inherits Rectangle {
                 alignment: end;
                 Button { text: "Cancel"; clicked => { Dialog.kind = DialogKind.none; } }
                 Button { text: Dialog.action; active: true; clicked => { Dialog.accept(); } }
+            }
+        }
+    }
+}
+
+export component FinderLayer inherits Rectangle {
+    background: #00000080;
+    TouchArea {
+        clicked => { Finder.open = false; }
+        scroll-event => { accept }
+    }
+    Rectangle {
+        y: clamp((root.height - self.height) / 2, 8px, 70px);
+        width: 600px;
+        height: content.preferred-height;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.panel;
+        // Over the area that closes on a click.
+        TouchArea { }
+        FocusScope {
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape { Finder.open = false; return accept; }
+                if event.text == Key.DownArrow { Finder.selected = min(Finder.selected + 1, Finder.results.length - 1); return accept; }
+                if event.text == Key.UpArrow { Finder.selected = max(Finder.selected - 1, 0); return accept; }
+                if event.text == Key.Return { Finder.choose(Finder.selected); return accept; }
+                reject
+            }
+            content := VerticalLayout {
+                padding: 14px;
+                spacing: 2px;
+                query := Field {
+                    height: 42px;
+                    placeholder: "Find a track, an album, an artist, a playlist…";
+                    edited(text) => { Finder.search(text); }
+                    init => { Finder.search(""); self.take-focus(); }
+                }
+                if query.text != "" && Finder.results.length == 0: Label { height: 40px; text: "Nothing found"; color: Theme.tertiary; horizontal-alignment: center; }
+                for found[index] in Finder.results: Rectangle {
+                    height: 42px;
+                    border-radius: 8px;
+                    background: Finder.selected == index ? Theme.accent.with-alpha(0.16) : touch.has-hover ? Theme.tint.with-alpha(0.05) : transparent;
+                    touch := TouchArea { mouse-cursor: pointer; clicked => { Finder.choose(index); } }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        Cover { y: 4px; width: 34px; height: 34px; art: found.art; }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Label { text: found.title; }
+                            if found.subtitle != "": Label { text: found.subtitle; color: Theme.tertiary; font-size: 11px; }
+                        }
+                        Mono { text: found.kind; }
+                    }
+                }
             }
         }
     }

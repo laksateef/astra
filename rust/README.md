@@ -2,13 +2,14 @@
 
 Astra light entièrement en Rust, sans Electron ni vue web.
 
-- `core/` : lecture au fil de l'eau, égaliseur, limiteur, bibliothèque, favoris et listes de lecture
+- `core/` : lecture au fil de l'eau, égaliseur, limiteur, audio spatial (`spatial.rs`), Opus, bibliothèque, favoris et listes de lecture
   (`collection.rs`), écriture des tags, paroles, mesure de la mémoire.
   Le prototype Tauri (`../tauri`) l'utilise aussi.
 - `app/` : l'interface, avec [Slint](https://slint.dev) (utilisé sous licence GPL-3.0).
   - `ui/*.slint` : ce qui est affiché. `state.slint` liste ce que Rust fournit et ce qu'on lui demande.
   - `src/app.rs` : relie l'interface à la lecture et à la bibliothèque.
-    `src/app/lists.rs` (listes, dialogues, tags), `look.rs` (thèmes) et `stats.rs` en font partie.
+    `src/app/lists.rs` (listes, dialogues, tags), `sound.rs` (égaliseur), `finder.rs` (recherche rapide),
+    `look.rs` (thèmes) et `stats.rs` en font partie.
   - `src/shelf.rs`, `src/art.rs` : listes et pochettes, créées seulement quand elles sont à l'écran.
   - `src/queue.rs`, `src/settings.rs`, `src/media.rs` : file d'attente, réglages, touches multimédias.
 
@@ -30,14 +31,17 @@ Les raccourcis clavier sont listés dans les réglages.
 Favoris, notes, compteurs et listes sont dans `collection.json`, l'historique d'écoute dans
 `history.jsonl`, à côté de la bibliothèque.
 
+L'audio spatial utilise `core/assets/hrtf.bin`, tiré des mesures SADIE II par `core/assets/make_hrtf.py`
+(voir `resources/hrtf/ATTRIBUTION.md`).
+
 ## Pas encore repris d'Astra light
 
-- Audio spatial, multicanal (le 5.1 est réduit en stéréo), compensation de délai
-- Opus, IAMF, Atmos, Subsonic, Jellyfin
-- Égaliseur paramétrique et import AutoEQ (dix bandes fixes ici)
+- Sortie multicanal (le 5.1 est réduit en stéréo ou placé autour du casque), compensation de délai
+- Position libre de chaque enceinte et profils SOFA de l'audio spatial
+- IAMF, Atmos, Subsonic, Jellyfin
 - Groupes de règles imbriqués et pochettes personnalisées des listes de lecture
 - Éditeur de paroles, paroles mot à mot, XLRCDB
-- Palette de recherche rapide, touches personnalisables, graphe de la bibliothèque, contrôle d'intégrité
+- Touches personnalisables, graphe de la bibliothèque, contrôle d'intégrité
 - Annulation des modifications de tags : elles sont écrites directement dans les fichiers
 - Windows et macOS : non testés
 

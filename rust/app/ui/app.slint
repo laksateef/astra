@@ -1,11 +1,11 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Label, Mono, IconButton, PlayButton, Slider, ScrollingText, Cover, Stars, Heart } from "widgets.slint";
-import { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule } from "state.slint";
+import { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found } from "state.slint";
 import { LibraryPage } from "library.slint";
 import { LyricsPage, LyricsView, QueuePanel, InfoPanel, EqualizerPage, StatsPage, FullscreenPage, SettingsPage } from "pages.slint";
-import { DialogLayer } from "dialogs.slint";
+import { DialogLayer, FinderLayer } from "dialogs.slint";
 
-export { Theme, Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule }
+export { Theme, Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found }
 
 component Meter inherits HorizontalLayout {
     in property <string> name;
@@ -74,6 +74,13 @@ component SideBar inherits Rectangle {
             label: "Playlists";
             active: Shelf.page == Page.library && Shelf.tab == Tab.playlists;
             clicked => { Shelf.page = Page.library; Shelf.open-tab(Tab.playlists); }
+        }
+        IconButton {
+            width: 36px;
+            height: 36px;
+            icon: @image-url("icons/search.svg");
+            label: "Find anything";
+            clicked => { Finder.open = true; }
         }
         IconButton {
             width: 36px;
@@ -255,7 +262,7 @@ export component MainWindow inherits Window {
     property <ColorScheme> scheme: Theme.light ? ColorScheme.light : ColorScheme.dark;
     changed scheme => { Palette.color-scheme = root.scheme; }
     // The keyboard goes back to the window when a dialog closes.
-    property <bool> dialog: Dialog.kind != DialogKind.none;
+    property <bool> dialog: Dialog.kind != DialogKind.none || Finder.open;
     changed dialog => { if !root.dialog { keys.focus(); } }
 
 
@@ -266,6 +273,7 @@ export component MainWindow inherits Window {
                 if event.text == Key.RightArrow { Player.next(); return accept; }
                 if event.text == Key.LeftArrow { Player.previous(); return accept; }
                 if event.text == "a" { Shelf.select-all(); return accept; }
+                if event.text == "k" { Finder.open = true; return accept; }
                 if event.text == "j" { Shelf.locate(); return accept; }
             }
             if event.text == Key.UpArrow { Player.set-volume(min(1, Player.volume + 0.05)); return accept; }
@@ -315,7 +323,8 @@ export component MainWindow inherits Window {
             Transport { }
         }
         if Player.fullscreen: FullscreenPage { x: 0; y: 0; width: 100%; height: 100%; }
-        if root.dialog: DialogLayer { x: 0; y: 0; width: 100%; height: 100%; }
+        if Finder.open: FinderLayer { x: 0; y: 0; width: 100%; height: 100%; }
+        if Dialog.kind != DialogKind.none: DialogLayer { x: 0; y: 0; width: 100%; height: 100%; }
     }
 }
 

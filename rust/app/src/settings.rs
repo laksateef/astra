@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use astra_core::dsp::Band;
+use astra_core::spatial::Mode;
+
 use crate::queue::Repeat;
 
 pub const BANDS: [f32; 10] = [31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
@@ -16,6 +19,19 @@ pub enum Normalization {
     Album,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Preset {
+    pub name: String,
+    pub preamp: f32,
+    pub bands: Vec<Band>,
+}
+
+/// The ten usual bands with these gains.
+pub fn ten_bands(gains: [f32; BANDS.len()]) -> Vec<Band> {
+    let band = |(frequency, gain): (&f32, f32)| Band { kind: "peaking".into(), frequency: *frequency, gain, q: 1.41 };
+    BANDS.iter().zip(gains).map(band).collect()
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -25,10 +41,16 @@ pub struct Settings {
     pub repeat: Repeat,
     pub eq_enabled: bool,
     pub eq_preamp: f32,
-    pub eq_gains: [f32; BANDS.len()],
+    pub eq_bands: Vec<Band>,
+    /// What the first version wrote instead of the bands.
+    #[serde(skip_serializing)]
+    eq_gains: Option<[f32; BANDS.len()]>,
     pub online_lyrics: bool,
     pub mini_pinned: bool,
-    pub eq_saved: Vec<(String, [f32; BANDS.len()])>,
+    pub eq_presets: Vec<Preset>,
+    pub spatial: Mode,
+    /// Degrees between the front and each front speaker.
+    pub spatial_angle: f32,
     pub device: Option<String>,
     pub normalization: Normalization,
     /// In LUFS.
@@ -60,10 +82,13 @@ impl Default for Settings {
             repeat: Repeat::Off,
             eq_enabled: false,
             eq_preamp: 0.0,
-            eq_gains: [0.0; BANDS.len()],
+            eq_bands: Vec::new(),
+            eq_gains: None,
             online_lyrics: false,
             mini_pinned: true,
-            eq_saved: Vec::new(),
+            eq_presets: Vec::new(),
+            spatial: Mode::Off,
+            spatial_angle: 30.0,
             device: None,
             normalization: Normalization::Off,
             loudness_target: -14.0,
@@ -87,7 +112,11 @@ impl Default for Settings {
 impl Settings {
     pub fn open(file: &Path) -> Self {
         let saved = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        Self { file: file.to_path_buf(), ..saved.unwrap_or_default() }
+        let mut settings = Self { file: file.to_path_buf(), ..saved.unwrap_or_default() };
+        if settings.eq_bands.is_empty() {
+            settings.eq_bands = ten_bands(settings.eq_gains.unwrap_or_default());
+        }
+        settings
     }
 
     pub fn save(&self) {
@@ -99,5 +128,21 @@ impl Settings {
         if let Err(error) = written {
             eprintln!("[settings] {}: {error}", self.file.display());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_equalizer_of_the_first_version() {
+        let file = std::env::temp_dir().join(format!("astra-settings-{}.json", std::process::id()));
+        std::fs::write(&file, r#"{"volume":0.5,"eq_gains":[1,0,0,0,0,0,0,0,0,2]}"#).unwrap();
+        let settings = Settings::open(&file);
+        assert_eq!((settings.volume, settings.eq_bands[0].gain, settings.eq_bands[9].gain), (0.5, 1.0, 2.0));
+        settings.save();
+        assert_eq!(Settings::open(&file).eq_bands, settings.eq_bands);
+        std::fs::remove_file(file).unwrap();
     }
 }
