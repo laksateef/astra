@@ -1,4 +1,5 @@
 import type { PlaybackState, EQBand, Track } from '../types/audio'
+import { releaseArrayBuffer } from '../../shared/releaseArrayBuffer'
 import type { RemoteStreamChunk, RemoteStreamEvent, RemoteStreamInfo } from '../../types/remoteStream'
 import type {
   AudioBufferMemoryStats,
@@ -5513,7 +5514,9 @@ export class AudioEngine {
     // interleaved IPC payload before loudness resolution can keep this async
     // load alive, avoiding a full-track duplicate throughout that wait.
     if (!Object.isFrozen(pcm)) {
+      const interleavedPcm = pcm.interleavedPcm
       pcm.interleavedPcm = new ArrayBuffer(0)
+      releaseArrayBuffer(interleavedPcm)
     }
     const pcmDeinterleaveMs = performance.now() - deinterleaveStartedAt
     return {

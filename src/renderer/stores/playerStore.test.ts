@@ -2182,7 +2182,7 @@ test('starting a new context clears stale Standard prebuffer state before select
 
   try {
     usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
-    assert.ok([...timers.values()].some((timer) => timer.delay === 1_000))
+    assert.ok([...timers.values()].some((timer) => timer.delay === 140_000))
     staleBufferReady = true
 
     const contextStart = usePlayerStore.getState().startPlaybackContextByPaths([selectedPath], 0)
@@ -2300,7 +2300,7 @@ test('gapless prebuffer delay waits until the late handoff window', () => {
   assert.equal(getGaplessPrebufferDelayMs(0, 0), 0)
 })
 
-test('standard local playback schedules eager prebuffering after one second of settling and idle time', async () => {
+test('standard local playback holds the next track back until thirty seconds before the handoff, then waits for idle time', async () => {
   resetStores()
   usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
 
@@ -2370,8 +2370,8 @@ test('standard local playback schedules eager prebuffering after one second of s
     usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
 
     assert.equal(prebufferCalls, 0)
-    const settleTimer = [...scheduledTimers.entries()].find(([, timer]) => timer.delay === 1_000)
-    assert.ok(settleTimer, 'adaptive prebuffering must wait one second before requesting idle work')
+    const settleTimer = [...scheduledTimers.entries()].find(([, timer]) => timer.delay === 140_000)
+    assert.ok(settleTimer, 'the next track must not be decoded while the handoff is far away')
     scheduledTimers.delete(settleTimer[0])
     assert.equal(typeof settleTimer[1].callback, 'function')
     if (typeof settleTimer[1].callback === 'function') settleTimer[1].callback()
@@ -3658,7 +3658,7 @@ test('Standard prebuffering retains the 384 MiB decoded-buffer budget', async ()
   }
 })
 
-test('an eager decode that installs no buffer retries once in the final fifteen-second window', async () => {
+test('an early decode that installs no buffer retries once in the final fifteen-second window', async () => {
   resetStores()
   usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
   const currentTrack = makeTrack('/retry/current.flac', { duration: 180, sourceType: 'local' })
@@ -3756,9 +3756,10 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
 
   try {
     usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
-    const settleTimer = [...timers.entries()].find(([, timer]) => timer.delay === 1_000)
+    const settleTimer = [...timers.entries()].find(([, timer]) => timer.delay === 140_000)
     assert.ok(settleTimer)
     timers.delete(settleTimer[0])
+    engineCurrentTime = 150
     if (typeof settleTimer[1].callback === 'function') settleTimer[1].callback()
     const idleWork = [...idleCallbacks.entries()].at(0)
     assert.ok(idleWork)
@@ -3767,7 +3768,7 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
     await flushAsyncWork()
     assert.equal(fileReadCalls, 1)
     assert.equal(decodeCalls, 1)
-    assert.equal(bufferedTrackPath, null, 'the eager decode resolved without installing a buffer')
+    assert.equal(bufferedTrackPath, null, 'the early decode resolved without installing a buffer')
 
     engineCurrentTime = 170
     usePlayerStore.getState()._schedulePreBufferNextTrack()
@@ -7108,7 +7109,10 @@ test('gapless prebuffer scheduling is event-driven instead of running on time up
 
     await usePlayerStore.getState().playPrevious()
     assert.equal(engineCurrentTime, 0, 'Previous restarts the current track after three seconds')
-    assert.equal(scheduledTimers, 1, 'an equivalent adaptive prebuffer deadline should be reused')
+    assert.equal(scheduledTimers, 2, 'restarting the track moves the prebuffer deadline')
+
+    await usePlayerStore.getState().seek(0)
+    assert.equal(scheduledTimers, 2, 'an equivalent prebuffer deadline should be reused')
   } finally {
     usePlayerStore.getState()._cleanupListeners()
     globalThis.setTimeout = originalSetTimeout

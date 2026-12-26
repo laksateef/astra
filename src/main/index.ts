@@ -1,4 +1,5 @@
 
+import { releaseArrayBuffer } from '../shared/releaseArrayBuffer'
 import { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, clipboard, screen, safeStorage, powerMonitor, protocol, session, globalShortcut, Menu, Tray, type MenuItemConstructorOptions } from 'electron'
 import { join, basename, extname } from 'path'
 import { installFixedWindowZoom } from './fixedWindowZoom'
@@ -8806,7 +8807,11 @@ function queueLocalPcmStaticWaveformAnalysis(
       pcm,
       pcmByteLength,
       session.channels,
-    ).then((waveformData) => {
+    ).finally(() => {
+      // The stream already copied every chunk to the renderer, so this full-track
+      // decode has no reader left once the analysis is done.
+      if (session.stream && pcm.byteLength === pcm.buffer.byteLength) releaseArrayBuffer(pcm.buffer)
+    }).then((waveformData) => {
       const waveformAnalysisMs = roundMainDiagnosticMs(mainDiagnosticNow() - waveformStartedAtMs)
       const result: StaticTrackWaveformResult = waveformData
         ? {

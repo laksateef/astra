@@ -388,6 +388,10 @@ const MAX_STANDARD_PREBUFFER_TOTAL_BYTES = 384 * 1024 * 1024
 const LOCAL_PROGRESSIVE_DECODED_BYTES = MAX_STANDARD_PREBUFFER_TRACK_BYTES
 const LOUDNESS_WARMUP_UPCOMING_TRACKS = 1
 export const GAPLESS_PREBUFFER_LEAD_SECONDS = 15
+// A decoded track costs about 20 MB per minute, so Standard playback only holds the next
+// one near the handoff. The extra margin over the lead above covers slow disks and leaves
+// room for the late retry.
+export const STANDARD_PREBUFFER_LEAD_SECONDS = 30
 const GAPLESS_PREBUFFER_TIMER_TOLERANCE_MS = 250
 const MAX_GAPLESS_PREBUFFER_TIMER_MS = 2_147_000_000
 export const ADAPTIVE_PREBUFFER_SETTLE_MS = 1000
@@ -2586,7 +2590,13 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     }
 
     if (delayMs > 0) {
-      const settleDelayMs = Math.min(ADAPTIVE_PREBUFFER_SETTLE_MS, delayMs)
+      const settleDelayMs = Math.min(
+        Math.max(
+          ADAPTIVE_PREBUFFER_SETTLE_MS,
+          getGaplessPrebufferDelayMs(currentTime, duration, STANDARD_PREBUFFER_LEAD_SECONDS)
+        ),
+        delayMs
+      )
       scheduleTimer(settleDelayMs, () => {
         if (settleDelayMs >= delayMs) {
           startIfStillEligible()
@@ -5378,7 +5388,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
             }
 
             // Both decoders intentionally install an ordinary AudioBuffer.
-            // Verify ownership before declaring success; an eager miss gets
+            // Verify ownership before declaring success; an early miss gets
             // one retry in the final 15-second window.
             if (audioEngine.nextBufferedTrackPath !== nextTrack.path) {
               if (isActivePrebufferRequest(prebufferRequestId)) {
