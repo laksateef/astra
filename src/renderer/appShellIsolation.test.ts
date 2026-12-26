@@ -19,14 +19,12 @@ test('runtime subscriptions stay below the App shell render boundary', () => {
     'usePointerFocusCleanup()',
     'useKeyboardShortcuts()',
     'useMediaSession()',
-    'useDiscordPresence()',
     'useMiniPlayerBridge()',
     'useLyricsPopoutBridge()',
     'useScopePopoutBridge()',
     'useMemoryDiagnosticsBridge()',
     'useCoverArtAccent()',
-    'useRuntimeAppIconSync()',
-    'useControllerInput()'
+    'useRuntimeAppIconSync()'
   ]
 
   for (const hook of runtimeHooks) {
@@ -39,7 +37,6 @@ test('runtime subscriptions stay below the App shell render boundary', () => {
 
   assert.match(app, /<RuntimeBridges\s*\/>/)
   assert.match(app, /<ActiveViewEligibilityGuard\s*\/>/)
-  assert.match(app, /<ControllerRuntime\b/)
   assert.match(app, /<AnalyzerDeck\b/)
   assert.match(app, /<ViewRouter\s*\/>/)
 })
@@ -48,8 +45,7 @@ test('each runtime hook has its own leaf component', () => {
   const leaves = [
     ['PointerFocusRuntime', 'KeyboardShortcutsRuntime', 'usePointerFocusCleanup()'],
     ['KeyboardShortcutsRuntime', 'MediaSessionRuntime', 'useKeyboardShortcuts()'],
-    ['MediaSessionRuntime', 'DiscordPresenceRuntime', 'useMediaSession()'],
-    ['DiscordPresenceRuntime', 'MiniPlayerBridgeRuntime', 'useDiscordPresence()'],
+    ['MediaSessionRuntime', 'MiniPlayerBridgeRuntime', 'useMediaSession()'],
     ['MiniPlayerBridgeRuntime', 'LyricsPopoutBridgeRuntime', 'useMiniPlayerBridge()'],
     ['LyricsPopoutBridgeRuntime', 'ScopePopoutBridgeRuntime', 'useLyricsPopoutBridge()'],
     ['ScopePopoutBridgeRuntime', 'MemoryDiagnosticsBridgeRuntime', 'useScopePopoutBridge()'],

@@ -27,12 +27,6 @@ import type {
 import type { TrackRatingEntry } from '../shared/ratings/trackRating'
 import type { AppMemoryFootprintSource } from '../shared/processMemoryFootprint'
 import type {
-  LastFmAuthFinishResult,
-  LastFmAuthStartResult,
-  LastFmCustomProfileInput,
-  LastFmStatus
-} from '../types/lastFm'
-import type {
   LyricsFormat,
   LyricsManualClearResult,
   LyricsManualImportResult,
@@ -132,14 +126,9 @@ import type {
   ListeningHistoryStatus,
   ListeningSessionCheckpoint,
   ListeningSessionCheckpointResult,
-  ListeningStatsApplyRequest,
   ListeningStatsDashboard,
-  ListeningStatsExportBundle,
-  ListeningStatsExportRequest,
   ListeningImportPreview,
-  ListeningStatsQuery,
-  ListeningStatsTransferAvailability
-} from '../types/listeningStats'
+  ListeningStatsQuery} from '../types/listeningStats'
 import type { ListeningStatsImportResult } from '../shared/stats/statsTransfer'
 import type { HomeDashboard, HomeDashboardQuery } from '../types/home'
 import type {
@@ -524,62 +513,6 @@ export interface AppPerformanceStats {
 
 export type MainProcessMemoryStats = MemoryDiagnosticsProcessMemoryStats
 export type RendererMemoryStats = MemoryDiagnosticsRendererMemoryStats
-
-export interface DiscordTrackPresence {
-  title: string
-  artist?: string
-  album?: string
-  albumArtist?: string
-  coverArtUrl?: string
-  durationSeconds?: number
-  format?: string
-  sampleRate?: number
-  bitDepth?: number
-  bitrate?: number
-  channels?: number
-  codec?: string
-  codecProfile?: string
-  isAtmosJoc?: boolean
-}
-
-export interface DiscordPresenceUpdate {
-  playbackState: 'stopped' | 'playing' | 'paused' | 'loading'
-  currentTimeSeconds?: number
-  durationSeconds?: number
-  track?: DiscordTrackPresence | null
-}
-
-export type DiscordRpcCompactStatusMode = 'title' | 'artist'
-export type DiscordRpcExpandedInfoMode = 'file-info' | 'album'
-export type DiscordRpcLinkDestination = 'off' | 'ytmusic' | 'lastfm'
-
-export interface DiscordRpcConfigureOptions {
-  enabled: boolean
-  coverArtEnabled: boolean
-  smallIconEnabled?: boolean
-  compactStatusMode?: DiscordRpcCompactStatusMode
-  expandedInfoMode?: DiscordRpcExpandedInfoMode
-  linkDestination?: DiscordRpcLinkDestination
-  pauseClearMinutes?: number
-}
-
-export interface DiscordRpcConfigureResult {
-  ok: boolean
-  connected: boolean
-  message: string
-}
-
-export interface DiscordCoverArtLookupQuery {
-  album: string
-  artist?: string
-  albumArtist?: string
-  title?: string
-}
-
-export type DiscordCoverArtLookupResult =
-  | { status: 'hit'; url: string }
-  | { status: 'not_found' }
-  | { status: 'transient_error'; code?: string }
 
 export type UpdateCheckStatus = 'up-to-date' | 'update-available' | 'error'
 
@@ -1092,42 +1025,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
 
-  // Integrations
-  discord: {
-    configure: (options: DiscordRpcConfigureOptions): Promise<DiscordRpcConfigureResult> =>
-      ipcRenderer.invoke('discord:configure', options),
-    updatePresence: (update: DiscordPresenceUpdate) => ipcRenderer.send('discord:updatePresence', update),
-    clearPresence: () => ipcRenderer.send('discord:clearPresence'),
-    resolveCoverArt: (query: DiscordCoverArtLookupQuery): Promise<DiscordCoverArtLookupResult> =>
-      ipcRenderer.invoke('discord:resolveCoverArt', query)
-  },
-
-  lastFm: {
-    getStatus: (): Promise<LastFmStatus> => ipcRenderer.invoke('lastfm:getStatus'),
-    setEnabled: (enabled: boolean): Promise<LastFmStatus> => ipcRenderer.invoke('lastfm:setEnabled', enabled),
-    createCustomProfile: (input: LastFmCustomProfileInput): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:createCustomProfile', input),
-    updateCustomProfile: (profileId: string, input: LastFmCustomProfileInput): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:updateCustomProfile', profileId, input),
-    deleteCustomProfile: (profileId: string): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:deleteCustomProfile', profileId),
-    setActiveProfile: (profileId: string): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:setActiveProfile', profileId),
-    setProfileEnabled: (profileId: string, enabled: boolean): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:setProfileEnabled', profileId, enabled),
-    beginAuth: (profileId?: string): Promise<LastFmAuthStartResult> => ipcRenderer.invoke('lastfm:beginAuth', profileId),
-    finishAuth: (): Promise<LastFmAuthFinishResult> => ipcRenderer.invoke('lastfm:finishAuth'),
-    disconnect: (): Promise<LastFmStatus> => ipcRenderer.invoke('lastfm:disconnect'),
-    disconnectProfile: (profileId: string): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:disconnectProfile', profileId),
-    resetToDefaults: (): Promise<LastFmStatus> => ipcRenderer.invoke('lastfm:resetToDefaults'),
-    onStatus: (callback: (status: LastFmStatus) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, status: LastFmStatus) => callback(status)
-      ipcRenderer.on('lastfm:status', handler)
-      return () => ipcRenderer.removeListener('lastfm:status', handler)
-    }
-  },
-
   lyrics: {
     getStatus: (): Promise<LyricsStatus> => ipcRenderer.invoke('lyrics:getStatus'),
     setEnabled: (enabled: boolean): Promise<LyricsStatus> => ipcRenderer.invoke('lyrics:setEnabled', enabled),
@@ -1349,20 +1246,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readTextFile: (filePath: string) => ipcRenderer.invoke('fs:readTextFile', filePath),
   readFileAsDataUrl: (filePath: string) => ipcRenderer.invoke('fs:readDataUrl', filePath) as Promise<string | null>,
   writeFile: (filePath: string, content: string) => ipcRenderer.invoke('fs:writeTextFile', filePath, content),
-  writeSettingsTransferFile: (filePath: string, content: string) =>
-    ipcRenderer.invoke('settings-transfer:writeFile', filePath, content) as Promise<boolean>,
   revealFileInFolder: (filePath: string) => ipcRenderer.invoke('fs:revealFileInFolder', filePath) as Promise<boolean>,
 
   statsShare: {
     copyPng: (bytes: Uint8Array) => ipcRenderer.invoke('stats-share:copy-png', bytes) as Promise<boolean>,
     savePng: (bytes: Uint8Array, suggestedFileName: string) =>
       ipcRenderer.invoke('stats-share:save-png', bytes, suggestedFileName) as Promise<string | null>
-  },
-
-  signalShare: {
-    copyPng: (bytes: Uint8Array) => ipcRenderer.invoke('signal-share:copy-png', bytes) as Promise<boolean>,
-    savePng: (bytes: Uint8Array, suggestedFileName: string) =>
-      ipcRenderer.invoke('signal-share:save-png', bytes, suggestedFileName) as Promise<string | null>
   },
 
   // Library operations
@@ -1559,14 +1448,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     clearDetailedListeningHistory: () =>
       ipcRenderer.invoke('library:clearDetailedListeningHistory') as Promise<ListeningHistoryStatus>,
 
-    // Listening stats transfer (settings import/export)
-    getListeningStatsTransferAvailability: () =>
-      ipcRenderer.invoke('library:getListeningStatsTransferAvailability') as Promise<ListeningStatsTransferAvailability>,
-    exportListeningStatsTransfer: (request?: ListeningStatsExportRequest) =>
-      ipcRenderer.invoke('library:exportListeningStatsTransfer', request) as Promise<ListeningStatsExportBundle>,
-    applyListeningStatsTransfer: (request: ListeningStatsApplyRequest) =>
-      ipcRenderer.invoke('library:applyListeningStatsTransfer', request) as Promise<ListeningStatsImportResult>,
-
     // External listening imports (the public astra-listening-import format)
     readListeningImportFile: (filePath: string) =>
       ipcRenderer.invoke('library:readListeningImportFile', filePath) as Promise<ListeningImportPreview>,
@@ -1754,29 +1635,6 @@ declare global {
         onInput: (callback: (input: RawBindingInput) => void) => () => void
         onGlobalAction: (callback: (actionId: InputActionId) => void) => () => void
       }
-
-      // Integrations
-      discord: {
-        configure: (options: DiscordRpcConfigureOptions) => Promise<DiscordRpcConfigureResult>
-        updatePresence: (update: DiscordPresenceUpdate) => void
-        clearPresence: () => void
-        resolveCoverArt: (query: DiscordCoverArtLookupQuery) => Promise<DiscordCoverArtLookupResult>
-      }
-      lastFm: {
-        getStatus: () => Promise<LastFmStatus>
-        setEnabled: (enabled: boolean) => Promise<LastFmStatus>
-        createCustomProfile: (input: LastFmCustomProfileInput) => Promise<LastFmStatus>
-        updateCustomProfile: (profileId: string, input: LastFmCustomProfileInput) => Promise<LastFmStatus>
-        deleteCustomProfile: (profileId: string) => Promise<LastFmStatus>
-        setActiveProfile: (profileId: string) => Promise<LastFmStatus>
-        setProfileEnabled: (profileId: string, enabled: boolean) => Promise<LastFmStatus>
-        beginAuth: (profileId?: string) => Promise<LastFmAuthStartResult>
-        finishAuth: () => Promise<LastFmAuthFinishResult>
-        disconnect: () => Promise<LastFmStatus>
-        disconnectProfile: (profileId: string) => Promise<LastFmStatus>
-        resetToDefaults: () => Promise<LastFmStatus>
-        onStatus: (callback: (status: LastFmStatus) => void) => () => void
-      }
       lyrics: {
         getStatus: () => Promise<LyricsStatus>
         setEnabled: (enabled: boolean) => Promise<LyricsStatus>
@@ -1879,15 +1737,10 @@ declare global {
       openFileDialog: (options: { title?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>
       readTextFile: (filePath: string) => Promise<string>
       readFileAsDataUrl: (filePath: string) => Promise<string | null>
-      writeSettingsTransferFile: (filePath: string, content: string) => Promise<boolean>
       writeFile: (filePath: string, content: string) => Promise<boolean>
       revealFileInFolder: (filePath: string) => Promise<boolean>
 
       statsShare: {
-        copyPng: (bytes: Uint8Array) => Promise<boolean>
-        savePng: (bytes: Uint8Array, suggestedFileName: string) => Promise<string | null>
-      }
-      signalShare: {
         copyPng: (bytes: Uint8Array) => Promise<boolean>
         savePng: (bytes: Uint8Array, suggestedFileName: string) => Promise<string | null>
       }
@@ -2028,11 +1881,6 @@ declare global {
         checkpointListeningSession: (checkpoint: ListeningSessionCheckpoint) => Promise<ListeningSessionCheckpointResult>
         getListeningStatsDashboard: (query: ListeningStatsQuery) => Promise<ListeningStatsDashboard>
         clearDetailedListeningHistory: () => Promise<ListeningHistoryStatus>
-
-        // Listening stats transfer (settings import/export)
-        getListeningStatsTransferAvailability: () => Promise<ListeningStatsTransferAvailability>
-        exportListeningStatsTransfer: (request?: ListeningStatsExportRequest) => Promise<ListeningStatsExportBundle>
-        applyListeningStatsTransfer: (request: ListeningStatsApplyRequest) => Promise<ListeningStatsImportResult>
         readListeningImportFile: (filePath: string) => Promise<ListeningImportPreview>
         applyListeningImportFile: (filePath: string) => Promise<ListeningStatsImportResult>
         getImportedListeningSources: () => Promise<ImportedListeningSource[]>

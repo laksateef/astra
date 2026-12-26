@@ -22,7 +22,7 @@ export function useHoverRevealCard(resetKey: string, enabled = true) {
       // A mouse/touch click must not leave a card revealing after the pointer leaves.
       onPointerDownCapture: () => setFocused(false),
       onFocusCapture: (event: FocusEvent<HTMLElement>) => {
-        setFocused(event.target.matches(':focus-visible') || document.documentElement.dataset.inputModality === 'controller')
+        setFocused(event.target.matches(':focus-visible'))
       },
       onBlurCapture: (event: FocusEvent<HTMLElement>) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)

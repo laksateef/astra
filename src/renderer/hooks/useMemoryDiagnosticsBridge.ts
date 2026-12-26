@@ -8,8 +8,6 @@ import type {
   MemoryDiagnosticsUserAgentSpecificMemorySnapshot
 } from '../../types/diagnostics'
 import { audioEngine } from '../audio/AudioEngine'
-import { useDiscordSettingsStore } from '../stores/discordSettingsStore'
-import { getDiscordPresenceDiagnosticsSnapshot } from './useDiscordPresence'
 import { getCoverArtAccentDiagnosticsSnapshot } from './useCoverArtAccent'
 import { getLibraryDiagnosticsSnapshot } from '../stores/libraryStore'
 import { usePlayerStore, getPlayerDiagnosticsSnapshot } from '../stores/playerStore'
@@ -314,8 +312,6 @@ export function useMemoryDiagnosticsBridge(): void {
                 playable: playerState.remoteLoadProgress.playable
               }
             : null,
-          discordEnabled: useDiscordSettingsStore.getState().enabled,
-          discordCoverArtEnabled: useDiscordSettingsStore.getState().coverArtEnabled,
           queue: {
             userQueueCount: playerState.queueItems.filter((item) => item.origin === 'manual').length,
             autoQueueCount: playerState.queueItems.filter((item) => item.origin === 'context').length,
@@ -365,7 +361,6 @@ export function useMemoryDiagnosticsBridge(): void {
             ...playerDiagnostics.caches,
             ...librarySnapshot.caches,
             ...getCoverArtAccentDiagnosticsSnapshot(),
-            ...getDiscordPresenceDiagnosticsSnapshot()
           }
         }
 

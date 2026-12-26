@@ -14,7 +14,6 @@ import { TRANSPORT_INFO_LINE_MODE_STORAGE_KEY } from '../constants/settingsStora
 import { HOME_LAYOUT_STORAGE_KEY, HOME_SKY_TIME_STORAGE_KEY, PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_STORAGE_KEY } from '../constants/settingsStorageKeys'
 import { runAppViewTransition, type AppViewTransitionDirection } from '../utils/viewTransitions.ts'
 import { normalizeAppView, type SessionTrackSortState, type UISessionSnapshot } from '../utils/sessionState'
-import type { SignalShareTarget } from '../utils/signalShare'
 import {
   DEFAULT_HOME_LAYOUT_PREFERENCE,
   DEFAULT_HOME_SKY_TIME_PREFERENCE,
@@ -48,7 +47,6 @@ export const HOME_GREETING_TEXT_MODE_STORAGE_KEY = 'astra-home-greeting-text-mod
 export const DEFAULT_HOME_GREETING_TEXT_MODE: HomeGreetingTextMode = 'messages'
 export const DEFAULT_PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_ENABLED = true
 export const ACTIVITY_INDICATOR_EXPERIMENT_STORAGE_KEY = 'astra-experimental-activity-indicator-enabled-v1'
-export const CONTROLLER_SUPPORT_EXPERIMENT_STORAGE_KEY = 'astra-experimental-controller-support-enabled-v1'
 export const JUMP_TO_PLAYING_DESTINATION_STORAGE_KEY = 'astra-jump-to-playing-destination-v1'
 export const DEFAULT_JUMP_TO_PLAYING_DESTINATION: JumpToPlayingDestination = 'smart-source'
 export const DEFAULT_TRANSPORT_INFO_LINE_MODE: TransportInfoLineMode = 'output'
@@ -409,22 +407,6 @@ function persistActivityIndicatorExperimentPreference(enabled: boolean): void {
   }
 }
 
-function readControllerSupportExperimentPreference(): boolean {
-  try {
-    return localStorage.getItem(CONTROLLER_SUPPORT_EXPERIMENT_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function persistControllerSupportExperimentPreference(enabled: boolean): void {
-  try {
-    localStorage.setItem(CONTROLLER_SUPPORT_EXPERIMENT_STORAGE_KEY, enabled ? '1' : '0')
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
 function readJumpToPlayingDestinationPreference(): JumpToPlayingDestination {
   try {
     return normalizeJumpToPlayingDestination(localStorage.getItem(JUMP_TO_PLAYING_DESTINATION_STORAGE_KEY))
@@ -466,7 +448,6 @@ const initialPlaylistOverviewAdaptiveHeaderEnabled = readPlaylistOverviewAdaptiv
 const initialHomeSkyTimePreference = readHomeSkyTimePreference()
 const initialHomeLayoutPreference = readHomeLayoutPreference()
 const initialActivityIndicatorExperimentEnabled = readActivityIndicatorExperimentPreference()
-const initialControllerSupportEnabled = readControllerSupportExperimentPreference()
 const initialJumpToPlayingDestination = readJumpToPlayingDestinationPreference()
 const initialTransportInfoLineMode = readTransportInfoLineModePreference()
 const MAX_VIEW_HISTORY_ENTRIES = 50
@@ -497,7 +478,6 @@ interface UIStore {
   homeSkyTimePreference: HomeSkyTimePreference
   homeLayoutPreference: HomeLayoutPreference
   activityIndicatorExperimentEnabled: boolean
-  controllerSupportEnabled: boolean
   jumpToPlayingDestination: JumpToPlayingDestination
   transportInfoLineMode: TransportInfoLineMode
   waveformTimeDisplayMode: WaveformTimeDisplayMode
@@ -512,7 +492,6 @@ interface UIStore {
   trackDragCommittedNavigation: TrackDragCommittedNavigation | null
   sidebarPlaylistCreateRequest: SidebarPlaylistCreateRequest | null
   collectionQueueMenu: CollectionQueueMenuRequest | null
-  signalShareTarget: SignalShareTarget | null
   setActiveView: (view: AppView) => void
   replaceActiveView: (view: AppView) => void
   commitTransientView: (origin: TrackDragOriginSnapshot) => void
@@ -551,7 +530,6 @@ interface UIStore {
   moveHomeModule: (moduleId: HomeModuleId, targetIndex: number) => void
   resetHomeLayoutPreference: () => void
   setActivityIndicatorExperimentEnabled: (enabled: boolean) => void
-  setControllerSupportEnabled: (enabled: boolean) => void
   setJumpToPlayingDestination: (destination: JumpToPlayingDestination) => void
   resetJumpToPlayingDestination: () => void
   setTransportInfoLineMode: (mode: TransportInfoLineMode) => void
@@ -589,8 +567,6 @@ interface UIStore {
   clearSidebarPlaylistCreateRequest: () => void
   openCollectionQueueMenu: (request: CollectionQueueMenuRequest) => void
   closeCollectionQueueMenu: () => void
-  openSignalShare: (target: SignalShareTarget) => void
-  closeSignalShare: () => void
   getSessionSnapshot: () => UISessionSnapshot
   restoreSession: (snapshot: UISessionSnapshot) => void
 }
@@ -615,7 +591,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
   homeSkyTimePreference: initialHomeSkyTimePreference,
   homeLayoutPreference: initialHomeLayoutPreference,
   activityIndicatorExperimentEnabled: initialActivityIndicatorExperimentEnabled,
-  controllerSupportEnabled: initialControllerSupportEnabled,
   jumpToPlayingDestination: initialJumpToPlayingDestination,
   transportInfoLineMode: initialTransportInfoLineMode,
   waveformTimeDisplayMode: initialWaveformTimeDisplayMode,
@@ -630,7 +605,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
   trackDragCommittedNavigation: null,
   sidebarPlaylistCreateRequest: null,
   collectionQueueMenu: null,
-  signalShareTarget: null,
   setActiveView: (view) => {
     const sourceView = pendingActiveView ?? get().activeView
     if (sourceView === view) return
@@ -880,11 +854,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
     persistActivityIndicatorExperimentPreference(normalized)
     set({ activityIndicatorExperimentEnabled: normalized })
   },
-  setControllerSupportEnabled: (enabled) => {
-    const normalized = Boolean(enabled)
-    persistControllerSupportExperimentPreference(normalized)
-    set({ controllerSupportEnabled: normalized })
-  },
   setJumpToPlayingDestination: (destination) => {
     const normalized = normalizeJumpToPlayingDestination(destination)
     persistJumpToPlayingDestinationPreference(normalized)
@@ -1046,14 +1015,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
     }
   }),
   closeCollectionQueueMenu: () => set({ collectionQueueMenu: null }),
-  openSignalShare: (target) => set({
-    signalShareTarget: {
-      artist: String(target.artist ?? ''),
-      title: String(target.title ?? ''),
-      duration: Number(target.duration)
-    }
-  }),
-  closeSignalShare: () => set({ signalShareTarget: null }),
   getSessionSnapshot: () => {
     const state = get()
     return {
@@ -1084,7 +1045,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
       pendingSettingsSection: null,
       playlistNavigationRestoreRequest: null,
       collectionQueueMenu: null,
-      signalShareTarget: null,
       sidebarPlaylistCreateRequest: null,
       trackDrag: null,
       trackDragCommittedNavigation: null

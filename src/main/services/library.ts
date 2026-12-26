@@ -66,7 +66,6 @@ import { normalizeTrackRating, type TrackRatingEntry } from '../../shared/rating
 import {
   LISTENING_STATS_TRANSFER_VERSION,
   createEmptyListeningStatsImportResult,
-  createStatsTransferTrackDictionary,
   decodeListeningCountsPayload,
   decodeListeningHistoryPayload,
   encodeListeningCountsPayload,
@@ -75,12 +74,8 @@ import {
   type ListeningCountsPayload,
   type ListeningHistoryPayload,
   type ListeningStatsImportResult,
-  type StatsTransferFavoriteTuple,
-  type StatsTransferPlayTuple,
-  type StatsTransferRatingTuple,
   type StatsTransferSegmentTuple,
   type StatsTransferSessionTuple,
-  type StatsTransferTrackIdentity,
   type StatsTransferTrackTuple
 } from '../../shared/stats/statsTransfer'
 import {
@@ -116,10 +111,7 @@ import type {
   ListeningStatsApplyRequest,
   ListeningStatsBucketGranularity,
   ListeningStatsDashboard,
-  ListeningStatsExportBundle,
-  ListeningStatsExportRequest,
   ListeningStatsQuery,
-  ListeningStatsTransferAvailability,
   ListeningStatsRange,
   ListeningStatsRankedAlbum,
   ListeningStatsRankedArtist,
@@ -10256,232 +10248,6 @@ export async function clearDetailedListeningHistory(): Promise<ListeningHistoryS
   return { generation, startedAt: null }
 }
 
-// ── Listening stats transfer ─────────────────────────────
-//
-// Serializes play counts, ratings, favorites and detailed listening history so they can
-// ride inside the settings transfer file, and merges them back on another install. Track
-// paths never match across machines, so every row travels with its metadata identity and
-// is re-resolved locally through the same matcher playlist import uses.
-//
-// Import is merge-only: the larger value always wins, so a mistaken import can never
-// destroy local stats. See shared/stats/statsTransfer.ts for the wire format.
-
-/**
- * A backstop against pathological data rather than a real ceiling: settings exports have
- * their own generous write limit, and at roughly 300 bytes per session this is far more
- * history than continuous listening could produce in a lifetime.
- */
-export const DEFAULT_LISTENING_HISTORY_EXPORT_MAX_SESSIONS = 500_000
-
-export function getListeningStatsTransferAvailability(): ListeningStatsTransferAvailability {
-  if (!db) return { hasHistory: false, sessionCount: 0 }
-  const generation = ensureListeningHistoryGeneration()
-  const row = db.get<{ count?: unknown }>(
-    'SELECT COUNT(*) AS count FROM listening_sessions WHERE generation = ?',
-    [generation]
-  )
-  const sessionCount = Number(row?.count) || 0
-  return { hasHistory: sessionCount > 0, sessionCount }
-}
-
-export function exportListeningStatsTransfer(
-  request: ListeningStatsExportRequest = {}
-): ListeningStatsExportBundle {
-  const emptyCounts: ListeningCountsPayload = {
-    v: LISTENING_STATS_TRANSFER_VERSION,
-    tracks: [],
-    origins: [],
-    plays: [],
-    ratings: [],
-    favorites: []
-  }
-  if (!db) {
-    return {
-      counts: {
-        encoded: encodeListeningCountsPayload(emptyCounts),
-        trackCount: 0,
-        playCount: 0,
-        ratingCount: 0,
-        favoriteCount: 0
-      },
-      history: null
-    }
-  }
-
-  const countsDictionary = createStatsTransferTrackDictionary()
-  const plays: StatsTransferPlayTuple[] = []
-  const ratings: StatsTransferRatingTuple[] = []
-  const favorites: StatsTransferFavoriteTuple[] = []
-
-  // Exported per originating install, not as a single total, so the receiving library can
-  // add this machine's plays to its own without either side being counted twice.
-  const originIds: string[] = []
-  const originIndexById = new Map<string, number>()
-  const originIndexOf = (originId: string): number => {
-    const existing = originIndexById.get(originId)
-    if (existing !== undefined) return existing
-    const index = originIds.length
-    originIds.push(originId)
-    originIndexById.set(originId, index)
-    return index
-  }
-
-  for (const row of db.all<Record<string, unknown>>(`
-    SELECT o.track_path AS path, o.origin_id, o.play_count, o.last_played_at,
-           t.title, t.artist, t.album, t.album_artist
-    FROM ${PLAY_ORIGIN_TABLE} o
-    LEFT JOIN tracks t ON t.path = o.track_path
-    WHERE o.play_count > 0 OR o.last_played_at IS NOT NULL
-  `)) {
-    const path = typeof row.path === 'string' ? row.path : ''
-    const originId = typeof row.origin_id === 'string' ? row.origin_id : ''
-    if (!path || !originId) continue
-    const lastPlayedAt = row.last_played_at === null ? null : Number(row.last_played_at) || null
-    plays.push([
-      countsDictionary.indexOf(identityFromRow(row)),
-      originIndexOf(originId),
-      Math.max(0, Math.trunc(Number(row.play_count) || 0)),
-      lastPlayedAt
-    ])
-  }
-
-  // LEFT JOIN, not INNER: track_ratings and favorites deliberately have no foreign key and
-  // no delete trigger so they survive a remote resync, which means they legitimately hold
-  // paths with no track row. Those export with path-only identity and re-match on the same
-  // machine via the exact-path fast path.
-  for (const row of db.all<Record<string, unknown>>(`
-    SELECT r.track_path AS path, r.rating, r.updated_at,
-           t.title, t.artist, t.album, t.album_artist
-    FROM track_ratings r
-    LEFT JOIN tracks t ON t.path = r.track_path
-  `)) {
-    const path = typeof row.path === 'string' ? row.path : ''
-    if (!path) continue
-    const rating = normalizeTrackRating(row.rating)
-    if (rating === null) continue
-    ratings.push([countsDictionary.indexOf(identityFromRow(row)), rating, Number(row.updated_at) || 0])
-  }
-
-  for (const row of db.all<Record<string, unknown>>(`
-    SELECT f.track_path AS path, f.added_at,
-           t.title, t.artist, t.album, t.album_artist
-    FROM favorites f
-    LEFT JOIN tracks t ON t.path = f.track_path
-  `)) {
-    const path = typeof row.path === 'string' ? row.path : ''
-    if (!path) continue
-    favorites.push([countsDictionary.indexOf(identityFromRow(row)), Number(row.added_at) || 0])
-  }
-
-  const counts: ListeningCountsPayload = {
-    v: LISTENING_STATS_TRANSFER_VERSION,
-    tracks: countsDictionary.tuples(),
-    origins: originIds,
-    plays,
-    ratings,
-    favorites
-  }
-
-  const bundle: ListeningStatsExportBundle = {
-    counts: {
-      encoded: encodeListeningCountsPayload(counts),
-      trackCount: countsDictionary.size(),
-      playCount: plays.length,
-      ratingCount: ratings.length,
-      favoriteCount: favorites.length
-    },
-    history: null
-  }
-
-  if (request.includeHistory !== true) return bundle
-
-  const generation = ensureListeningHistoryGeneration()
-  const maxSessions = Number.isFinite(Number(request.maxSessions)) && Number(request.maxSessions) > 0
-    ? Math.trunc(Number(request.maxSessions))
-    : DEFAULT_LISTENING_HISTORY_EXPORT_MAX_SESSIONS
-  const sessionsTotal = Number(db.get<{ count?: unknown }>(
-    'SELECT COUNT(*) AS count FROM listening_sessions WHERE generation = ?',
-    [generation]
-  )?.count) || 0
-
-  const historyDictionary = createStatsTransferTrackDictionary()
-  const sessions: StatsTransferSessionTuple[] = []
-  const sessionIndexById = new Map<number, number>()
-
-  for (const row of db.all<Record<string, unknown>>(`
-    SELECT id, session_key, track_path, title, artist, album, album_artist,
-           source_type, duration_seconds, started_at, ended_at, listened_seconds, qualified_at
-    FROM listening_sessions
-    WHERE generation = ?
-    ORDER BY started_at DESC, id DESC
-    LIMIT ?
-  `, [generation, maxSessions])) {
-    const sessionId = Number(row.id)
-    const sessionKey = typeof row.session_key === 'string' ? row.session_key : ''
-    if (!Number.isInteger(sessionId) || !sessionKey) continue
-
-    sessionIndexById.set(sessionId, sessions.length)
-    sessions.push([
-      historyDictionary.indexOf({
-        ...trackPathHashes(typeof row.track_path === 'string' ? row.track_path : ''),
-        title: typeof row.title === 'string' ? row.title : '',
-        artist: typeof row.artist === 'string' ? row.artist : '',
-        album: typeof row.album === 'string' ? row.album : '',
-        albumArtist: typeof row.album_artist === 'string' ? row.album_artist : ''
-      }),
-      sessionKey,
-      typeof row.source_type === 'string' ? row.source_type : 'local',
-      finiteNonNegative(row.duration_seconds),
-      Number(row.started_at) || 0,
-      row.ended_at === null ? null : Number(row.ended_at) || null,
-      finiteNonNegative(row.listened_seconds),
-      row.qualified_at === null ? null : Number(row.qualified_at) || null
-    ])
-  }
-
-  const segments: StatsTransferSegmentTuple[] = []
-  const sessionIds = Array.from(sessionIndexById.keys())
-  for (let offset = 0; offset < sessionIds.length; offset += SQLITE_SAFE_MAX_VARIABLES) {
-    const chunk = sessionIds.slice(offset, offset + SQLITE_SAFE_MAX_VARIABLES)
-    const placeholders = chunk.map(() => '?').join(', ')
-    for (const row of db.all<Record<string, unknown>>(`
-      SELECT session_id, segment_key, started_at, last_observed_at, ended_at, listened_seconds
-      FROM listening_segments
-      WHERE session_id IN (${placeholders})
-    `, chunk)) {
-      const sessionIndex = sessionIndexById.get(Number(row.session_id))
-      const segmentKey = typeof row.segment_key === 'string' ? row.segment_key : ''
-      if (sessionIndex === undefined || !segmentKey) continue
-      segments.push([
-        sessionIndex,
-        segmentKey,
-        Number(row.started_at) || 0,
-        Number(row.last_observed_at) || 0,
-        row.ended_at === null ? null : Number(row.ended_at) || null,
-        finiteNonNegative(row.listened_seconds)
-      ])
-    }
-  }
-
-  bundle.history = {
-    encoded: encodeListeningHistoryPayload({
-      v: LISTENING_STATS_TRANSFER_VERSION,
-      historyStartedAt: readListeningHistoryStartedAt(),
-      sessionsTotal,
-      truncated: sessionsTotal > sessions.length,
-      tracks: historyDictionary.tuples(),
-      sessions,
-      segments
-    }),
-    sessionCount: sessions.length,
-    segmentCount: segments.length,
-    sessionsTotal,
-    truncated: sessionsTotal > sessions.length
-  }
-
-  return bundle
-}
-
 /**
  * A short digest of a track path, for same-machine matching without disclosing the path.
  * Truncated to 16 hex chars: collisions within one library are negligible, and a miss just
@@ -10501,16 +10267,6 @@ function trackPathHashes(trackPath: string): { pathHash: string; pathFoldHash: s
   }
 }
 
-function identityFromRow(row: Record<string, unknown>): StatsTransferTrackIdentity {
-  const path = typeof row.path === 'string' ? row.path : ''
-  return {
-    ...trackPathHashes(path),
-    title: typeof row.title === 'string' ? row.title : '',
-    artist: typeof row.artist === 'string' ? row.artist : '',
-    album: typeof row.album === 'string' ? row.album : '',
-    albumArtist: typeof row.album_artist === 'string' ? row.album_artist : ''
-  }
-}
 
 // Joins the fields of a track tuple into one comparable identity key.
 const STATS_TRANSFER_IDENTITY_SEPARATOR = '\u001f'

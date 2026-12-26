@@ -13,8 +13,6 @@ import { isAllowedArtworkProtocolHash } from './services/artworkProtocol'
 import type { DynamicPlaylistRules } from '../shared/playlists/dynamicPlaylist'
 import type {
   ListeningSessionCheckpoint,
-  ListeningStatsApplyRequest,
-  ListeningStatsExportRequest,
   ListeningStatsQuery
 } from '../types/listeningStats'
 import { collectIamfStreamStats } from '../shared/iamf/obuWalker'
@@ -74,21 +72,13 @@ import type {
   RemoteStreamInfo,
   RemoteStreamSourceType
 } from '../types/remoteStream'
-import {
-  discordRpcService,
-  type DiscordPresenceUpdate,
-  type DiscordRpcConfigureOptions
-} from './services/discordRpc'
-import { resolveDiscordCoverArtUrl } from './services/discordCoverArtLookup'
 import { checkForUpdates, RELEASES_PAGE_URL } from './services/updates'
-import { LastFmService, sanitizePendingScrobbles } from './services/lastFm'
 import { LyricsService } from './services/lyrics'
 import { MemoryDiagnosticsService } from './services/memoryDiagnostics'
 import { LibraryDiagnosticsService } from './services/libraryDiagnostics'
 import { collectAppMemoryFootprint } from './services/appMemoryFootprint'
 import { HrtfProfileService } from './services/hrtfProfiles'
 import { normalizeStatsShareFileName, validateStatsSharePng } from './services/statsShareImage'
-import { normalizeSignalShareFileName, validateSignalSharePng } from './services/signalShareImage'
 import {
   analyzeNativeStaticTrackWaveformAsync,
   getNativeStaticTrackWaveformError,
@@ -176,19 +166,6 @@ import {
   type ScopePopoutState
 } from '../types/scopePopout'
 import {
-  LASTFM_OFFICIAL_API_BASE_URL,
-  LASTFM_OFFICIAL_PROFILE_ID,
-  isLastFmCustomEndpoint,
-  normalizeLastFmApiBaseUrl,
-  normalizeLastFmScrobbleProtocol,
-  parseListenBrainzApiBaseUrl,
-  parseLastFmApiBaseUrl,
-  lastFmProfileRequiresApiCredentials,
-  type LastFmCustomProfileInput,
-  type LastFmProfileConfig,
-  type LastFmServiceConfig
-} from '../types/lastFm'
-import {
   LRCLIB_OFFICIAL_BASE_URL,
   parseLrclibBaseUrl,
   type LyricsFormat,
@@ -251,7 +228,6 @@ import {
 } from './inputBindings'
 import { GlobalInputShortcutService } from './services/globalInputShortcuts'
 import type { InputActionId } from '../types/inputBindings'
-import { checkSettingsTransferWrite } from './utils/settingsTransferWrite'
 import { parseListeningImportFile } from '../shared/stats/listeningImportFile'
 import type {
   LibraryDiagnosticsOperationKind,
@@ -516,13 +492,6 @@ const MAX_RUNTIME_ICON_IMAGE_SET_DATA_URL_LENGTH = 3_500_000
 const MAX_RUNTIME_ICON_IMAGE_SET_IMAGES = 10
 const MIN_RUNTIME_ICON_IMAGE_SIZE = 16
 const MAX_RUNTIME_ICON_IMAGE_SIZE = 2048
-const LASTFM_ENABLED_META_KEY = 'lastfm_enabled_v1'
-const LASTFM_API_BASE_URL_META_KEY = 'lastfm_api_base_url_v1'
-const LASTFM_SESSION_KEY_META_KEY = 'lastfm_session_key_v1'
-const LASTFM_SESSION_USERNAME_META_KEY = 'lastfm_session_username_v1'
-const LASTFM_PENDING_SCROBBLES_META_KEY = 'lastfm_pending_scrobbles_v1'
-const LASTFM_ACTIVE_PROFILE_ID_META_KEY = 'lastfm_active_profile_id_v1'
-const LASTFM_PROFILES_META_KEY = 'lastfm_profiles_v1'
 const LYRICS_ONLINE_ENABLED_META_KEY = 'lyrics_online_enabled_v1'
 const LYRICS_LRCLIB_BASE_URL_META_KEY = 'lyrics_lrclib_base_url_v1'
 const TRACKLIST_THUMB_MAX_EDGE_PX = 96
@@ -607,21 +576,6 @@ function getActiveMemoryFootprintChildProcessPids(): number[] {
 
 interface ProgressiveStreamStartOptions {
   startTimeSeconds?: number | null
-}
-let lastFmConfig: LastFmServiceConfig = {
-  enabled: false,
-  activeProfileId: LASTFM_OFFICIAL_PROFILE_ID,
-  profiles: [{
-    id: LASTFM_OFFICIAL_PROFILE_ID,
-    kind: 'official',
-    protocol: 'lastfm2',
-    name: 'Official Last.fm',
-    apiBaseUrl: LASTFM_OFFICIAL_API_BASE_URL,
-    enabled: false,
-    sessionKey: null,
-    username: null,
-    pendingScrobbles: []
-  }]
 }
 let lyricsOnlineEnabled = false
 let lyricsLrclibBaseUrl = LRCLIB_OFFICIAL_BASE_URL
@@ -887,8 +841,6 @@ function loadMainProcessEnvLocal(): void {
 }
 
 loadMainProcessEnvLocal()
-const LASTFM_API_KEY = (process.env.LASTFM_API_KEY ?? '').trim()
-const LASTFM_SHARED_SECRET = (process.env.LASTFM_SHARED_SECRET ?? '').trim()
 
 function resolveSafeReleaseUrl(candidateUrl: unknown): string {
   if (typeof candidateUrl !== 'string') {
@@ -929,41 +881,6 @@ function sendMiniPlayerCommand(command: MiniPlayerCommand): void {
     mainWindow.webContents.send('mini-player:command', command)
   }
 }
-
-const lastFmService = new LastFmService({
-  config: lastFmConfig,
-  apiKey: LASTFM_API_KEY,
-  sharedSecret: LASTFM_SHARED_SECRET,
-  openExternal: async (url: string) => {
-    await shell.openExternal(url)
-  },
-  onConfigChange: async (config) => {
-    lastFmConfig = {
-      ...config,
-      profiles: config.profiles.map((profile) => ({
-        ...profile,
-        pendingScrobbles: [...profile.pendingScrobbles]
-      }))
-    }
-    await persistLastFmConfig(lastFmConfig)
-  },
-  onStatusChange: () => {
-    broadcastLastFmStatus()
-    const status = lastFmService.getStatus()
-    logMemoryDiagnosticsMainEvent('lastfm_status_changed', {
-      enabled: status.enabled,
-      connected: status.connected,
-      usingCustomEndpoint: status.usingCustomEndpoint,
-      apiBaseUrl: status.apiBaseUrl,
-      activeProfileId: status.activeProfileId,
-      authPending: status.authPending,
-      pendingScrobbles: status.pendingScrobbles,
-      username: status.username,
-      statusMessage: status.statusMessage,
-      lastError: status.lastError
-    })
-  }
-})
 
 const lyricsService = new LyricsService({
   enabled: lyricsOnlineEnabled,
@@ -1615,236 +1532,6 @@ async function loadReplayGainScanEnabledFromMeta(): Promise<boolean> {
 
 
 
-function normalizeOptionalMetaText(value: string | null): string | null {
-  if (value == null) return null
-  const normalized = value.trim()
-  return normalized.length > 0 ? normalized : null
-}
-
-function createOfficialLastFmProfile(
-  sessionKey: string | null = null,
-  username: string | null = null,
-  pendingScrobbles = sanitizePendingScrobbles([]),
-  enabled = false
-): LastFmProfileConfig {
-  return {
-    id: LASTFM_OFFICIAL_PROFILE_ID,
-    kind: 'official',
-    protocol: 'lastfm2',
-    name: 'Official Last.fm',
-    apiBaseUrl: LASTFM_OFFICIAL_API_BASE_URL,
-    enabled,
-    sessionKey,
-    username,
-    pendingScrobbles
-  }
-}
-
-function normalizeLastFmProfileName(value: unknown, fallback: string): string {
-  if (typeof value !== 'string') return fallback
-  const normalized = value.replace(/\s+/g, ' ').trim()
-  return normalized.length > 0 ? normalized.slice(0, 80) : fallback
-}
-
-function normalizeLastFmProfileEnabled(record: Record<string, unknown>, defaultEnabled: boolean): boolean {
-  return typeof record.enabled === 'boolean' ? record.enabled : defaultEnabled
-}
-
-function normalizeLastFmProfilesFromMeta(raw: unknown, legacyActiveProfileId: string): LastFmProfileConfig[] | null {
-  if (!Array.isArray(raw)) return null
-
-  const customProfiles: LastFmProfileConfig[] = []
-  let officialProfile = createOfficialLastFmProfile(null, null, sanitizePendingScrobbles([]), legacyActiveProfileId === LASTFM_OFFICIAL_PROFILE_ID)
-  const usedIds = new Set<string>([LASTFM_OFFICIAL_PROFILE_ID])
-
-  for (const item of raw) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const record = item as Record<string, unknown>
-    const sessionKey = normalizeOptionalMetaText(typeof record.sessionKey === 'string' ? record.sessionKey : null)
-    const username = normalizeOptionalMetaText(typeof record.username === 'string' ? record.username : null)
-    const pendingScrobbles = sanitizePendingScrobbles(record.pendingScrobbles)
-
-    if (record.kind === 'official' || record.id === LASTFM_OFFICIAL_PROFILE_ID) {
-      officialProfile = createOfficialLastFmProfile(
-        sessionKey,
-        username,
-        pendingScrobbles,
-        normalizeLastFmProfileEnabled(record, legacyActiveProfileId === LASTFM_OFFICIAL_PROFILE_ID)
-      )
-      continue
-    }
-
-    if (record.kind !== 'custom') continue
-    const protocol = normalizeLastFmScrobbleProtocol(record.protocol)
-    const apiBaseUrl = protocol === 'listenbrainz'
-      ? parseListenBrainzApiBaseUrl(record.apiBaseUrl)
-      : parseLastFmApiBaseUrl(record.apiBaseUrl)
-    if (!apiBaseUrl) continue
-    if (protocol === 'lastfm2' && apiBaseUrl === LASTFM_OFFICIAL_API_BASE_URL) continue
-
-    const rawId = normalizeOptionalMetaText(typeof record.id === 'string' ? record.id : null)
-    const id = rawId && rawId !== LASTFM_OFFICIAL_PROFILE_ID && !usedIds.has(rawId)
-      ? rawId
-      : `custom-profile-${customProfiles.length + 1}`
-    usedIds.add(id)
-    const defaultEnabled = id === legacyActiveProfileId || rawId === legacyActiveProfileId
-
-    customProfiles.push({
-      id,
-      kind: 'custom',
-      protocol,
-      name: normalizeLastFmProfileName(record.name, 'Custom endpoint'),
-      apiBaseUrl,
-      enabled: normalizeLastFmProfileEnabled(record, defaultEnabled),
-      sessionKey,
-      username,
-      pendingScrobbles
-    })
-  }
-
-  return [officialProfile, ...customProfiles]
-}
-
-function getLegacyLastFmProfile(config: LastFmServiceConfig): LastFmProfileConfig {
-  return config.profiles.find((profile) => profile.enabled) ??
-    config.profiles.find((profile) => profile.id === config.activeProfileId) ??
-    config.profiles[0]
-}
-
-async function persistLastFmConfig(config: LastFmServiceConfig): Promise<void> {
-  const activeProfile = getLegacyLastFmProfile(config)
-  await library.setAppMeta(LASTFM_ENABLED_META_KEY, config.enabled ? '1' : '0')
-  await library.setAppMeta(LASTFM_ACTIVE_PROFILE_ID_META_KEY, config.activeProfileId)
-  await library.setAppMeta(LASTFM_PROFILES_META_KEY, JSON.stringify(config.profiles))
-  await library.setAppMeta(
-    LASTFM_API_BASE_URL_META_KEY,
-    activeProfile.protocol === 'listenbrainz'
-      ? (parseListenBrainzApiBaseUrl(activeProfile.apiBaseUrl) ?? activeProfile.apiBaseUrl)
-      : normalizeLastFmApiBaseUrl(activeProfile.apiBaseUrl)
-  )
-  await library.setAppMeta(LASTFM_SESSION_KEY_META_KEY, activeProfile.sessionKey ?? '')
-  await library.setAppMeta(LASTFM_SESSION_USERNAME_META_KEY, activeProfile.username ?? '')
-  await library.setAppMeta(
-    LASTFM_PENDING_SCROBBLES_META_KEY,
-    JSON.stringify(activeProfile.pendingScrobbles)
-  )
-}
-
-async function loadLastFmConfigFromMeta(): Promise<LastFmServiceConfig> {
-  let profiles: LastFmProfileConfig[] | null = null
-  let activeProfileId = normalizeOptionalMetaText(library.getAppMeta(LASTFM_ACTIVE_PROFILE_ID_META_KEY)) ?? LASTFM_OFFICIAL_PROFILE_ID
-  const rawProfiles = library.getAppMeta(LASTFM_PROFILES_META_KEY)
-  if (rawProfiles) {
-    try {
-      profiles = normalizeLastFmProfilesFromMeta(JSON.parse(rawProfiles), activeProfileId)
-    } catch {
-      profiles = null
-    }
-  }
-
-  if (!profiles) {
-    const rawApiBaseUrl = library.getAppMeta(LASTFM_API_BASE_URL_META_KEY)
-    const hasStoredApiBaseUrl = rawApiBaseUrl != null && rawApiBaseUrl.trim().length > 0
-    const parsedStoredApiBaseUrl = hasStoredApiBaseUrl ? parseLastFmApiBaseUrl(rawApiBaseUrl) : null
-    const apiBaseUrl = parsedStoredApiBaseUrl ?? LASTFM_OFFICIAL_API_BASE_URL
-    const invalidStoredApiBaseUrl = hasStoredApiBaseUrl && parsedStoredApiBaseUrl == null
-    const sessionKey = invalidStoredApiBaseUrl ? null : normalizeOptionalMetaText(library.getAppMeta(LASTFM_SESSION_KEY_META_KEY))
-    const username = invalidStoredApiBaseUrl ? null : normalizeOptionalMetaText(library.getAppMeta(LASTFM_SESSION_USERNAME_META_KEY))
-
-    let pendingScrobbles = sanitizePendingScrobbles([])
-    const rawPendingScrobbles = library.getAppMeta(LASTFM_PENDING_SCROBBLES_META_KEY)
-    if (rawPendingScrobbles) {
-      try {
-        pendingScrobbles = sanitizePendingScrobbles(JSON.parse(rawPendingScrobbles))
-      } catch {
-        pendingScrobbles = sanitizePendingScrobbles([])
-      }
-    }
-
-    if (isLastFmCustomEndpoint(apiBaseUrl)) {
-      activeProfileId = 'custom-lastfm-endpoint'
-      profiles = [
-        createOfficialLastFmProfile(),
-        {
-          id: activeProfileId,
-          kind: 'custom',
-          protocol: 'lastfm2',
-          name: 'Custom Last.fm endpoint',
-          apiBaseUrl,
-          enabled: Boolean(sessionKey && username) && LASTFM_API_KEY.length > 0 && LASTFM_SHARED_SECRET.length > 0,
-          sessionKey,
-          username,
-          pendingScrobbles
-        }
-      ]
-    } else {
-      activeProfileId = LASTFM_OFFICIAL_PROFILE_ID
-      profiles = [createOfficialLastFmProfile(
-        sessionKey,
-        username,
-        pendingScrobbles,
-        Boolean(sessionKey && username) && LASTFM_API_KEY.length > 0 && LASTFM_SHARED_SECRET.length > 0
-      )]
-    }
-  }
-
-  if (!profiles.some((profile) => profile.id === activeProfileId)) {
-    activeProfileId = LASTFM_OFFICIAL_PROFILE_ID
-  }
-
-  profiles = profiles.map((profile) => {
-    const connected = profile.protocol === 'listenbrainz'
-      ? Boolean(profile.sessionKey)
-      : Boolean(profile.sessionKey && profile.username)
-    const hasRequiredApiCredentials = !lastFmProfileRequiresApiCredentials(profile) ||
-      (LASTFM_API_KEY.length > 0 && LASTFM_SHARED_SECRET.length > 0)
-
-    return {
-      ...profile,
-      enabled: profile.enabled && connected && hasRequiredApiCredentials
-    }
-  })
-  const enabledStored = parseMetaBoolean(library.getAppMeta(LASTFM_ENABLED_META_KEY), false)
-  const normalized: LastFmServiceConfig = {
-    enabled: enabledStored,
-    activeProfileId,
-    profiles
-  }
-
-  const needsPersistence =
-    library.getAppMeta(LASTFM_ENABLED_META_KEY) !== (normalized.enabled ? '1' : '0') ||
-    library.getAppMeta(LASTFM_ACTIVE_PROFILE_ID_META_KEY) !== normalized.activeProfileId ||
-    library.getAppMeta(LASTFM_PROFILES_META_KEY) !== JSON.stringify(normalized.profiles)
-
-  if (needsPersistence) {
-    try {
-      await persistLastFmConfig(normalized)
-    } catch (error) {
-      console.warn('Failed to persist normalized Last.fm settings:', error)
-    }
-  }
-
-  return normalized
-}
-
-async function applyLastFmConfig(config: LastFmServiceConfig): Promise<ReturnType<typeof lastFmService.getStatus>> {
-  const normalized: LastFmServiceConfig = {
-    enabled: config.enabled,
-    activeProfileId: config.activeProfileId,
-    profiles: config.profiles.map((profile) => ({
-      ...profile,
-      protocol: normalizeLastFmScrobbleProtocol(profile.protocol),
-      apiBaseUrl: profile.protocol === 'listenbrainz'
-        ? (parseListenBrainzApiBaseUrl(profile.apiBaseUrl) ?? profile.apiBaseUrl)
-        : normalizeLastFmApiBaseUrl(profile.apiBaseUrl),
-      enabled: Boolean(profile.enabled),
-      pendingScrobbles: [...profile.pendingScrobbles]
-    }))
-  }
-  lastFmConfig = normalized
-  await persistLastFmConfig(lastFmConfig)
-  return lastFmService.applyConfig(lastFmConfig)
-}
 
 interface PersistedLyricsConfig {
   enabled: boolean
@@ -2155,11 +1842,6 @@ function broadcastLyricsPopoutWindowState(): void {
   if (lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()) {
     lyricsPopoutWindow.webContents.send('lyrics-popout:windowState', payload)
   }
-}
-
-function broadcastLastFmStatus(): void {
-  const payload = lastFmService.getStatus()
-  sendToWindow(mainWindow, 'lastfm:status', payload)
 }
 
 function broadcastLyricsStatus(): void {
@@ -4090,8 +3772,6 @@ app.whenReady().then(async () => {
   miniWindowPrefs = await loadMiniWindowPrefs()
   lyricsPopoutWindowPrefs = await loadLyricsPopoutWindowPrefs()
   desktopIntegrationPrefs = await loadDesktopIntegrationPrefs()
-  lastFmConfig = await loadLastFmConfigFromMeta()
-  await lastFmService.applyConfig(lastFmConfig)
   const lyricsConfig = await loadLyricsConfigFromMeta()
   lyricsOnlineEnabled = lyricsConfig.enabled
   lyricsLrclibBaseUrl = lyricsConfig.lrclibBaseUrl
@@ -4194,8 +3874,6 @@ app.on('before-quit', () => {
   closeAllScopePopoutWindows()
   void memoryDiagnosticsService?.shutdown()
   void libraryDiagnosticsService?.shutdown()
-  lastFmService.stop()
-  discordRpcService.shutdown()
   library.closeDatabase()
 })
 
@@ -4351,7 +4029,6 @@ ipcMain.on('mini-player:publishSnapshot', (event, snapshot: MiniPlayerSnapshot) 
   if (event.sender !== mainWindow?.webContents) return
   const mergedSnapshot = mergeMiniPlayerSnapshots(latestMiniPlayerSnapshot, snapshot)
   latestMiniPlayerSnapshot = mergedSnapshot
-  lastFmService.publishSnapshot(mergedSnapshot)
   if (miniWindow && !miniWindow.isDestroyed()) {
     miniWindow.webContents.send('mini-player:snapshot', mergedSnapshot)
   }
@@ -4813,101 +4490,6 @@ ipcMain.on('theme:setRuntimeIconDataUrl', (_event, payload: unknown) => {
   } catch (error) {
     console.warn('Failed to apply runtime icon update:', error)
   }
-})
-
-// Discord Rich Presence
-ipcMain.handle('discord:configure', async (_event, options: DiscordRpcConfigureOptions) => {
-  return discordRpcService.configure(options)
-})
-
-ipcMain.on('discord:updatePresence', (_event, update: DiscordPresenceUpdate) => {
-  discordRpcService.updatePresence(update)
-})
-
-ipcMain.on('discord:clearPresence', () => {
-  discordRpcService.clearPresence()
-})
-
-ipcMain.handle('discord:resolveCoverArt', async (_event, query: unknown) => {
-  if (!query || typeof query !== 'object') return { status: 'not_found' as const }
-  const normalized = query as Record<string, unknown>
-  if (typeof normalized.album !== 'string') return { status: 'not_found' as const }
-
-  return resolveDiscordCoverArtUrl({
-    album: normalized.album,
-    artist: typeof normalized.artist === 'string' ? normalized.artist : undefined,
-    albumArtist: typeof normalized.albumArtist === 'string' ? normalized.albumArtist : undefined,
-    title: typeof normalized.title === 'string' ? normalized.title : undefined
-  })
-})
-
-// Last.fm scrobbling
-ipcMain.handle('lastfm:getStatus', () => {
-  return lastFmService.getStatus()
-})
-
-ipcMain.handle('lastfm:setEnabled', async (_event, enabled: unknown) => {
-  const nextConfig: LastFmServiceConfig = {
-    ...lastFmConfig,
-    enabled: Boolean(enabled)
-  }
-  return applyLastFmConfig(nextConfig)
-})
-
-function normalizeLastFmCustomProfileInput(input: unknown): LastFmCustomProfileInput {
-  const record = input && typeof input === 'object' && !Array.isArray(input)
-    ? input as Record<string, unknown>
-    : {}
-  return {
-    protocol: normalizeLastFmScrobbleProtocol(record.protocol),
-    name: typeof record.name === 'string' ? record.name : '',
-    apiBaseUrl: typeof record.apiBaseUrl === 'string' ? record.apiBaseUrl : '',
-    username: typeof record.username === 'string' ? record.username : null,
-    sessionKey: typeof record.sessionKey === 'string' ? record.sessionKey : null
-  }
-}
-
-ipcMain.handle('lastfm:createCustomProfile', async (_event, input: unknown) => {
-  return lastFmService.createCustomProfile(normalizeLastFmCustomProfileInput(input))
-})
-
-ipcMain.handle('lastfm:updateCustomProfile', async (_event, profileId: unknown, input: unknown) => {
-  return lastFmService.updateCustomProfile(
-    typeof profileId === 'string' ? profileId : '',
-    normalizeLastFmCustomProfileInput(input)
-  )
-})
-
-ipcMain.handle('lastfm:deleteCustomProfile', async (_event, profileId: unknown) => {
-  return lastFmService.deleteCustomProfile(typeof profileId === 'string' ? profileId : '')
-})
-
-ipcMain.handle('lastfm:setActiveProfile', async (_event, profileId: unknown) => {
-  return lastFmService.setActiveProfile(typeof profileId === 'string' ? profileId : '')
-})
-
-ipcMain.handle('lastfm:setProfileEnabled', async (_event, profileId: unknown, enabled: unknown) => {
-  return lastFmService.setProfileEnabled(typeof profileId === 'string' ? profileId : '', Boolean(enabled))
-})
-
-ipcMain.handle('lastfm:beginAuth', async (_event, profileId: unknown) => {
-  return lastFmService.beginAuth(typeof profileId === 'string' ? profileId : undefined)
-})
-
-ipcMain.handle('lastfm:finishAuth', async () => {
-  return lastFmService.finishAuth()
-})
-
-ipcMain.handle('lastfm:disconnect', async () => {
-  return lastFmService.disconnect()
-})
-
-ipcMain.handle('lastfm:disconnectProfile', async (_event, profileId: unknown) => {
-  return lastFmService.disconnectProfile(typeof profileId === 'string' ? profileId : '')
-})
-
-ipcMain.handle('lastfm:resetToDefaults', async () => {
-  return lastFmService.resetToDefaults()
 })
 
 // Lyrics
@@ -5657,7 +5239,6 @@ ipcMain.handle('dialog:showSaveDialog', async (_event, options: {
     filters: options.filters,
   })
   if (result.canceled || !result.filePath) return null
-  rememberUserChosenSavePath(result.filePath)
   return result.filePath
 })
 
@@ -5683,20 +5264,6 @@ const FS_READ_IMAGE_ALLOWED_EXTENSIONS = new Set([
 ])
 const FS_WRITE_ALLOWED_EXTENSIONS = new Set(['.json', '.txt', '.lrc', '.csv'])
 const FS_WRITE_MAX_BYTES = 10 * 1024 * 1024 // 10 MB
-
-// Paths this process handed back from a save dialog, which the settings-transfer write
-// channel is restricted to. See main/utils/settingsTransferWrite.ts for the rationale.
-const userChosenSavePaths = new Set<string>()
-const USER_CHOSEN_SAVE_PATH_LIMIT = 32
-
-function rememberUserChosenSavePath(filePath: string): void {
-  // Bounded so a session of repeated exports cannot grow this without limit.
-  if (userChosenSavePaths.size >= USER_CHOSEN_SAVE_PATH_LIMIT) {
-    const oldest = userChosenSavePaths.values().next()
-    if (!oldest.done) userChosenSavePaths.delete(oldest.value)
-  }
-  userChosenSavePaths.add(filePath)
-}
 
 ipcMain.handle('fs:readTextFile', async (_event, filePath: unknown) => {
   if (typeof filePath !== 'string' || filePath.trim().length === 0) {
@@ -5737,22 +5304,6 @@ ipcMain.handle('fs:writeTextFile', async (_event, filePath: unknown, content: un
     throw new Error('Content exceeds maximum allowed size.')
   }
   await writeFile(filePath, content, 'utf-8')
-  return true
-})
-
-ipcMain.handle('settings-transfer:writeFile', async (_event, filePath: unknown, content: unknown) => {
-  const check = checkSettingsTransferWrite({
-    filePath,
-    content,
-    byteLength: typeof content === 'string' ? Buffer.byteLength(content, 'utf-8') : Number.NaN,
-    isUserChosenPath: (candidate) => userChosenSavePaths.has(candidate),
-    extensionOf: extname,
-  })
-  if (!check.ok) throw new Error(check.error)
-
-  await writeFile(filePath as string, content as string, 'utf-8')
-  // One dialog grants one write; re-exporting means picking a destination again.
-  userChosenSavePaths.delete(filePath as string)
   return true
 })
 
@@ -7566,18 +7117,6 @@ ipcMain.handle('library:clearDetailedListeningHistory', async () => {
   return library.clearDetailedListeningHistory()
 })
 
-ipcMain.handle('library:getListeningStatsTransferAvailability', () => {
-  return library.getListeningStatsTransferAvailability()
-})
-
-ipcMain.handle('library:exportListeningStatsTransfer', (_event, request?: ListeningStatsExportRequest) => {
-  return library.exportListeningStatsTransfer(request)
-})
-
-ipcMain.handle('library:applyListeningStatsTransfer', async (_event, request: ListeningStatsApplyRequest) => {
-  return library.applyListeningStatsTransfer(request)
-})
-
 // External listening imports. Parsing happens here rather than in the renderer so the
 // format contract has exactly one implementation, and so a hostile file never reaches the
 // database without going through it.
@@ -7637,27 +7176,6 @@ ipcMain.handle('stats-share:save-png', async (_event, input: unknown, suggestedF
   const result = await dialog.showSaveDialog(mainWindow, {
     title: 'Save Listening Stats',
     defaultPath: normalizeStatsShareFileName(suggestedFileName),
-    filters: [{ name: 'PNG Image', extensions: ['png'] }]
-  })
-  if (result.canceled || !result.filePath) return null
-  await writeFile(result.filePath, Buffer.from(bytes))
-  return result.filePath
-})
-
-ipcMain.handle('signal-share:copy-png', (_event, input: unknown) => {
-  const bytes = validateSignalSharePng(input)
-  const image = nativeImage.createFromBuffer(Buffer.from(bytes))
-  if (image.isEmpty()) throw new Error('Signal PNG could not be decoded.')
-  clipboard.writeImage(image)
-  return true
-})
-
-ipcMain.handle('signal-share:save-png', async (_event, input: unknown, suggestedFileName: unknown) => {
-  if (!mainWindow) return null
-  const bytes = validateSignalSharePng(input)
-  const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'Save Astra Signal',
-    defaultPath: normalizeSignalShareFileName(suggestedFileName),
     filters: [{ name: 'PNG Image', extensions: ['png'] }]
   })
   if (result.canceled || !result.filePath) return null

@@ -5,11 +5,6 @@ import { restoreLibraryScrollPosition } from '../../utils/libraryScrollRestorati
 import CompactAlbumCard, { type CompactAlbumRecord as AlbumRecord } from './CompactAlbumCard'
 import { getAlbumCardPlaybackState, type LibraryCardPlaybackSnapshot } from '../../utils/libraryCardPlayback'
 import {
-  CONTROLLER_VIRTUAL_MOVE_EVENT,
-  focusControllerTarget,
-  type ControllerVirtualMoveDetail
-} from '../../utils/controllerFocus'
-import {
   resolveGridHorizontalInset,
   resolveVirtualGridContentWidth
 } from '../../utils/virtualGridSizing'
@@ -91,7 +86,6 @@ function AlbumGridCellRenderer({
         onPlay={onPlayAlbum}
         onContextMenu={onAlbumContextMenu}
         searchQuery={searchQuery}
-        controllerIndex={albumIndex}
       />
     </div>
   )
@@ -264,47 +258,6 @@ export default function AlbumGrid({
     searchQuery
   }), [albums, playback, onPlayAlbum, gridLayout.columnCount, onAlbumContextMenu, onSelectAlbum, searchQuery])
 
-  useEffect(() => {
-    const group = bodyRef.current
-    if (!group) return
-
-    let frameId = 0
-    const handleVirtualMove = (rawEvent: Event): void => {
-      const event = rawEvent as CustomEvent<ControllerVirtualMoveDetail>
-      const step = gridLayout.columnCount
-      const nextIndex = event.detail.currentIndex + (event.detail.direction === 'up' ? -step : step)
-      if (nextIndex < 0 || nextIndex >= albums.length) return
-      event.preventDefault()
-      const action = (document.activeElement as HTMLElement | null)?.dataset.controllerAction === 'play' ? 'play' : 'open'
-
-      gridApiRef.current?.scrollToRow({
-        index: Math.floor(nextIndex / gridLayout.columnCount),
-        align: 'center',
-        behavior: 'auto'
-      })
-
-      let attempts = 8
-      const focusMountedAlbum = (): void => {
-        const selector = `[data-controller-focusable="true"][data-controller-index="${nextIndex}"]`
-        const target = bodyRef.current?.querySelector<HTMLElement>(`${selector}[data-controller-action="${action}"]`)
-          ?? bodyRef.current?.querySelector<HTMLElement>(`${selector}[data-controller-action="open"]`)
-        if (target) {
-          focusControllerTarget(target)
-          return
-        }
-        attempts -= 1
-        if (attempts > 0) frameId = window.requestAnimationFrame(focusMountedAlbum)
-      }
-      frameId = window.requestAnimationFrame(focusMountedAlbum)
-    }
-
-    group.addEventListener(CONTROLLER_VIRTUAL_MOVE_EVENT, handleVirtualMove)
-    return () => {
-      window.cancelAnimationFrame(frameId)
-      group.removeEventListener(CONTROLLER_VIRTUAL_MOVE_EVENT, handleVirtualMove)
-    }
-  }, [albums.length, gridLayout.columnCount])
-
   const viewportHeight = viewportSize.height > 0 ? viewportSize.height : rowHeight
 
   if (albums.length === 0) {
@@ -315,11 +268,6 @@ export default function AlbumGrid({
     <div
       className="album-grid-shell"
       ref={bodyRef}
-      data-controller-scroll
-      data-controller-group="library-albums"
-      data-controller-axis="grid"
-      data-controller-action-rows="true"
-      data-controller-virtual="true"
     >
       <Grid
         cellComponent={AlbumGridCell}

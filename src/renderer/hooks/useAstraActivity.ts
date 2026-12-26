@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AstraActivityPulse } from '../components/activity/AstraActivityIndicator'
-import { useDiscordSettingsStore } from '../stores/discordSettingsStore'
 import { useJellyfinSettingsStore } from '../stores/jellyfinSettingsStore'
-import { useLastFmSettingsStore } from '../stores/lastFmSettingsStore'
 import { useLibraryIntegrityStore } from '../stores/libraryIntegrityStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useLyricsStore } from '../stores/lyricsStore'
@@ -41,7 +39,6 @@ export function useAstraActivity(): AstraActivitySnapshot {
   const integrityError = useLibraryIntegrityStore((state) => Boolean(state.errorMessage || state.singleTrackError))
   const isLyricsLookup = useLyricsStore((state) => state.isLoading)
   const lyricsError = useLyricsStore((state) => Boolean(state.errorMessage || state.status?.lastError))
-  const discordCoverArtLookupActive = useDiscordSettingsStore((state) => state.coverArtLookupActive)
   const metadataSaving = useMetadataEditorStore((state) => state.isSaving)
   const metadataFailed = useMetadataEditorStore((state) => (state.lastResult?.failed ?? 0) > 0)
 
@@ -56,7 +53,6 @@ export function useAstraActivity(): AstraActivitySnapshot {
     || Boolean(state.status?.sources.some((source) => source.status === 'error' || Boolean(source.error)))
   ))
 
-  const lastFmError = useLastFmSettingsStore((state) => Boolean(state.errorMessage || state.status?.lastError))
   const updateError = useUpdateStore((state) => state.checkState === 'error')
 
   const [eventPulse, setEventPulse] = useState<AstraActivityPulse | null>(null)
@@ -83,7 +79,7 @@ export function useAstraActivity(): AstraActivitySnapshot {
     isLibraryScanning,
     isRemoteSyncing: subsonicSyncing || jellyfinSyncing,
     isRemoteStreaming,
-    isInternetLookup: isLyricsLookup || discordCoverArtLookupActive,
+    isInternetLookup: isLyricsLookup,
   })
 
   const eventFlags = useMemo<AstraActivityEventFlags>(() => ({
@@ -94,13 +90,11 @@ export function useAstraActivity(): AstraActivitySnapshot {
       || metadataFailed
       || subsonicError
       || jellyfinError
-      || lastFmError
       || updateError
     ),
   }), [
     integrityError,
     jellyfinError,
-    lastFmError,
     lyricsError,
     metadataFailed,
     metadataSaving,

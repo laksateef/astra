@@ -234,15 +234,6 @@ export interface MemoryDiagnosticsCacheSnapshot {
   artworkRequests: number
   coverArtAccentEntries: number
   coverArtAccentBytes: number
-  discordCoverArtEntries: number
-  discordCoverArtHitEntries: number
-  discordCoverArtNotFoundEntries: number
-  discordCoverArtTransientErrorEntries: number
-  discordCoverArtEstimatedBytes: number
-  discordCoverArtOldestEntryAgeMs: number | null
-  discordCoverArtNewestEntryAgeMs: number | null
-  discordCoverArtMaxEntries: number
-  discordPendingLookups: number
 }
 
 export interface MemoryDiagnosticsRendererSnapshot {
@@ -274,8 +265,6 @@ export interface MemoryDiagnosticsRendererSnapshot {
   remoteStreamSessionId: number | null
   remoteBufferedSeconds: number
   remoteLoad: MemoryDiagnosticsRemoteLoadSnapshot | null
-  discordEnabled: boolean
-  discordCoverArtEnabled: boolean
   queue: MemoryDiagnosticsQueueSnapshot
   audio: MemoryDiagnosticsAudioSnapshot
   visualizer: MemoryDiagnosticsVisualizerSnapshot

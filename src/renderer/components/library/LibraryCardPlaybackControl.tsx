@@ -1,12 +1,9 @@
 import { HomePlaybackGlyph, homePlaybackLabel, type HomePlaybackControlState } from '../home/HomePlaybackControl'
 
-export default function LibraryCardPlaybackControl({ title, state, onPlay, controllerKey, controllerIndex, contextMenu = false, className = '' }: {
+export default function LibraryCardPlaybackControl({ title, state, onPlay, className = '' }: {
   title: string
   state: HomePlaybackControlState
   onPlay: () => void
-  controllerKey: string
-  controllerIndex?: number
-  contextMenu?: boolean
   className?: string
 }) {
   const label = homePlaybackLabel(title, state)
@@ -20,12 +17,6 @@ export default function LibraryCardPlaybackControl({ title, state, onPlay, contr
       aria-label={label}
       aria-busy={state.pending}
       title={label}
-      data-controller-exclude={state.disabled ? 'true' : undefined}
-      data-controller-focusable={state.disabled ? undefined : 'true'}
-      data-controller-context={contextMenu ? 'true' : undefined}
-      data-controller-key={`${controllerKey}:play`}
-      data-controller-index={controllerIndex}
-      data-controller-action="play"
       onClick={() => { if (!state.disabled) onPlay() }}
     >
       <HomePlaybackGlyph state={state} />

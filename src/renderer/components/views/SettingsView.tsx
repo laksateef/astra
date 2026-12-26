@@ -7,12 +7,10 @@ import ConfirmActionModal from '../settings/ConfirmActionModal'
 import BitPerfectModeWarningModal from '../settings/BitPerfectModeWarningModal'
 import NativeDeviceFormatsNote from '../settings/NativeDeviceFormatsNote'
 import KeybindSettings from '../settings/KeybindSettings'
-import SettingsTransferWizard from '../settings/SettingsTransferWizard'
 import ImportedListeningDataCard from '../settings/ImportedListeningDataCard'
 import SettingsSegmentedControl, { type SettingsSegmentedOption } from '../settings/SettingsSegmentedControl'
 import HomeHeaderControls from '../home/HomeHeaderControls'
 import HomeSkyControls from '../home/HomeSkyControls'
-import { usePresence } from '../../hooks/usePresence'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import {
@@ -32,14 +30,6 @@ import {
   type ReplayGainMode
 } from '../../stores/audioSettingsStore'
 import { useVisualizerSettingsStore } from '../../stores/visualizerSettingsStore'
-import {
-  DISCORD_PAUSE_CLEAR_MINUTE_PRESETS,
-  useDiscordSettingsStore,
-  type DiscordRpcCompactStatusMode,
-  type DiscordRpcExpandedInfoMode,
-  type DiscordRpcLinkDestination,
-} from '../../stores/discordSettingsStore'
-import { useLastFmSettingsStore } from '../../stores/lastFmSettingsStore'
 import { useLyricsStore } from '../../stores/lyricsStore'
 import { useLyricsDisplaySettingsStore } from '../../stores/lyricsDisplaySettingsStore'
 import { useUpdateStore } from '../../stores/updateStore'
@@ -69,7 +59,6 @@ import {
   factoryResetApplication,
   resetAllSettings,
   resetAudioSettings,
-  resetDiscordCoverArtCache,
   resetEqSettings,
   resetIntegrationSettings,
   resetMappedFolders,
@@ -77,7 +66,6 @@ import {
   resetTrackRatings,
 } from '../settings/resetActions'
 import type { MiniPlayerVisualizerMode } from '../../../types/miniPlayer'
-import type { LastFmProfileStatus, LastFmScrobbleProtocol } from '../../../types/lastFm'
 import { LRCLIB_OFFICIAL_BASE_URL } from '../../../types/lyrics'
 import type { AppBuildInfo } from '../../../types/appBuildInfo'
 import type { DesktopIntegrationPrefs } from '../../../types/desktopIntegration'
@@ -86,7 +74,6 @@ type ResetActionId =
   | 'reset-theme'
   | 'reset-audio'
   | 'reset-integrations'
-  | 'reset-discord-cover-art-cache'
   | 'reset-eq'
   | 'reset-all'
   | 'reset-ratings'
@@ -106,14 +93,6 @@ const NATIVE_SAMPLE_FORMAT_LABELS: Record<string, string> = {
 
 const NORMALIZATION_TARGET_MIN_LUFS = -30
 const NORMALIZATION_TARGET_MAX_LUFS = 0
-
-const CUSTOM_SCROBBLE_PROTOCOLS: LastFmScrobbleProtocol[] = ['lastfm2', 'audioscrobbler', 'listenbrainz']
-
-function getScrobbleProtocolLabel(protocol: LastFmScrobbleProtocol): string {
-  if (protocol === 'audioscrobbler') return 'AudioScrobbler'
-  if (protocol === 'listenbrainz') return 'ListenBrainz'
-  return 'Last.fm 2.0'
-}
 
 const ACCENT_SOURCE_OPTIONS: readonly SettingsSegmentedOption<AccentSource>[] = [
   { value: 'theme', label: 'Theme Accent' },
@@ -154,57 +133,6 @@ const JUMP_TO_PLAYING_OPTIONS: readonly SettingsSegmentedOption<JumpToPlayingDes
   { value: 'queue', label: 'Queue' },
 ]
 
-const DISCORD_COMPACT_STATUS_OPTIONS: readonly SettingsSegmentedOption<DiscordRpcCompactStatusMode>[] = [
-  { value: 'title', label: 'Title' },
-  { value: 'artist', label: 'Artist' },
-]
-
-const DISCORD_EXPANDED_INFO_OPTIONS: readonly SettingsSegmentedOption<DiscordRpcExpandedInfoMode>[] = [
-  { value: 'file-info', label: 'File Info' },
-  { value: 'album', label: 'Album' },
-]
-
-const DISCORD_LINK_DESTINATION_OPTIONS: readonly SettingsSegmentedOption<DiscordRpcLinkDestination>[] = [
-  { value: 'ytmusic', label: 'YT Music' },
-  { value: 'lastfm', label: 'Last.fm' },
-  { value: 'off', label: 'Off' },
-]
-
-const DISCORD_PAUSE_CLEAR_OPTIONS: readonly SettingsSegmentedOption<number>[] = DISCORD_PAUSE_CLEAR_MINUTE_PRESETS.map(
-  (minutes) => ({ value: minutes, label: minutes === 0 ? 'Off' : `${minutes}m` })
-)
-
-const CUSTOM_SCROBBLE_PROTOCOL_OPTIONS: readonly SettingsSegmentedOption<LastFmScrobbleProtocol>[] = CUSTOM_SCROBBLE_PROTOCOLS.map(
-  (protocol) => ({ value: protocol, label: getScrobbleProtocolLabel(protocol) })
-)
-
-function getDefaultScrobbleProfileName(protocol: LastFmScrobbleProtocol): string {
-  if (protocol === 'audioscrobbler') return 'AudioScrobbler endpoint'
-  if (protocol === 'listenbrainz') return 'ListenBrainz endpoint'
-  return 'Custom endpoint'
-}
-
-function getScrobbleUrlPlaceholder(protocol: LastFmScrobbleProtocol): string {
-  if (protocol === 'audioscrobbler') return 'http://localhost:42010/apis/audioscrobbler_legacy'
-  if (protocol === 'listenbrainz') return 'http://localhost:42010/apis/listenbrainz'
-  return 'http://localhost:9078/2.0/'
-}
-
-function getScrobbleUsernameLabel(protocol: LastFmScrobbleProtocol): string {
-  if (protocol === 'listenbrainz') return 'Username Label (optional)'
-  return 'Username Label'
-}
-
-function getScrobbleSecretLabel(protocol: LastFmScrobbleProtocol): string {
-  if (protocol === 'audioscrobbler') return 'Password or API Key'
-  if (protocol === 'listenbrainz') return 'Auth Token'
-  return 'Session Key or Token'
-}
-
-function isScrobbleUsernameRequired(protocol: LastFmScrobbleProtocol): boolean {
-  return protocol !== 'listenbrainz'
-}
-
 interface ResetActionStatus {
   state: ResetActionState
   message: string
@@ -228,7 +156,6 @@ const RESET_ACTION_IDS: ResetActionId[] = [
   'reset-theme',
   'reset-audio',
   'reset-integrations',
-  'reset-discord-cover-art-cache',
   'reset-eq',
   'reset-all',
   'reset-ratings',
@@ -344,7 +271,6 @@ export default function SettingsView() {
   const [appBuildLabel, setAppBuildLabel] = useState('')
   const [appBuildTooltip, setAppBuildTooltip] = useState('')
   const [appBuildCopyValue, setAppBuildCopyValue] = useState('')
-  const [settingsTransferWizardOpen, setSettingsTransferWizardOpen] = useState(false)
   const [desktopIntegrationPrefs, setDesktopIntegrationPrefs] = useState<DesktopIntegrationPrefs | null>(null)
   const [desktopIntegrationBusy, setDesktopIntegrationBusy] = useState(false)
   const [desktopIntegrationError, setDesktopIntegrationError] = useState('')
@@ -403,36 +329,6 @@ export default function SettingsView() {
   const artistBrowseMode = useLibraryStore((state) => state.artistBrowseMode)
   const setArtistBrowseMode = useLibraryStore((state) => state.setArtistBrowseMode)
   const {
-    enabled: discordEnabled,
-    coverArtEnabled: discordCoverArtEnabled,
-    smallIconEnabled: discordSmallIconEnabled,
-    compactStatusMode: discordCompactStatusMode,
-    expandedInfoMode: discordExpandedInfoMode,
-    linkDestination: discordLinkDestination,
-    pauseClearMinutes: discordPauseClearMinutes,
-    statusMessage: discordStatusMessage,
-    setEnabled: setDiscordEnabled,
-    setCoverArtEnabled: setDiscordCoverArtEnabled,
-    setSmallIconEnabled: setDiscordSmallIconEnabled,
-    setCompactStatusMode: setDiscordCompactStatusMode,
-    setExpandedInfoMode: setDiscordExpandedInfoMode,
-    setLinkDestination: setDiscordLinkDestination,
-    setPauseClearMinutes: setDiscordPauseClearMinutes,
-  } = useDiscordSettingsStore()
-  const {
-    status: lastFmStatus,
-    isAuthorizing: lastFmIsAuthorizing,
-    errorMessage: lastFmErrorMessage,
-    authHint: lastFmAuthHint,
-    setEnabled: setLastFmEnabled,
-    createCustomProfile: createLastFmCustomProfile,
-    updateCustomProfile: updateLastFmCustomProfile,
-    deleteCustomProfile: deleteLastFmCustomProfile,
-    setProfileEnabled: setLastFmProfileEnabled,
-    beginAuth: beginLastFmAuth,
-    disconnectProfile: disconnectLastFmProfile,
-  } = useLastFmSettingsStore()
-  const {
     status: lyricsStatus,
     errorMessage: lyricsErrorMessage,
     setEnabled: setLyricsEnabled,
@@ -483,14 +379,6 @@ export default function SettingsView() {
   } = useLibraryDiagnosticsStore()
   const [accentInputValue, setAccentInputValue] = useState(resolvedTokens.accent)
   const [miniPlayerVisualizerMode, setMiniPlayerVisualizerMode] = useState<MiniPlayerVisualizerMode>('off')
-  const [lastFmProfileModalMode, setLastFmProfileModalMode] = useState<'create' | 'edit' | null>(null)
-  const [lastFmEditingProfileId, setLastFmEditingProfileId] = useState<string | null>(null)
-  const [lastFmProfileProtocolInput, setLastFmProfileProtocolInput] = useState<LastFmScrobbleProtocol>('lastfm2')
-  const [lastFmProfileNameInput, setLastFmProfileNameInput] = useState('')
-  const [lastFmProfileUrlInput, setLastFmProfileUrlInput] = useState('')
-  const [lastFmProfileUsernameInput, setLastFmProfileUsernameInput] = useState('')
-  const [lastFmProfileSessionKeyInput, setLastFmProfileSessionKeyInput] = useState('')
-  const [lastFmProfileFeedback, setLastFmProfileFeedback] = useState('')
   const [infoFeedback, setInfoFeedback] = useState('')
   const [infoFeedbackTone, setInfoFeedbackTone] = useState<'success' | 'error'>('success')
   const [sleepTimerCustomMinutesInput, setSleepTimerCustomMinutesInput] = useState(
@@ -521,8 +409,6 @@ export default function SettingsView() {
   const setTransportInfoLineMode = useUIStore((state) => state.setTransportInfoLineMode)
   const activityIndicatorExperimentEnabled = useUIStore((state) => state.activityIndicatorExperimentEnabled)
   const setActivityIndicatorExperimentEnabled = useUIStore((state) => state.setActivityIndicatorExperimentEnabled)
-  const controllerSupportEnabled = useUIStore((state) => state.controllerSupportEnabled)
-  const setControllerSupportEnabled = useUIStore((state) => state.setControllerSupportEnabled)
   const jumpToPlayingDestination = useUIStore((state) => state.jumpToPlayingDestination)
   const setJumpToPlayingDestination = useUIStore((state) => state.setJumpToPlayingDestination)
   const setActiveView = useUIStore((state) => state.setActiveView)
@@ -703,14 +589,6 @@ export default function SettingsView() {
   }, [initLibraryDiagnostics])
 
   useEffect(() => {
-    if (!lastFmProfileFeedback) return
-    const timeoutId = window.setTimeout(() => {
-      setLastFmProfileFeedback('')
-    }, 3200)
-    return () => window.clearTimeout(timeoutId)
-  }, [lastFmProfileFeedback])
-
-  useEffect(() => {
     if (!sleepTimerFeedback) return
     const timeoutId = window.setTimeout(() => {
       setSleepTimerFeedback('')
@@ -837,24 +715,13 @@ export default function SettingsView() {
     {
       id: 'reset-integrations',
       title: 'Reset Integrations',
-      description: 'Disable Discord, scrobbling, Lyrics lookup, and the Local API.',
+      description: 'Disable online lyrics lookup and restore lyrics display defaults.',
       buttonLabel: 'Reset Integrations',
       confirmTitle: 'Reset Integration Settings',
-      confirmMessage: 'This will disable Discord, scrobbling, online lyrics lookup, and the local integration API, then clear related preferences.',
+      confirmMessage: 'This will disable online lyrics lookup, then clear related preferences.',
       confirmLabel: 'Reset Integrations',
       destructive: false,
       run: resetIntegrationSettings,
-    },
-    {
-      id: 'reset-discord-cover-art-cache',
-      title: 'Reset Discord Cover Art Cache',
-      description: 'Clear saved cover art lookup hits and misses for Discord Rich Presence.',
-      buttonLabel: 'Reset Cover Art Cache',
-      confirmTitle: 'Reset Discord Cover Art Cache',
-      confirmMessage: 'This clears cached Discord cover art lookup results and allows fresh lookups.',
-      confirmLabel: 'Reset Cover Art Cache',
-      destructive: false,
-      run: resetDiscordCoverArtCache,
     },
     {
       id: 'reset-eq',
@@ -957,22 +824,6 @@ export default function SettingsView() {
   const lastCheckedLabel = lastCheckedAt
     ? new Date(lastCheckedAt).toLocaleString()
     : 'No update checks have run yet.'
-  const lastFmEnabled = lastFmStatus?.enabled ?? false
-  const lastFmAuthPending = lastFmStatus?.authPending ?? false
-  const lastFmAuthPendingProfileId = lastFmStatus?.authPendingProfileId ?? null
-  const lastFmHasApiCredentials = lastFmStatus?.hasApiCredentials ?? true
-  const lastFmProfiles = lastFmStatus?.profiles ?? []
-  const lastFmPendingScrobbles = lastFmStatus?.pendingScrobbles ?? 0
-  const lastFmStatusLabel = lastFmStatus?.statusMessage ?? 'Loading scrobbling status...'
-  const lastFmQueueLabel = `Pending scrobbles: ${lastFmPendingScrobbles}.`
-  const lastFmResolvedError = lastFmErrorMessage || (lastFmStatus?.lastError ?? '')
-  const lastFmProfileModalOpen = lastFmProfileModalMode != null
-  const lastFmProfileModalTitle = lastFmProfileModalMode === 'edit' ? 'Edit Destination' : 'Add Custom Destination'
-  const lastFmProfilePresence = usePresence(lastFmProfileModalOpen ? lastFmProfileModalTitle : null)
-  const lastFmProfileSaveDisabled = !lastFmProfileNameInput.trim() ||
-    !lastFmProfileUrlInput.trim() ||
-    (isScrobbleUsernameRequired(lastFmProfileProtocolInput) && !lastFmProfileUsernameInput.trim()) ||
-    (lastFmProfileModalMode === 'create' && !lastFmProfileSessionKeyInput.trim())
   const lyricsEnabled = lyricsStatus?.enabled ?? false
   const lyricsStatusLabel = lyricsStatus?.statusMessage ?? 'Loading lyrics status...'
   const lyricsResolvedError = lyricsErrorMessage || (lyricsStatus?.lastError ?? '')
@@ -1175,86 +1026,6 @@ export default function SettingsView() {
       setInfoFeedbackTone('error')
       setInfoFeedback(`Failed to copy ${label.toLowerCase()}.`)
     }
-  }
-
-  const openLastFmCreateProfileModal = () => {
-    const protocol: LastFmScrobbleProtocol = 'lastfm2'
-    setLastFmProfileModalMode('create')
-    setLastFmEditingProfileId(null)
-    setLastFmProfileProtocolInput(protocol)
-    setLastFmProfileNameInput(getDefaultScrobbleProfileName(protocol))
-    setLastFmProfileUrlInput('')
-    setLastFmProfileUsernameInput('')
-    setLastFmProfileSessionKeyInput('')
-  }
-
-  const openLastFmEditProfileModal = (profile: LastFmProfileStatus) => {
-    if (profile.kind !== 'custom') return
-    setLastFmProfileModalMode('edit')
-    setLastFmEditingProfileId(profile.id)
-    setLastFmProfileProtocolInput(profile.protocol)
-    setLastFmProfileNameInput(profile.name)
-    setLastFmProfileUrlInput(profile.apiBaseUrl)
-    setLastFmProfileUsernameInput(profile.username ?? '')
-    setLastFmProfileSessionKeyInput('')
-  }
-
-  const closeLastFmProfileModal = () => {
-    setLastFmProfileModalMode(null)
-    setLastFmEditingProfileId(null)
-    setLastFmProfileSessionKeyInput('')
-  }
-
-  const handleLastFmProfileProtocolChange = (protocol: LastFmScrobbleProtocol) => {
-    const previousProtocol = lastFmProfileProtocolInput
-    setLastFmProfileProtocolInput(protocol)
-    if (
-      lastFmProfileModalMode === 'create' &&
-      lastFmProfileNameInput === getDefaultScrobbleProfileName(previousProtocol)
-    ) {
-      setLastFmProfileNameInput(getDefaultScrobbleProfileName(protocol))
-    }
-  }
-
-  const handleSaveLastFmProfile = () => {
-    const input = {
-      protocol: lastFmProfileProtocolInput,
-      name: lastFmProfileNameInput,
-      apiBaseUrl: lastFmProfileUrlInput,
-      username: lastFmProfileUsernameInput,
-      sessionKey: lastFmProfileSessionKeyInput.trim() ? lastFmProfileSessionKeyInput : null
-    }
-
-    const savePromise = lastFmProfileModalMode === 'edit' && lastFmEditingProfileId
-      ? updateLastFmCustomProfile(lastFmEditingProfileId, input)
-      : createLastFmCustomProfile(input)
-
-    void savePromise.then((status) => {
-      if (!status || status.lastError) return
-      setLastFmProfileFeedback(lastFmProfileModalMode === 'edit' ? 'Destination updated.' : 'Destination added.')
-      closeLastFmProfileModal()
-    })
-  }
-
-  const handleDeleteLastFmProfile = (profile: LastFmProfileStatus) => {
-    if (profile.kind !== 'custom') return
-    if (!window.confirm(`Delete ${profile.name}?`)) return
-    void deleteLastFmCustomProfile(profile.id).then((status) => {
-      if (!status || status.lastError) return
-      setLastFmProfileFeedback('Destination deleted.')
-    })
-  }
-
-  const canToggleLastFmProfile = (profile: LastFmProfileStatus): boolean => {
-    return profile.connected && (!profile.requiresApiCredentials || lastFmHasApiCredentials)
-  }
-
-  const handleToggleLastFmProfile = (profile: LastFmProfileStatus) => {
-    if (!canToggleLastFmProfile(profile)) return
-    void setLastFmProfileEnabled(profile.id, !profile.enabled).then((status) => {
-      if (!status || status.lastError) return
-      setLastFmProfileFeedback(`${profile.name} ${profile.enabled ? 'disabled' : 'enabled'}.`)
-    })
   }
 
   const handleSleepTimerStartResult = (
@@ -1688,7 +1459,7 @@ export default function SettingsView() {
                   </div>
                   <p className="settings-note">
                     When enabled, closing Astra hides the main window while playback, the Mini Player,
-                    global hotkeys, Phone Remote, and library sync continue running.
+                    and global hotkeys continue running.
                   </p>
                   {desktopIntegrationError && (
                     <p className="settings-note settings-note-error" role="status">
@@ -2224,164 +1995,6 @@ export default function SettingsView() {
               <h3>Integrations</h3>
             </div>
             <div className="settings-integration-cards">
-              <div className="settings-integration-card">
-                <div className="settings-integration-card-head">
-                  <h4>Scrobbling</h4>
-                  <p>Now Playing updates and scrobbles for your connected destinations.</p>
-                </div>
-                <div className="settings-grid">
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Scrobbling</span>
-                    <button
-                      className={`settings-toggle ${lastFmEnabled ? 'active' : ''}`}
-                      onClick={() => void setLastFmEnabled(!lastFmEnabled)}
-                    >
-                      {lastFmEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-
-                  <div className="settings-field settings-lastfm-profiles-field">
-                    <div className="settings-lastfm-profiles-head">
-                      <span className="settings-field-label">Destinations</span>
-                      <button
-                        type="button"
-                        className="settings-btn"
-                        onClick={openLastFmCreateProfileModal}
-                      >
-                        Add Custom Destination
-                      </button>
-                    </div>
-                    <div className="settings-lastfm-profile-list">
-                      {lastFmProfiles.map((profile) => {
-                        const canToggleProfile = canToggleLastFmProfile(profile)
-                        const profileAuthPending = lastFmAuthPending && lastFmAuthPendingProfileId === profile.id
-                        const profileAuthPolling = profileAuthPending && lastFmIsAuthorizing
-                        const canConnectProfile = lastFmHasApiCredentials &&
-                          profile.kind === 'official' &&
-                          profile.protocol === 'lastfm2' &&
-                          !profile.connected &&
-                          !lastFmIsAuthorizing
-                        const rowClassName = [
-                          'settings-lastfm-profile-row',
-                          profile.kind === 'official' ? 'is-official' : '',
-                          profile.enabled ? 'active' : 'inactive',
-                          !canToggleProfile ? 'blocked' : ''
-                        ].filter(Boolean).join(' ')
-
-                        return (
-                          <div key={profile.id} className={rowClassName}>
-                            <label className="settings-lastfm-profile-check">
-                              <input
-                                type="checkbox"
-                                checked={profile.enabled}
-                                disabled={!canToggleProfile}
-                                onChange={() => handleToggleLastFmProfile(profile)}
-                                aria-label={`${profile.enabled ? 'Disable' : 'Enable'} ${profile.name}`}
-                              />
-                              <span aria-hidden="true" />
-                            </label>
-                            <div className="settings-lastfm-profile-main">
-                              <div className="settings-lastfm-profile-title-row">
-                                <span className="settings-lastfm-profile-name">{profile.name}</span>
-                                {profile.kind === 'custom' && (
-                                  <span className="settings-chip settings-chip-mono">
-                                    {profile.protocolLabel}
-                                  </span>
-                                )}
-                              </div>
-                              {profile.kind === 'official' && !profile.connected && (
-                                <p className="settings-lastfm-connect-hint" id={`lastfm-connect-hint-${profile.id}`}>
-                                  Connect your Last.fm account to save your listening history. Opens in your browser.
-                                </p>
-                              )}
-                              <div className="settings-lastfm-profile-meta">
-                                <span>{profile.apiBaseUrl}</span>
-                                <span>
-                                  {profile.connected
-                                    ? profile.username
-                                      ? `Connected as ${profile.username}`
-                                      : 'Token configured'
-                                    : 'Not connected'}
-                                </span>
-                                <span>{profile.pendingScrobbles} pending</span>
-                                {profile.lastError && (
-                                  <span className="settings-lastfm-profile-error">{profile.lastError}</span>
-                                )}
-                              </div>
-                            </div>
-                            <div className="settings-lastfm-profile-actions">
-                              {profile.kind === 'official' && profile.protocol === 'lastfm2' && (!profile.connected || profileAuthPending) && (
-                                <button
-                                  type="button"
-                                  className="settings-btn settings-btn-primary settings-lastfm-connect-btn"
-                                  onClick={() => void beginLastFmAuth(profile.id)}
-                                  disabled={!canConnectProfile && !profileAuthPending}
-                                  aria-describedby={!profile.connected ? `lastfm-connect-hint-${profile.id}` : undefined}
-                                >
-                                  {profileAuthPolling ? 'Waiting for Last.fm…' : 'Connect Last.fm'}
-                                </button>
-                              )}
-                              {profile.connected && (
-                                <button
-                                  type="button"
-                                  className="settings-lastfm-icon-btn"
-                                  onClick={() => void disconnectLastFmProfile(profile.id)}
-                                  title="Disconnect"
-                                  aria-label={`Disconnect ${profile.name}`}
-                                >
-                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <path d="M7 7L17 17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                                    <path d="M17 7L7 17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                                  </svg>
-                                </button>
-                              )}
-                              {profile.kind === 'custom' && (
-                                <button
-                                  type="button"
-                                  className="settings-lastfm-icon-btn"
-                                  onClick={() => openLastFmEditProfileModal(profile)}
-                                  title="Edit"
-                                  aria-label={`Edit ${profile.name}`}
-                                >
-                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <path d="M4 20H8.4L19.2 9.2C20.1 8.3 20.1 6.9 19.2 6L18 4.8C17.1 3.9 15.7 3.9 14.8 4.8L4 15.6V20Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                                    <path d="M13.8 5.8L18.2 10.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                                  </svg>
-                                </button>
-                              )}
-                              {profile.canDelete && (
-                                <button
-                                  type="button"
-                                  className="settings-lastfm-icon-btn danger"
-                                  onClick={() => handleDeleteLastFmProfile(profile)}
-                                  title="Delete"
-                                  aria-label={`Delete ${profile.name}`}
-                                >
-                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <path d="M5 7H19" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                                    <path d="M9 7V5H15V7" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                                    <path d="M8 10V19H16V10" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                                  </svg>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </div>
-                <p className="settings-note">{lastFmStatusLabel}</p>
-                <p className="settings-note">{lastFmQueueLabel}</p>
-                {lastFmProfileFeedback && <p className="settings-note settings-note-success">{lastFmProfileFeedback}</p>}
-                {lastFmAuthHint && <p className="settings-note settings-note-success">{lastFmAuthHint}</p>}
-                {lastFmResolvedError && <p className="settings-note settings-note-error">{lastFmResolvedError}</p>}
-                {!lastFmHasApiCredentials && (
-                  <p className="settings-note settings-note-error">
-                    Last.fm API credentials are missing in this build.
-                  </p>
-                )}
-              </div>
 
               <div className="settings-integration-card">
                 <div className="settings-integration-card-head">
@@ -2477,86 +2090,6 @@ export default function SettingsView() {
                 {lyricsResolvedError && <p className="settings-note settings-note-error">{lyricsResolvedError}</p>}
               </div>
 
-              <div className="settings-integration-card">
-                <div className="settings-integration-card-head">
-                  <h4>Discord</h4>
-                  <p>Discord Rich Presence integration.</p>
-                </div>
-                <div className="settings-grid">
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Discord Rich Presence</span>
-                    <button
-                      className={`settings-toggle ${discordEnabled ? 'active' : ''}`}
-                      onClick={() => void setDiscordEnabled(!discordEnabled)}
-                    >
-                      {discordEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Discord Cover Art (Internet Lookup)</span>
-                    <button
-                      className={`settings-toggle ${discordCoverArtEnabled ? 'active' : ''}`}
-                      onClick={() => void setDiscordCoverArtEnabled(!discordCoverArtEnabled)}
-                      disabled={!discordEnabled}
-                    >
-                      {discordCoverArtEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Astra Icon on Cover Art</span>
-                    <button
-                      className={`settings-toggle ${discordSmallIconEnabled ? 'active' : ''}`}
-                      onClick={() => void setDiscordSmallIconEnabled(!discordSmallIconEnabled)}
-                      disabled={!discordEnabled || !discordCoverArtEnabled}
-                    >
-                      {discordSmallIconEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Compact Status</span>
-                    <SettingsSegmentedControl
-                      ariaLabel="Discord compact status"
-                      disabled={!discordEnabled}
-                      options={DISCORD_COMPACT_STATUS_OPTIONS}
-                      value={discordCompactStatusMode}
-                      onChange={(value) => void setDiscordCompactStatusMode(value)}
-                    />
-                  </div>
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Profile Info Line</span>
-                    <SettingsSegmentedControl
-                      ariaLabel="Discord profile info line"
-                      disabled={!discordEnabled}
-                      options={DISCORD_EXPANDED_INFO_OPTIONS}
-                      value={discordExpandedInfoMode}
-                      onChange={(value) => void setDiscordExpandedInfoMode(value)}
-                    />
-                  </div>
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Title & Artist Links</span>
-                    <SettingsSegmentedControl
-                      ariaLabel="Discord title and artist links"
-                      className="settings-segmented-control-wide"
-                      disabled={!discordEnabled}
-                      options={DISCORD_LINK_DESTINATION_OPTIONS}
-                      value={discordLinkDestination}
-                      onChange={(value) => void setDiscordLinkDestination(value)}
-                    />
-                  </div>
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Clear When Paused</span>
-                    <SettingsSegmentedControl
-                      ariaLabel="Discord clear presence when paused"
-                      className="settings-segmented-control-wide"
-                      disabled={!discordEnabled}
-                      options={DISCORD_PAUSE_CLEAR_OPTIONS}
-                      value={discordPauseClearMinutes}
-                      onChange={(value) => void setDiscordPauseClearMinutes(value)}
-                    />
-                  </div>
-                </div>
-                <p className="settings-note">{discordStatusMessage}</p>
-              </div>
 
             </div>
           </section>
@@ -2568,25 +2101,6 @@ export default function SettingsView() {
               <h3>Experimental</h3>
             </div>
             <div className="settings-cards">
-              <div className="settings-card">
-                <div className="settings-card-label">Controller Support</div>
-                <div className="settings-grid">
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Controller Support</span>
-                    <button
-                      className={`settings-toggle ${controllerSupportEnabled ? 'active' : ''}`}
-                      onClick={() => setControllerSupportEnabled(!controllerSupportEnabled)}
-                    >
-                      {controllerSupportEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-                  <p className="settings-note">
-                    Navigate Astra with an Xbox or PlayStation controller. D-pad/stick moves focus, A/Cross selects,
-                    X/Square plays or pauses, bumpers skip tracks, triggers seek, right stick switches tabs, and
-                    Menu/Options opens a radial menu for advanced controls.
-                  </p>
-                </div>
-              </div>
               <div className="settings-card">
                 <div className="settings-card-label">Activity Indicator</div>
                 <div className="settings-grid">
@@ -2822,25 +2336,7 @@ export default function SettingsView() {
                 </div>
               </div>
             </div>
-            <div className="settings-cards settings-info-transfer-card">
-              <div className="settings-card">
-                <div className="settings-card-label">Settings Transfer</div>
-                <div className="settings-grid">
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Portable Settings</span>
-                    <button
-                      type="button"
-                      className="settings-btn settings-btn-primary"
-                      onClick={() => setSettingsTransferWizardOpen(true)}
-                    >
-                      Open Settings Transfer Wizard
-                    </button>
-                  </div>
-                </div>
-                <p className="settings-note">
-                  Import or export your Astra settings to move preferences between installs.
-                </p>
-              </div>
+            <div className="settings-cards">
               <ImportedListeningDataCard />
             </div>
           </section>
@@ -3125,97 +2621,6 @@ export default function SettingsView() {
         onDontShowAgainChange={setDontShowBitPerfectWarningAgain}
         onCancel={() => setShowBitPerfectWarning(false)}
         onConfirm={handleConfirmBitPerfectWarning}
-      />
-      {lastFmProfilePresence.shouldRender && (
-        <div
-          className="modal-overlay"
-          data-presence={lastFmProfilePresence.phase}
-          aria-hidden={lastFmProfilePresence.phase === 'exiting'}
-          onClick={closeLastFmProfileModal}
-        >
-          <div
-            className="modal-content settings-lastfm-profile-modal"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2>{lastFmProfilePresence.presentValue}</h2>
-              <button className="modal-close" onClick={closeLastFmProfileModal} aria-label="Close">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
-                </svg>
-              </button>
-            </div>
-            <div className="modal-body settings-lastfm-profile-form">
-              <label className="settings-field">
-                <span className="settings-field-label">Destination Name</span>
-                <input
-                  className="settings-select"
-                  type="text"
-                  value={lastFmProfileNameInput}
-                  autoFocus
-                  onChange={(event) => setLastFmProfileNameInput(event.target.value)}
-                />
-              </label>
-              <div className="settings-field">
-                <span className="settings-field-label">Protocol</span>
-                <SettingsSegmentedControl
-                  ariaLabel="Scrobble protocol"
-                  fullWidth
-                  options={CUSTOM_SCROBBLE_PROTOCOL_OPTIONS}
-                  value={lastFmProfileProtocolInput}
-                  onChange={handleLastFmProfileProtocolChange}
-                />
-              </div>
-              <label className="settings-field">
-                <span className="settings-field-label">API Base URL</span>
-                <input
-                  className="settings-select"
-                  type="url"
-                  value={lastFmProfileUrlInput}
-                  placeholder={getScrobbleUrlPlaceholder(lastFmProfileProtocolInput)}
-                  onChange={(event) => setLastFmProfileUrlInput(event.target.value)}
-                />
-              </label>
-              <label className="settings-field">
-                <span className="settings-field-label">{getScrobbleUsernameLabel(lastFmProfileProtocolInput)}</span>
-                <input
-                  className="settings-select"
-                  type="text"
-                  value={lastFmProfileUsernameInput}
-                  autoComplete="off"
-                  onChange={(event) => setLastFmProfileUsernameInput(event.target.value)}
-                />
-              </label>
-              <label className="settings-field">
-                <span className="settings-field-label">{getScrobbleSecretLabel(lastFmProfileProtocolInput)}</span>
-                <input
-                  className="settings-select"
-                  type="password"
-                  value={lastFmProfileSessionKeyInput}
-                  placeholder={lastFmProfileModalMode === 'edit' ? `Leave blank to keep current ${getScrobbleSecretLabel(lastFmProfileProtocolInput).toLowerCase()}` : ''}
-                  autoComplete="off"
-                  onChange={(event) => setLastFmProfileSessionKeyInput(event.target.value)}
-                />
-              </label>
-            </div>
-            <div className="modal-footer">
-              <button className="settings-btn" onClick={closeLastFmProfileModal}>
-                Cancel
-              </button>
-              <button
-                className="settings-btn settings-btn-primary"
-                onClick={handleSaveLastFmProfile}
-                disabled={lastFmProfileSaveDisabled}
-              >
-                {lastFmProfileModalMode === 'edit' ? 'Save Destination' : 'Add Custom Destination'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      <SettingsTransferWizard
-        isOpen={settingsTransferWizardOpen}
-        onClose={() => setSettingsTransferWizardOpen(false)}
       />
     </div>
   )

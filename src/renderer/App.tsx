@@ -16,22 +16,16 @@ import OutputDelayCue from './components/layout/OutputDelayCue'
 import UpdateAvailableCue from './components/layout/UpdateAvailableCue'
 import AssociatedOpenCue from './components/layout/AssociatedOpenCue'
 import BitPerfectFormatFailureDialog from './components/layout/BitPerfectFormatFailureDialog'
-import ControllerHints from './components/layout/ControllerHints'
-import ControllerFocusRing from './components/layout/ControllerFocusRing'
-import ControllerRadialMenu from './components/layout/ControllerRadialMenu'
 import LibraryIntegrityPanel from './components/library/LibraryIntegrityPanel'
 import TrackIntegrityResultModal from './components/library/TrackIntegrityResultModal'
 import MetadataEditorPanel from './components/metadata/MetadataEditorPanel'
 import LyricsEditorPanel from './components/lyrics/LyricsEditorPanel'
-import SignalShareModal from './components/signal/SignalShareModal'
 import { useUIStore } from './stores/uiStore'
 import { useLibraryStore } from './stores/libraryStore'
 import { useRatingsStore } from './stores/ratingsStore'
 import { useAudioSettingsStore } from './stores/audioSettingsStore'
-import { useDiscordSettingsStore } from './stores/discordSettingsStore'
 import { useThemeStore } from './stores/themeStore'
 import { useUpdateStore } from './stores/updateStore'
-import { useLastFmSettingsStore } from './stores/lastFmSettingsStore'
 import { useLyricsStore } from './stores/lyricsStore'
 import { useSubsonicSettingsStore } from './stores/subsonicSettingsStore'
 import { useJellyfinSettingsStore } from './stores/jellyfinSettingsStore'
@@ -41,7 +35,6 @@ import { usePlayerStore } from './stores/playerStore'
 import { usePlaylistStore } from './stores/playlistStore'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { useMediaSession } from './hooks/useMediaSession'
-import { useDiscordPresence } from './hooks/useDiscordPresence'
 import { useMiniPlayerBridge } from './hooks/useMiniPlayerBridge'
 import { useLyricsPopoutBridge } from './hooks/useLyricsPopoutBridge'
 import { useScopePopoutBridge } from './hooks/useScopePopoutBridge'
@@ -50,7 +43,6 @@ import { useCoverArtAccent } from './hooks/useCoverArtAccent'
 import { useRuntimeAppIconSync } from './hooks/useRuntimeAppIconSync'
 import { useTrayControlsBridge } from './hooks/useTrayControlsBridge'
 import { usePointerFocusCleanup } from './hooks/usePointerFocusCleanup'
-import { useControllerInput } from './hooks/useControllerInput'
 import { usePresence } from './hooks/usePresence'
 import type { Track } from './types/audio'
 import { readSessionSnapshot } from './utils/sessionState'
@@ -101,11 +93,6 @@ function MediaSessionRuntime(): null {
   return null
 }
 
-function DiscordPresenceRuntime(): null {
-  useDiscordPresence()
-  return null
-}
-
 function MiniPlayerBridgeRuntime(): null {
   useMiniPlayerBridge()
   return null
@@ -147,7 +134,6 @@ function RuntimeBridges() {
       <PointerFocusRuntime />
       <KeyboardShortcutsRuntime />
       <MediaSessionRuntime />
-      <DiscordPresenceRuntime />
       <MiniPlayerBridgeRuntime />
       <LyricsPopoutBridgeRuntime />
       <ScopePopoutBridgeRuntime />
@@ -175,25 +161,6 @@ function ActiveViewEligibilityGuard(): null {
   }, [activeView, graphEnabled, listeningStatsEnabled, replaceActiveView])
 
   return null
-}
-
-function ControllerRuntime({ showOverlays }: { showOverlays: boolean }) {
-  const controllerInput = useControllerInput()
-
-  if (!showOverlays) return null
-
-  return (
-    <>
-      <ControllerFocusRing active={controllerInput.active} />
-      <ControllerRadialMenu
-        active={controllerInput.active}
-        family={controllerInput.family}
-        canOpenContext={controllerInput.canOpenContext}
-        radialMenu={controllerInput.radialMenu}
-      />
-      <ControllerHints active={controllerInput.active} family={controllerInput.family} />
-    </>
-  )
 }
 
 function App() {
@@ -307,8 +274,6 @@ function App() {
 
     useThemeStore.getState().initFromSaved()
     useAudioSettingsStore.getState().initFromSaved()
-    useDiscordSettingsStore.getState().initFromSaved()
-    void useLastFmSettingsStore.getState().init()
     void useLyricsStore.getState().init()
     void useSubsonicSettingsStore.getState().init()
     void useJellyfinSettingsStore.getState().init()
@@ -505,11 +470,9 @@ function App() {
             <LyricsEditorPanel />
           </>
         )}
-        <SignalShareModal />
         <CollectionQueueContextMenu />
         <TrackDragRuntime />
         {fullscreenPresence.shouldRender && <FullscreenMode presencePhase={fullscreenPresence.phase} />}
-        <ControllerRuntime showOverlays />
       </div>
     </div>
   )

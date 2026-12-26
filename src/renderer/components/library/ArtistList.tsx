@@ -9,11 +9,6 @@ import LibraryCardPlaybackControl from './LibraryCardPlaybackControl'
 import HoverRevealText from '../common/HoverRevealText'
 import { useHoverRevealCard } from '../../hooks/useHoverRevealCard'
 import { getLibraryCardPlaybackState, type LibraryCardPlaybackSnapshot } from '../../utils/libraryCardPlayback'
-import {
-  CONTROLLER_VIRTUAL_MOVE_EVENT,
-  focusControllerTarget,
-  type ControllerVirtualMoveDetail
-} from '../../utils/controllerFocus'
 import { resolveVirtualGridContentWidth } from '../../utils/virtualGridSizing'
 
 interface ArtistRecord {
@@ -140,8 +135,7 @@ function ArtistListRowRenderer({
         playback={getLibraryCardPlaybackState({ type: 'artist', artist: artist.artist }, playback)}
         onOpen={() => { void onSelectArtist(artist.artist) }}
         onPlay={() => onPlayArtist(artist.artist)}
-        controllerKey={`artist:${artist.artist}`}
-        controllerIndex={index}
+        revealKey={`artist:${artist.artist}`}
         searchQuery={searchQuery}
       />
     </div>
@@ -165,7 +159,6 @@ function ArtistGridCellRenderer({
   searchQuery
 }: CellComponentProps<ArtistGridCellSharedProps>): ReactElement | null {
   const artist = artists[(rowIndex * columnCount) + columnIndex]
-  const artistIndex = (rowIndex * columnCount) + columnIndex
   const reveal = useHoverRevealCard(`${artist?.artist ?? ''}:${searchQuery}`)
 
   if (!artist) {
@@ -181,10 +174,6 @@ function ArtistGridCellRenderer({
           className="artist-grid-open"
           aria-label={`Open ${artist.artist}`}
           title={reveal.reducedMotion ? artist.artist : undefined}
-          data-controller-action="open"
-          data-controller-focusable="true"
-          data-controller-key={`artist:${artist.artist}`}
-          data-controller-index={artistIndex}
           onClick={() => {
             void onSelectArtist(artist.artist)
           }}
@@ -206,8 +195,6 @@ function ArtistGridCellRenderer({
             title={artist.artist}
             state={state}
             onPlay={() => onPlayArtist(artist.artist)}
-            controllerKey={`artist:${artist.artist}`}
-            controllerIndex={artistIndex}
           />
         </span>
       </article>
@@ -339,53 +326,6 @@ export default function ArtistList({
     searchQuery
   }), [artists, gridLayout.columnCount, onSelectArtist, playback, onPlayArtist, searchQuery])
 
-  useEffect(() => {
-    const group = listBodyRef.current
-    if (!group) return
-
-    let frameId = 0
-    const handleVirtualMove = (rawEvent: Event): void => {
-      const event = rawEvent as CustomEvent<ControllerVirtualMoveDetail>
-      const step = viewMode === 'grid' ? gridLayout.columnCount : 1
-      const nextIndex = event.detail.currentIndex + (event.detail.direction === 'up' ? -step : step)
-      if (nextIndex < 0 || nextIndex >= artists.length) return
-      event.preventDefault()
-
-      if (viewMode === 'grid') {
-        gridApiRef.current?.scrollToRow({
-          index: Math.floor(nextIndex / gridLayout.columnCount),
-          align: 'center',
-          behavior: 'auto'
-        })
-      } else {
-        listApiRef.current?.scrollToRow({ index: nextIndex, align: 'center', behavior: 'auto' })
-      }
-
-      const action = document.activeElement?.getAttribute('data-controller-action') === 'play' ? 'play' : 'open'
-      let attempts = 8
-      const focusMountedArtist = (): void => {
-        const target = listBodyRef.current?.querySelector<HTMLElement>(
-          `[data-controller-focusable="true"][data-controller-index="${nextIndex}"][data-controller-action="${action}"]`
-        ) ?? listBodyRef.current?.querySelector<HTMLElement>(
-          `[data-controller-focusable="true"][data-controller-index="${nextIndex}"][data-controller-action="open"]`
-        )
-        if (target) {
-          focusControllerTarget(target)
-          return
-        }
-        attempts -= 1
-        if (attempts > 0) frameId = window.requestAnimationFrame(focusMountedArtist)
-      }
-      frameId = window.requestAnimationFrame(focusMountedArtist)
-    }
-
-    group.addEventListener(CONTROLLER_VIRTUAL_MOVE_EVENT, handleVirtualMove)
-    return () => {
-      window.cancelAnimationFrame(frameId)
-      group.removeEventListener(CONTROLLER_VIRTUAL_MOVE_EVENT, handleVirtualMove)
-    }
-  }, [artists.length, gridLayout.columnCount, viewMode])
-
   const viewportHeight = viewportSize.height > 0 ? viewportSize.height : artistRowHeight
 
   if (artists.length === 0) {
@@ -397,11 +337,6 @@ export default function ArtistList({
       <div
         className="artist-list artist-list-grid-mode"
         ref={listBodyRef}
-        data-controller-scroll
-        data-controller-group="library-artists"
-        data-controller-axis="grid"
-        data-controller-action-rows="true"
-        data-controller-virtual="true"
       >
         <Grid
           cellComponent={ArtistGridCell}
@@ -431,11 +366,6 @@ export default function ArtistList({
     <div
       className="artist-list"
       ref={listBodyRef}
-      data-controller-scroll
-      data-controller-group="library-artists"
-      data-controller-axis="grid"
-      data-controller-action-rows="true"
-      data-controller-virtual="true"
     >
       <List
         className="artist-list-virtualized"

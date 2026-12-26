@@ -68,11 +68,6 @@ export const SETTINGS_SECTIONS = [
     id: 'integrations',
     label: 'Integrations',
     keywords: [
-      'discord',
-      'last.fm',
-      'lastfm',
-      'scrobble',
-      'scrobbling',
       'lyrics',
       'lyric',
       'xlrcdb',
@@ -82,12 +77,12 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'experimental',
     label: 'Experimental',
-    keywords: ['experimental', 'beta', 'preview', 'graph', 'relationships', 'artists', 'visualization', 'network', 'integrity', 'scan', 'flac', 'quality', 'activity', 'indicator', 'scope rail', 'controller', 'gamepad', 'xbox', 'playstation', 'stats', 'listening history', 'play count']
+    keywords: ['experimental', 'beta', 'preview', 'graph', 'relationships', 'artists', 'visualization', 'network', 'integrity', 'scan', 'flac', 'quality', 'activity', 'indicator', 'scope rail', 'stats', 'listening history', 'play count']
   },
   {
     id: 'info',
     label: 'Info',
-    keywords: ['version', 'updates', 'license', 'support', 'ko-fi', 'about', 'changelog', 'transfer', 'settings transfer', 'import settings', 'export settings', 'portable', 'move computers', 'backup', 'restore']
+    keywords: ['version', 'updates', 'license', 'support', 'ko-fi', 'about', 'changelog']
   },
   {
     id: 'developer',

@@ -7,7 +7,6 @@ import { pathToFileURL } from 'url'
 import { createRequire } from 'module'
 import * as library from './library.ts'
 import { resolveAlbumFixtureTracks, type ResolveAlbumFixtureTrack } from '../../shared/library/__fixtures__/resolveAlbums.ts'
-import type { StatsTransferTrackTuple } from '../../shared/stats/statsTransfer.ts'
 import {
   createDefaultDynamicPlaylistRules,
   normalizeDynamicPlaylistRules,
@@ -4226,59 +4225,6 @@ async function seedListeningSession(
   })
 }
 
-test('stats transfer round trips into the same library without changing anything', async (t) => {
-  await setupSeededLibrary(t)
-
-  await library.setTrackRatingForPaths(['subsonic://1/teen-1'], 4.5)
-  await library.addFavoritePaths(['subsonic://1/split-a'])
-  const generation = library.getListeningHistoryStatus().generation
-  await seedListeningSession(generation, {
-    sessionKey: 'round-trip',
-    trackPath: 'subsonic://1/teen-1',
-    startedAt: 1_700_000_000_000,
-    listenedSeconds: 60
-  })
-
-  const before = {
-    playCount: library.getTrackByPath('subsonic://1/teen-1')?.play_count,
-    lastPlayedAt: library.getTrackByPath('subsonic://1/teen-1')?.last_played_at,
-    ratings: library.getTrackRatingEntries(),
-    favorites: library.getFavorites().map((track) => track.path),
-    dashboard: library.getListeningStatsDashboard({
-      range: 'all',
-      rankingMetric: 'plays',
-      artistBrowseMode: 'canonical',
-      now: 1_700_000_100_000
-    })
-  }
-
-  const bundle = library.exportListeningStatsTransfer({ includeHistory: true })
-  const result = await library.applyListeningStatsTransfer({
-    counts: bundle.counts.encoded,
-    history: bundle.history?.encoded
-  })
-
-  assert.equal(result.countsApplied, true)
-  assert.equal(result.historyApplied, true)
-  assert.equal(result.playCountsUpdated, 0, 'a same-library import should change no play counts')
-  assert.equal(result.sessionsInserted, 0)
-  assert.equal(result.sessionsMerged, 1)
-
-  assert.equal(library.getTrackByPath('subsonic://1/teen-1')?.play_count, before.playCount)
-  assert.equal(library.getTrackByPath('subsonic://1/teen-1')?.last_played_at, before.lastPlayedAt)
-  assert.deepEqual(library.getTrackRatingEntries(), before.ratings)
-  assert.deepEqual(library.getFavorites().map((track) => track.path), before.favorites)
-
-  const after = library.getListeningStatsDashboard({
-    range: 'all',
-    rankingMetric: 'plays',
-    artistBrowseMode: 'canonical',
-    now: 1_700_000_100_000
-  })
-  assert.equal(after.summary.listenedSeconds, before.dashboard.summary.listenedSeconds)
-  assert.equal(after.summary.qualifiedPlays, before.dashboard.summary.qualifiedPlays)
-})
-
 test('play counts from another install add to the local count', async (t) => {
   await setupSeededLibrary(t)
 
@@ -4374,12 +4320,6 @@ test('a local play after an import adds to the imported total', async (t) => {
     listenedSeconds: 60
   })
   assert.equal(library.getTrackByPath('subsonic://1/teen-1')?.play_count, 11)
-
-  // Re-exporting now carries both origins, so the other machine can take our play back.
-  const bundle = library.exportListeningStatsTransfer()
-  const payload = JSON.parse(bundle.counts.encoded) as { origins: string[] }
-  assert.equal(payload.origins.length, 2)
-  assert.ok(payload.origins.includes('remote-install'))
 })
 
 test('imported ratings apply only when newer than the local rating', async (t) => {
@@ -4621,97 +4561,6 @@ test('the history baseline moves back to cover imported listens', async (t) => {
   assert.equal(library.getListeningHistoryStatus().startedAt, 1_500_000_000_000)
 })
 
-test('history export honours the session budget and carries only surviving segments', async (t) => {
-  await setupSeededLibrary(t)
-
-  const generation = library.getListeningHistoryStatus().generation
-  for (let index = 0; index < 5; index += 1) {
-    await seedListeningSession(generation, {
-      sessionKey: `budget-${index}`,
-      trackPath: 'subsonic://1/teen-1',
-      startedAt: 1_600_000_000_000 + index * 600_000,
-      listenedSeconds: 60
-    })
-  }
-
-  const bundle = library.exportListeningStatsTransfer({ includeHistory: true, maxSessions: 2 })
-  assert.ok(bundle.history)
-  assert.equal(bundle.history?.sessionCount, 2)
-  assert.equal(bundle.history?.sessionsTotal, 5)
-  assert.equal(bundle.history?.truncated, true)
-  assert.equal(bundle.history?.segmentCount, 2)
-
-  const payload = JSON.parse(bundle.history?.encoded ?? '{}') as {
-    sessions: Array<[number, string]>
-    segments: unknown[]
-  }
-  // Newest first: budget-4 and budget-3.
-  assert.deepEqual(payload.sessions.map((session) => session[1]).sort(), ['budget-3', 'budget-4'])
-  assert.equal(payload.segments.length, 2)
-})
-
-test('ratings and favorites for tracks missing from the library still export and re-import', async (t) => {
-  const dir = await setupSeededLibrary(t)
-
-  // Ratings and favorites deliberately outlive their track rows across a remote resync.
-  const directDb = new TestSqliteDatabase(join(dir, 'library.db'))
-  try {
-    directDb.prepare('INSERT INTO track_ratings (track_path, rating, updated_at) VALUES (?, ?, ?)')
-      .run('subsonic://1/vanished', 3.5, 1000)
-    directDb.prepare('INSERT INTO favorites (track_path, added_at) VALUES (?, ?)')
-      .run('subsonic://1/vanished', 2000)
-  } finally {
-    directDb.close()
-  }
-
-  const bundle = library.exportListeningStatsTransfer()
-  const payload = JSON.parse(bundle.counts.encoded) as {
-    tracks: StatsTransferTrackTuple[]
-    ratings: Array<[number, number, number]>
-  }
-
-  // The row has no track to borrow metadata from, so its only identity is the path digest.
-  // That is still worth carrying: if the track reappears on this machine later, the digest
-  // re-attaches it. On another machine it simply cannot match, which is correct.
-  const orphanIndex = payload.tracks.findIndex((tuple) => tuple[2] === '' && tuple[0] !== '')
-  assert.ok(orphanIndex >= 0, 'the orphaned rating should still be exported')
-  assert.deepEqual(payload.tracks[orphanIndex].slice(2), ['', '', '', ''])
-  assert.ok(payload.ratings.some((rating) => rating[0] === orphanIndex))
-  assert.equal(bundle.counts.encoded.includes('vanished'), false, 'the path itself must not leak')
-})
-
-test('a path digest re-attaches stats on the machine that produced them', async (t) => {
-  await setupSeededLibrary(t)
-
-  await library.setTrackRatingForPaths(['subsonic://1/teen-1'], 4)
-  const exported = JSON.parse(library.exportListeningStatsTransfer().counts.encoded) as {
-    tracks: StatsTransferTrackTuple[]
-    ratings: Array<[number, number, number]>
-  }
-  const ratedIndex = exported.ratings[0][0]
-  const [pathHash, pathFoldHash] = exported.tracks[ratedIndex]
-  assert.ok(pathHash, 'a track with a real path should export a digest')
-
-  await library.resetAllTrackRatings()
-  assert.equal(library.getTrackRatingEntries().length, 0)
-
-  // Metadata deliberately blanked: only the digest can resolve this row, which is the
-  // same-machine fast path a backup restore relies on.
-  const digestOnly = JSON.stringify({
-    v: 2,
-    tracks: [[pathHash, pathFoldHash, '', '', '', '']],
-    origins: ['this-machine'],
-    plays: [],
-    ratings: [[0, 4.5, 9_000_000]],
-    favorites: []
-  })
-  const result = await library.applyListeningStatsTransfer({ counts: digestOnly })
-
-  assert.equal(result.identitiesMatched, 1)
-  const ratings = new Map(library.getTrackRatingEntries().map((entry) => [entry.track_path, entry.rating]))
-  assert.equal(ratings.get('subsonic://1/teen-1'), 4.5)
-})
-
 test('a malformed payload is rejected before any write happens', async (t) => {
   await setupSeededLibrary(t)
 
@@ -4766,23 +4615,6 @@ test('the denormalized play count always equals the sum of its origin rows', asy
   } finally {
     directDb.close()
   }
-})
-
-test('stats transfer availability reports whether history exists', async (t) => {
-  await setupSeededLibrary(t)
-
-  assert.deepEqual(library.getListeningStatsTransferAvailability(), { hasHistory: false, sessionCount: 0 })
-  assert.equal(library.exportListeningStatsTransfer({ includeHistory: true }).history?.sessionCount, 0)
-
-  const generation = library.getListeningHistoryStatus().generation
-  await seedListeningSession(generation, {
-    sessionKey: 'availability',
-    trackPath: 'subsonic://1/teen-1',
-    startedAt: 1_600_000_000_000,
-    listenedSeconds: 60
-  })
-
-  assert.deepEqual(library.getListeningStatsTransferAvailability(), { hasHistory: true, sessionCount: 1 })
 })
 
 test('counts and history resolve independently despite sharing index numbers', async (t) => {
@@ -4899,26 +4731,6 @@ test('an unmatched cross-machine session stores a synthetic id, never a path dig
     assert.equal(row.track_path.includes('deadbeefdeadbeef'), false)
   } finally {
     directDb.close()
-  }
-})
-
-test('an exported settings payload contains no filesystem paths', async (t) => {
-  await setupSeededLibrary(t)
-
-  await library.setTrackRatingForPaths(['subsonic://1/teen-1'], 4)
-  await library.addFavoritePaths(['subsonic://1/split-a'])
-  const generation = library.getListeningHistoryStatus().generation
-  await seedListeningSession(generation, {
-    sessionKey: 'privacy',
-    trackPath: 'subsonic://1/teen-1',
-    startedAt: 1_600_000_000_000,
-    listenedSeconds: 60
-  })
-
-  const bundle = library.exportListeningStatsTransfer({ includeHistory: true })
-  for (const encoded of [bundle.counts.encoded, bundle.history?.encoded ?? '']) {
-    assert.equal(encoded.includes('subsonic://'), false, 'track paths must not be exported in the clear')
-    assert.equal(encoded.includes('/teen-1'), false)
   }
 })
 

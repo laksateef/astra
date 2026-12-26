@@ -1604,7 +1604,6 @@ export default function LibraryView() {
         <div
           className="library-year-detail"
           ref={yearDetailViewportRef}
-          data-controller-scroll
           data-track-list-scroll-container
         >
           <YearAlbumPreview
@@ -1676,13 +1675,10 @@ export default function LibraryView() {
         <div
           className="library-artist-detail"
           ref={artistDetailViewportRef}
-          data-controller-scroll
           data-track-list-scroll-container
         >
           <section
             className="library-artist-rail"
-            data-controller-group="artist-albums"
-            data-controller-axis="horizontal"
           >
             <div className="library-artist-rail-header">
               <h3>Discography</h3>
@@ -2117,55 +2113,39 @@ export default function LibraryView() {
               {showViewTabs && (
                 <div
                   className="view-tabs"
-                  data-controller-tabstrip="library-view"
-                  data-controller-group="library-tabs"
-                  data-controller-axis="horizontal"
-                  data-controller-auto-items="true"
                 >
                   <button
                     className={`view-tab ${viewMode === 'tracks' ? 'active' : ''}`}
-                    data-controller-tab="tracks"
-                    data-controller-key="library-tab:tracks"
                     onClick={() => handleSelectViewMode('tracks')}
                   >
                     Tracks
                   </button>
                   <button
                     className={`view-tab ${viewMode === 'albums' ? 'active' : ''}`}
-                    data-controller-tab="albums"
-                    data-controller-key="library-tab:albums"
                     onClick={() => handleSelectViewMode('albums')}
                   >
                     Albums
                   </button>
                   <button
                     className={`view-tab ${viewMode === 'artists' ? 'active' : ''}`}
-                    data-controller-tab="artists"
-                    data-controller-key="library-tab:artists"
                     onClick={() => handleSelectViewMode('artists')}
                   >
                     Artists
                   </button>
                   <button
                     className={`view-tab ${viewMode === 'genres' ? 'active' : ''}`}
-                    data-controller-tab="genres"
-                    data-controller-key="library-tab:genres"
                     onClick={() => handleSelectViewMode('genres')}
                   >
                     Genres
                   </button>
                   <button
                     className={`view-tab ${viewMode === 'years' ? 'active' : ''}`}
-                    data-controller-tab="years"
-                    data-controller-key="library-tab:years"
                     onClick={() => handleSelectViewMode('years')}
                   >
                     Years
                   </button>
                   <button
                     className={`view-tab ${viewMode === 'folders' ? 'active' : ''}`}
-                    data-controller-tab="folders"
-                    data-controller-key="library-tab:folders"
                     onClick={() => handleSelectViewMode('folders')}
                   >
                     Folders
@@ -2370,7 +2350,7 @@ export default function LibraryView() {
       {cardPlaybackError && (
         <div className="library-card-playback-error" role="alert">
           <span>{cardPlaybackError}</span>
-          <button type="button" onClick={() => setCardPlaybackError(null)} data-controller-focusable="true">Dismiss</button>
+          <button type="button" onClick={() => setCardPlaybackError(null)}>Dismiss</button>
         </div>
       )}
 

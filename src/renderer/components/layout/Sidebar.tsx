@@ -627,24 +627,18 @@ export default function Sidebar() {
     <aside
       ref={sidebarRef}
       className="sidebar"
-      data-controller-region="true"
-      data-controller-region-id="sidebar"
-      data-controller-group="sidebar-items"
-      data-controller-axis="vertical"
-      data-controller-auto-items="true"
       onPointerOver={handleSidebarTooltipPointerOver}
       onPointerOut={handleSidebarTooltipPointerOut}
       onFocus={handleSidebarTooltipFocus}
       onBlur={handleSidebarTooltipBlur}
     >
-      <nav className="sidebar-nav sidebar-primary-nav" data-controller-tabstrip="sidebar-nav">
+      <nav className="sidebar-nav sidebar-primary-nav">
         {navItems.map((item) => (
           <button
             key={item.id}
             className={`sidebar-icon-btn nav-btn ${activeView === item.id ? 'active' : ''} ${trackDrag && item.id === 'playlist' ? 'is-track-drag-nav-target' : ''} ${trackDrag?.springTarget?.kind === 'playlist-browser' && item.id === 'playlist' ? 'is-track-drag-nav-hover' : ''}`.trim()}
             onClick={() => handleNavClick(item.id)}
             aria-label={item.label}
-            data-controller-tab={item.id}
             data-sidebar-tooltip={item.label}
             data-track-drag-playlist-browser={item.id === 'playlist' ? '' : undefined}
           >
@@ -657,7 +651,6 @@ export default function Sidebar() {
         <div
           className="sidebar-playlist-scroll"
           ref={playlistScrollRef}
-          data-controller-scroll
         >
           <div className="sidebar-playlist-quick">
             {sidebarQuickPlaylists.map((playlist) => {
@@ -684,7 +677,6 @@ export default function Sidebar() {
                     })
                   }}
                   aria-label={playlist.name}
-                  data-controller-context="true"
                   data-sidebar-tooltip={playlist.name}
                   data-sidebar-drop-target={!playlist.isSystemFavorites && playlist.kind !== 'dynamic' ? 'playlist' : undefined}
                   data-sidebar-drop-playlist-id={!playlist.isSystemFavorites && playlist.kind !== 'dynamic' ? playlist.id : undefined}
@@ -797,7 +789,6 @@ export default function Sidebar() {
                     })
                   }}
                   data-sidebar-drop-target={!playlist.isSystemFavorites && playlist.kind !== 'dynamic' ? 'playlist' : undefined}
-                  data-controller-context="true"
                   data-sidebar-drop-playlist-id={!playlist.isSystemFavorites && playlist.kind !== 'dynamic' ? playlist.id : undefined}
                 >
                   <PlaylistCover

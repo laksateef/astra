@@ -9,7 +9,6 @@ import StatsView from '../views/StatsView'
 
 export default function ViewRouter() {
   const activeView = useUIStore((s) => s.activeView)
-  const controllerEnabledView = activeView === 'home' || activeView === 'library' || activeView === 'stats' || activeView === 'playlist'
 
   let content
   switch (activeView) {
@@ -41,9 +40,6 @@ export default function ViewRouter() {
   return (
     <div
       className="app-view-transition-surface"
-      data-controller-region={controllerEnabledView ? 'true' : undefined}
-      data-controller-region-id={controllerEnabledView ? `view:${activeView}` : undefined}
-      data-controller-exclude={controllerEnabledView ? undefined : 'true'}
     >
       {content}
     </div>

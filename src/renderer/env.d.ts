@@ -53,12 +53,6 @@ import type {
   ParallaxTimelineState
 } from '../types/parallax'
 import type {
-    LastFmAuthFinishResult,
-    LastFmAuthStartResult,
-    LastFmCustomProfileInput,
-    LastFmStatus
-} from '../types/lastFm'
-import type {
     HrtfProfileBytesResult,
     HrtfProfileCandidateResult,
     HrtfProfileCommitResult,
@@ -365,51 +359,6 @@ declare global {
                 onInput: (callback: (input: RawBindingInput) => void) => () => void
                 onGlobalAction: (callback: (actionId: InputActionId) => void) => () => void
             }
-            discord: {
-                configure: (options: { enabled: boolean; coverArtEnabled: boolean; smallIconEnabled?: boolean; compactStatusMode?: 'title' | 'artist'; expandedInfoMode?: 'file-info' | 'album'; linkDestination?: 'off' | 'ytmusic' | 'lastfm'; pauseClearMinutes?: number }) => Promise<{ ok: boolean; connected: boolean; message: string }>
-                updatePresence: (update: {
-                    playbackState: 'stopped' | 'playing' | 'paused' | 'loading'
-                    currentTimeSeconds?: number
-                    durationSeconds?: number
-                    track?: {
-                        title: string
-                        artist?: string
-                        album?: string
-                        albumArtist?: string
-                        coverArtUrl?: string
-                        durationSeconds?: number
-                        format?: string
-                        sampleRate?: number
-                        bitDepth?: number
-                        bitrate?: number
-                        channels?: number
-                        codec?: string
-                        codecProfile?: string
-                        isAtmosJoc?: boolean
-                    } | null
-                }) => void
-                clearPresence: () => void
-                resolveCoverArt: (query: { album: string; artist?: string; albumArtist?: string; title?: string }) => Promise<
-                    | { status: 'hit'; url: string }
-                    | { status: 'not_found' }
-                    | { status: 'transient_error'; code?: string }
-                >
-            }
-            lastFm: {
-                getStatus: () => Promise<LastFmStatus>
-                setEnabled: (enabled: boolean) => Promise<LastFmStatus>
-                createCustomProfile: (input: LastFmCustomProfileInput) => Promise<LastFmStatus>
-                updateCustomProfile: (profileId: string, input: LastFmCustomProfileInput) => Promise<LastFmStatus>
-                deleteCustomProfile: (profileId: string) => Promise<LastFmStatus>
-                setActiveProfile: (profileId: string) => Promise<LastFmStatus>
-                setProfileEnabled: (profileId: string, enabled: boolean) => Promise<LastFmStatus>
-                beginAuth: (profileId?: string) => Promise<LastFmAuthStartResult>
-                finishAuth: () => Promise<LastFmAuthFinishResult>
-                disconnect: () => Promise<LastFmStatus>
-                disconnectProfile: (profileId: string) => Promise<LastFmStatus>
-                resetToDefaults: () => Promise<LastFmStatus>
-                onStatus: (callback: (status: LastFmStatus) => void) => () => void
-            }
             lyrics: {
                 getStatus: () => Promise<LyricsStatus>
                 setEnabled: (enabled: boolean) => Promise<LyricsStatus>
@@ -599,14 +548,9 @@ declare global {
             openFileDialog: (options: { title?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>
             readTextFile: (filePath: string) => Promise<string>
             readFileAsDataUrl: (filePath: string) => Promise<string | null>
-            writeSettingsTransferFile: (filePath: string, content: string) => Promise<boolean>
             writeFile: (filePath: string, content: string) => Promise<boolean>
             revealFileInFolder: (filePath: string) => Promise<boolean>
             statsShare: {
-                copyPng: (bytes: Uint8Array) => Promise<boolean>
-                savePng: (bytes: Uint8Array, suggestedFileName: string) => Promise<string | null>
-            }
-            signalShare: {
                 copyPng: (bytes: Uint8Array) => Promise<boolean>
                 savePng: (bytes: Uint8Array, suggestedFileName: string) => Promise<string | null>
             }

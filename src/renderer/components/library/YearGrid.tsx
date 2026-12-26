@@ -46,21 +46,15 @@ export default function YearGrid({
     <div
       ref={bodyRef}
       className="year-grid"
-      data-controller-scroll
-      data-controller-group="library-years"
-      data-controller-axis="grid"
-      data-controller-action-rows="true"
-      data-controller-auto-items="true"
     >
-      {years.map((year, index) => (
+      {years.map((year) => (
         <LibraryCollectionCard
           key={year.key}
           className={`year-card${year.key === 'unknown' ? ' year-card--unknown' : ''}`}
           title={year.label}
           subtitle={`${formatAlbumCount(year.album_count)} · ${formatTrackCount(year.track_count)}`}
           searchQuery={searchQuery}
-          controllerKey={`year:${normalizeKey(year.label)}`}
-          controllerIndex={index}
+          revealKey={`year:${normalizeKey(year.label)}`}
           onOpen={() => onSelectYear(year)}
           onPlay={() => onPlayYear(year)}
           playback={getLibraryCardPlaybackState({ type: 'year', year: year.key }, playback)}

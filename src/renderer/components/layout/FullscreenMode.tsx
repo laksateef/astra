@@ -727,8 +727,6 @@ export default function FullscreenMode({ presencePhase }: { presencePhase: Prese
       role="dialog"
       aria-modal="true"
       aria-label="Fullscreen player"
-      data-controller-scope="overlay"
-      data-controller-exclude={isExiting ? 'true' : undefined}
     >
       <div className="fullscreen-backdrop" aria-hidden="true">
         {showPreviousBackdropLayer && (
@@ -777,9 +775,6 @@ export default function FullscreenMode({ presencePhase }: { presencePhase: Prese
           >
             <div
               className="fullscreen-hero-topbar"
-              data-controller-group="fullscreen-topbar"
-              data-controller-axis="horizontal"
-              data-controller-auto-items="true"
             >
               <span className="fullscreen-status-label">
                 {isLoadingTrack ? 'Loading' : isPlaying ? 'Now Playing' : currentTrack ? 'Paused' : 'Ready'}
@@ -851,9 +846,6 @@ export default function FullscreenMode({ presencePhase }: { presencePhase: Prese
             <div className="fullscreen-console">
               <div
                 className="fullscreen-controls"
-                data-controller-group="fullscreen-controls"
-                data-controller-axis="horizontal"
-                data-controller-auto-items="true"
               >
                 <button
                   className={`fullscreen-control-btn ${shuffle ? 'active' : ''}`}
@@ -945,9 +937,6 @@ export default function FullscreenMode({ presencePhase }: { presencePhase: Prese
               <div className="fullscreen-footer">
                 <div
                   className="fullscreen-footer-primary"
-                  data-controller-group="fullscreen-footer"
-                  data-controller-axis="horizontal"
-                  data-controller-auto-items="true"
                 >
                   <button
                     className={`fullscreen-favorite-btn ${isFavorite ? 'active' : ''}`}
