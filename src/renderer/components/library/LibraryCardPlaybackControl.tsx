@@ -1,12 +1,12 @@
-import { HomePlaybackGlyph, homePlaybackLabel, type HomePlaybackControlState } from '../home/HomePlaybackControl'
+import { PlaybackGlyph, playbackControlLabel, type PlaybackControlState } from './PlaybackGlyph'
 
 export default function LibraryCardPlaybackControl({ title, state, onPlay, className = '' }: {
   title: string
-  state: HomePlaybackControlState
+  state: PlaybackControlState
   onPlay: () => void
   className?: string
 }) {
-  const label = homePlaybackLabel(title, state)
+  const label = playbackControlLabel(title, state)
   return (
     <button
       type="button"
@@ -19,7 +19,7 @@ export default function LibraryCardPlaybackControl({ title, state, onPlay, class
       title={label}
       onClick={() => { if (!state.disabled) onPlay() }}
     >
-      <HomePlaybackGlyph state={state} />
+      <PlaybackGlyph state={state} />
     </button>
   )
 }

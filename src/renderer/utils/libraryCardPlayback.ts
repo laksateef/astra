@@ -1,9 +1,9 @@
 import type { PlaybackSourceContext } from '../../types/playbackSource'
 import type { DbTrack } from '../stores/libraryStore'
 import type { PlaybackContextOptions } from '../stores/playerStore'
-import type { HomePlaybackControlState } from '../components/home/HomePlaybackControl'
-import { playbackSourceKey } from '../../shared/home/playbackSources'
-import { activateHomePlayback, isHomePlaybackTargetActive, type HomePlaybackContext } from './homePlayback'
+import type { PlaybackControlState } from '../components/library/PlaybackGlyph'
+import { playbackSourceKey } from '../../shared/playback/playbackSources'
+import { activatePlaybackTarget, isPlaybackTargetActive, type PlaybackTargetContext } from './playbackTarget'
 import { isSameOrDescendantFsPath } from './folderTree'
 
 export interface AlbumPlaybackTarget {
@@ -21,7 +21,7 @@ export interface LibraryCardPlaybackFilters {
 
 type LibraryCardTrack = Pick<DbTrack, 'path' | 'source_type' | 'source_id' | 'is_available'> & Partial<Pick<DbTrack, 'album_identity_key'>>
 
-export interface LibraryCardPlaybackSnapshot extends HomePlaybackContext {
+export interface LibraryCardPlaybackSnapshot extends PlaybackTargetContext {
   playbackState: string
   pendingKey: string | null
 }
@@ -36,12 +36,12 @@ export function albumCardPlaybackSource(album: AlbumPlaybackTarget): Extract<Lib
   return { type: 'album', album: album.album, albumArtist: album.artist, identityKey: album.identity_key }
 }
 
-export function getAlbumCardPlaybackState(album: AlbumPlaybackTarget, snapshot: LibraryCardPlaybackSnapshot): HomePlaybackControlState {
+export function getAlbumCardPlaybackState(album: AlbumPlaybackTarget, snapshot: LibraryCardPlaybackSnapshot): PlaybackControlState {
   return getLibraryCardPlaybackState(albumCardPlaybackSource(album), snapshot)
 }
 
-export function getLibraryCardPlaybackState(source: PlaybackSourceContext, snapshot: LibraryCardPlaybackSnapshot): HomePlaybackControlState {
-  const active = isHomePlaybackTargetActive(source, snapshot)
+export function getLibraryCardPlaybackState(source: PlaybackSourceContext, snapshot: LibraryCardPlaybackSnapshot): PlaybackControlState {
+  const active = isPlaybackTargetActive(source, snapshot)
   return {
     active,
     playing: active && snapshot.playbackState === 'playing',
@@ -62,7 +62,7 @@ function isPlayableLibraryTrack(track: LibraryCardTrack, filters: LibraryCardPla
 
 /** One request lock across library cards, including the time before React renders. */
 export function createLibraryCardPlaybackActions(actions: {
-  getContext: () => HomePlaybackContext & { loading: boolean }
+  getContext: () => PlaybackTargetContext & { loading: boolean }
   getTracks: (source: LibraryCardSource) => Promise<readonly LibraryCardTrack[]>
   toggle: () => Promise<void>
   start: (paths: string[], startIndex: number, options: PlaybackContextOptions) => Promise<void>
@@ -79,7 +79,7 @@ export function createLibraryCardPlaybackActions(actions: {
       actions.onPendingChange(pendingKey)
       actions.onError(null)
       try {
-        await activateHomePlayback(source, context, {
+        await activatePlaybackTarget(source, context, {
           toggle: actions.toggle,
           start: async () => {
             // Fetch the collection independently of search results. Album queries

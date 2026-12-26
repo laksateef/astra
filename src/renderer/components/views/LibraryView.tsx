@@ -60,7 +60,7 @@ import {
   type RootTrackColumnId
 } from '../../utils/rootTrackTable'
 import { compareTracksBySortRules } from '../../utils/trackSort'
-import { resolveCurrentPlaybackSource } from '../../../shared/home/playbackSources'
+import { resolveCurrentPlaybackSource } from '../../../shared/playback/playbackSources'
 import { albumCardPlaybackSource, createLibraryCardPlaybackActions, getAlbumCardPlaybackState, type AlbumPlaybackTarget, type LibraryCardPlaybackSnapshot, type LibraryCardSource } from '../../utils/libraryCardPlayback'
 import CompactAlbumCard from '../library/CompactAlbumCard'
 

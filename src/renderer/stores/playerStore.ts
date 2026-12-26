@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { PlaybackSourceContext } from '../../types/playbackSource'
-import { normalizePlaybackSourceContext, playbackSourceKey, resolveCurrentPlaybackSource } from '../../shared/home/playbackSources'
+import { normalizePlaybackSourceContext, playbackSourceKey, resolveCurrentPlaybackSource } from '../../shared/playback/playbackSources'
 export type { PlaybackSourceContext } from '../../types/playbackSource'
 import {
   audioEngine,
@@ -2040,7 +2040,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
           segmentKey: checkpointSegmentKey,
           trackPath: session.trackPath,
           sourcePlaylistId: session.sourcePlaylistId,
-          sourceContext: session.sourceContext,
           sessionStartedAt: session.sessionStartedAt,
           segmentStartedAt: session.segmentStartedAt,
           observedAt,

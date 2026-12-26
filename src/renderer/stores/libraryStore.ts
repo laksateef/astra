@@ -163,7 +163,7 @@ export interface FolderSubdirectoryEntry {
 }
 
 export type ViewMode = 'tracks' | 'albums' | 'artists' | 'genres' | 'years' | 'folders'
-export type LibrarySelectionOrigin = 'home' | 'library' | 'library-detail' | null
+export type LibrarySelectionOrigin = 'library' | 'library-detail' | null
 type SelectionOrigin = LibrarySelectionOrigin
 export type LibraryArtistBrowseMode = 'strict' | 'canonical'
 export type LibraryFullTrackConsumer = 'library' | 'graph' | 'integrity'
@@ -444,7 +444,7 @@ const FULL_TRACK_PAGE_LIMIT = 2000
 const FULL_TRACK_REVEAL_INTERVAL_MS = 250
 const DEFAULT_TRACK_LIST_SORT_STATE: LibraryTrackListSortState = { key: 'title', direction: 'asc' }
 // Dedup for the remaining data-url IPC requests (consumers that ship
-// artwork outside this renderer, e.g. media session and remote controllers).
+// artwork outside this renderer, e.g. the media session).
 const artworkRequestCache = new Map<string, Promise<string | null>>()
 let fullTracksRequestId = 0
 let fullTracksRequest: { id: number; promise: Promise<void> } | null = null
@@ -462,7 +462,7 @@ const BLINK_CACHE_CLEAR_MIN_IMAGE_BYTES = 24 * 1024 * 1024
 // The fullscreen overlay covers the active view and shows a single backdrop,
 // so time spent there counts as "away" — long fullscreen listening sessions
 // are exactly when reclaiming browse artwork matters.
-const ARTWORK_HEAVY_VIEWS: ReadonlySet<string> = new Set(['home', 'library', 'playlist', 'graph'])
+const ARTWORK_HEAVY_VIEWS: ReadonlySet<string> = new Set(['library', 'playlist', 'graph'])
 let blinkCacheClearTimer: number | null = null
 
 function isArtworkHeavyUiState(state: { activeView: string; isFullscreen: boolean }): boolean {
@@ -2362,7 +2362,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     }
 
     // Data URLs still go over IPC for consumers that ship artwork outside
-    // this renderer (media session, remote controller snapshots).
+    // this renderer (media session snapshots).
     const requestKey = getArtworkRequestKey(getArtworkCacheKey(hash, variant), format)
     if (artworkRequestCache.has(requestKey)) {
       return artworkRequestCache.get(requestKey)!

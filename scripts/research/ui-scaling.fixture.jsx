@@ -25,7 +25,6 @@ export const usePlaylistStore = create(() => ({
 }))
 export const useGraphStore = create(() => ({ enabled: false, openFullMap: noop }))
 export const useListeningStatsStore = create(() => ({ enabled: false }))
-export const useVisualizerSettingsStore = create(() => ({ lineColor: '#38bdf8', isRunning: true }))
 
 const spectrum = Float32Array.from({ length: 2048 }, (_, i) => -55 + 18 * Math.sin(i / 85))
 export const getEQAnalyzerFrameSnapshot = () => ({

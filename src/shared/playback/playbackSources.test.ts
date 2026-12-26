@@ -1,12 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { PlaybackSourceContext } from '../../types/playbackSource.ts'
-import type { HomePlaybackSourceSummary } from '../../types/home.ts'
-import { buildHomeSourceCards, normalizePlaybackSourceContext, playbackSourceKey, resolveCurrentPlaybackSource } from './playbackSources.ts'
-
-function summary(source: PlaybackSourceContext, lastPlayedAt: number): HomePlaybackSourceSummary {
-  return { key: playbackSourceKey(source), source, title: 'Source', subtitle: '', detail: '', artwork_hash: null, last_played_at: lastPlayedAt }
-}
+import { normalizePlaybackSourceContext, playbackSourceKey, resolveCurrentPlaybackSource } from './playbackSources.ts'
 
 test('source identities distinguish explicit tracks and collections and normalize artist, genre, and year keys', () => {
   assert.equal(playbackSourceKey({ type: 'artist', artist: '  REOL ' }), playbackSourceKey({ type: 'artist', artist: 'Reol' }))
@@ -33,15 +27,4 @@ test('the actual item owns attribution during manual interruptions and automatic
   assert.equal(resolveCurrentPlaybackSource({ ...state, currentQueueItemId: 'manual' }), null, 'a pending item must not misattribute the old track')
   assert.equal(resolveCurrentPlaybackSource({ ...state, currentTrack: { path: '/one', origin: 'associated-external' } }), null)
   assert.deepEqual(resolveCurrentPlaybackSource({ ...state, currentQueueItemId: null }), { type: 'track', trackPath: '/one' })
-})
-
-test('Home pins only the current source, deduplicates, keeps independent history, and ignores stale active summaries', () => {
-  const playlist = summary({ type: 'playlist', playlistId: 1 }, 200)
-  const album = summary({ type: 'album', album: 'Single', identityKey: 'single' }, 100)
-  const track = summary({ type: 'track', trackPath: '/single' }, 300)
-  const cards = buildHomeSourceCards([track, playlist, album], playlist.source, playlist, 30)
-  assert.deepEqual(cards.map((card) => card.key), [playlist.key, track.key, album.key])
-  assert.deepEqual(cards.map((card) => card.active), [true, false, false])
-  assert.equal(buildHomeSourceCards([playlist], null, album, 30).length, 1)
-  assert.equal(buildHomeSourceCards([playlist, track], track.source, track, 1)[0]?.key, track.key)
 })

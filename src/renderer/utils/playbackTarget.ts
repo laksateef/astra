@@ -1,22 +1,22 @@
 import type { PlaybackSourceContext } from '../../types/playbackSource'
-import { playbackSourceKey } from '../../shared/home/playbackSources'
+import { playbackSourceKey } from '../../shared/playback/playbackSources'
 
-export interface HomePlaybackContext {
+export interface PlaybackTargetContext {
   currentSource: PlaybackSourceContext | null
   currentTrackPath: string | null
 }
 
-export function isHomePlaybackTargetActive(target: PlaybackSourceContext, context: HomePlaybackContext): boolean {
+export function isPlaybackTargetActive(target: PlaybackSourceContext, context: PlaybackTargetContext): boolean {
   if (target.type === 'track') return target.trackPath === context.currentTrackPath
   return context.currentSource !== null && playbackSourceKey(target) === playbackSourceKey(context.currentSource)
 }
 
 /** Resolve before fetching a new collection so resuming never replaces the queue. */
-export async function activateHomePlayback(
+export async function activatePlaybackTarget(
   target: PlaybackSourceContext,
-  context: HomePlaybackContext,
+  context: PlaybackTargetContext,
   actions: { toggle: () => Promise<void>; start: () => Promise<void> }
 ): Promise<void> {
-  if (isHomePlaybackTargetActive(target, context)) await actions.toggle()
+  if (isPlaybackTargetActive(target, context)) await actions.toggle()
   else await actions.start()
 }

@@ -9,8 +9,6 @@ import NativeDeviceFormatsNote from '../settings/NativeDeviceFormatsNote'
 import KeybindSettings from '../settings/KeybindSettings'
 import ImportedListeningDataCard from '../settings/ImportedListeningDataCard'
 import SettingsSegmentedControl, { type SettingsSegmentedOption } from '../settings/SettingsSegmentedControl'
-import HomeHeaderControls from '../home/HomeHeaderControls'
-import HomeSkyControls from '../home/HomeSkyControls'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import {
@@ -1331,18 +1329,6 @@ export default function SettingsView() {
                       </button>
                     </div>
                   </label>
-                </div>
-              </div>
-              <div className="settings-card">
-                <div className="settings-card-label">Home Header</div>
-                <div className="settings-grid">
-                  <div className="settings-field">
-                    <span className="settings-field-label">Display</span>
-                    <HomeHeaderControls />
-                  </div>
-                  <div className="settings-field">
-                    <HomeSkyControls />
-                  </div>
                 </div>
               </div>
               <div className="settings-card">

@@ -11,26 +11,12 @@ import {
 } from '../../types/miniPlayer.ts'
 import type { UIScaleShortcutAction } from '../../types/uiScale'
 import { TRANSPORT_INFO_LINE_MODE_STORAGE_KEY } from '../constants/settingsStorageKeys'
-import { HOME_LAYOUT_STORAGE_KEY, HOME_SKY_TIME_STORAGE_KEY, PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_STORAGE_KEY } from '../constants/settingsStorageKeys'
+import { PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_STORAGE_KEY } from '../constants/settingsStorageKeys'
 import { runAppViewTransition, type AppViewTransitionDirection } from '../utils/viewTransitions.ts'
 import { normalizeAppView, type SessionTrackSortState, type UISessionSnapshot } from '../utils/sessionState'
-import {
-  DEFAULT_HOME_LAYOUT_PREFERENCE,
-  DEFAULT_HOME_SKY_TIME_PREFERENCE,
-  moveHomeModule,
-  normalizeHomeLayoutPreference,
-  normalizeHomeSkyTimePreference,
-  setHomeSkyTimeModePreference,
-  setHomeModuleVisible,
-  type HomeLayoutPreference,
-  type HomeModuleId,
-  type HomeSkyTimeMode,
-  type HomeSkyTimePreference
-} from '../utils/homePreferences'
 
-export type AppView = 'home' | 'library' | 'stats' | 'graph' | 'eq' | 'settings' | 'playlist'
+export type AppView = 'library' | 'stats' | 'graph' | 'eq' | 'settings' | 'playlist'
 export type WaveformTimeDisplayMode = MiniPlayerTimeDisplayMode
-export type HomeGreetingTextMode = 'messages' | 'clock' | 'binary-clock' | 'off'
 export type JumpToPlayingDestination = 'smart-source' | 'library-tracks' | 'album' | 'artist' | 'queue'
 export type TransportInfoLineMode = 'output' | 'album' | 'hidden'
 export const MIN_UI_SCALE_PERCENT = 80
@@ -38,15 +24,13 @@ export const DEFAULT_UI_SCALE_PERCENT = 100
 export const MAX_UI_SCALE_PERCENT = 125
 export const UI_SCALE_STEP_PERCENT = 5
 export const UI_SCALE_STORAGE_KEY = 'astra-ui-scale-percent-v1'
-export const HOME_GREETING_TEXT_MODE_STORAGE_KEY = 'astra-home-greeting-text-mode-v1'
-export const DEFAULT_HOME_GREETING_TEXT_MODE: HomeGreetingTextMode = 'messages'
 export const DEFAULT_PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_ENABLED = true
 export const ACTIVITY_INDICATOR_EXPERIMENT_STORAGE_KEY = 'astra-experimental-activity-indicator-enabled-v1'
 export const JUMP_TO_PLAYING_DESTINATION_STORAGE_KEY = 'astra-jump-to-playing-destination-v1'
 export const DEFAULT_JUMP_TO_PLAYING_DESTINATION: JumpToPlayingDestination = 'smart-source'
 export const DEFAULT_TRANSPORT_INFO_LINE_MODE: TransportInfoLineMode = 'output'
 
-const APP_VIEW_MOTION_ORDER: AppView[] = ['home', 'library', 'stats', 'graph', 'eq', 'playlist', 'settings']
+const APP_VIEW_MOTION_ORDER: AppView[] = ['library', 'stats', 'graph', 'eq', 'playlist', 'settings']
 
 export function resolveAppViewTransitionDirection(
   sourceView: AppView | null | undefined,
@@ -233,12 +217,6 @@ export function getNextUIScalePercent(currentPercent: number, action: UIScaleSho
   return normalizeUIScalePercent(currentPercent + delta)
 }
 
-export function normalizeHomeGreetingTextMode(value: unknown): HomeGreetingTextMode {
-  return value === 'clock' || value === 'binary-clock' || value === 'off' || value === 'messages'
-    ? value
-    : DEFAULT_HOME_GREETING_TEXT_MODE
-}
-
 export function normalizeJumpToPlayingDestination(value: unknown): JumpToPlayingDestination {
   return value === 'library-tracks' || value === 'album' || value === 'artist' || value === 'queue' || value === 'smart-source'
     ? value
@@ -284,22 +262,6 @@ function persistUIScalePreference(percent: number): void {
   }
 }
 
-function readHomeGreetingTextModePreference(): HomeGreetingTextMode {
-  try {
-    return normalizeHomeGreetingTextMode(localStorage.getItem(HOME_GREETING_TEXT_MODE_STORAGE_KEY))
-  } catch {
-    return DEFAULT_HOME_GREETING_TEXT_MODE
-  }
-}
-
-function persistHomeGreetingTextModePreference(mode: HomeGreetingTextMode): void {
-  try {
-    localStorage.setItem(HOME_GREETING_TEXT_MODE_STORAGE_KEY, normalizeHomeGreetingTextMode(mode))
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
 function readPlaylistOverviewAdaptiveHeaderPreference(): boolean {
   try {
     return localStorage.getItem(PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_STORAGE_KEY) === '0'
@@ -316,31 +278,6 @@ function persistPlaylistOverviewAdaptiveHeaderPreference(enabled: boolean): void
   } catch {
     // Ignore storage failures and continue with in-memory preference.
   }
-}
-
-function readJsonPreference(key: string): unknown {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
-  }
-}
-
-function persistJsonPreference(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // Ignore storage failures and retain the in-memory preference.
-  }
-}
-
-function readHomeSkyTimePreference(): HomeSkyTimePreference {
-  return normalizeHomeSkyTimePreference(readJsonPreference(HOME_SKY_TIME_STORAGE_KEY))
-}
-
-function readHomeLayoutPreference(): HomeLayoutPreference {
-  return normalizeHomeLayoutPreference(readJsonPreference(HOME_LAYOUT_STORAGE_KEY))
 }
 
 function readActivityIndicatorExperimentPreference(): boolean {
@@ -393,10 +330,7 @@ function persistTransportInfoLineModePreference(mode: TransportInfoLineMode): vo
 
 const initialWaveformTimeDisplayMode = readWaveformTimeDisplayModePreference()
 const initialUIScalePercent = readUIScalePreference()
-const initialHomeGreetingTextMode = readHomeGreetingTextModePreference()
 const initialPlaylistOverviewAdaptiveHeaderEnabled = readPlaylistOverviewAdaptiveHeaderPreference()
-const initialHomeSkyTimePreference = readHomeSkyTimePreference()
-const initialHomeLayoutPreference = readHomeLayoutPreference()
 const initialActivityIndicatorExperimentEnabled = readActivityIndicatorExperimentPreference()
 const initialJumpToPlayingDestination = readJumpToPlayingDestinationPreference()
 const initialTransportInfoLineMode = readTransportInfoLineModePreference()
@@ -420,10 +354,7 @@ interface UIStore {
   fullscreenLyricsVisible: boolean
   isFullscreen: boolean
   uiScalePercent: number
-  homeGreetingTextMode: HomeGreetingTextMode
   playlistOverviewAdaptiveHeaderEnabled: boolean
-  homeSkyTimePreference: HomeSkyTimePreference
-  homeLayoutPreference: HomeLayoutPreference
   activityIndicatorExperimentEnabled: boolean
   jumpToPlayingDestination: JumpToPlayingDestination
   transportInfoLineMode: TransportInfoLineMode
@@ -457,16 +388,8 @@ interface UIStore {
   setFullscreen: (fs: boolean) => void
   setUIScalePercent: (percent: number) => void
   resetUIScalePercent: () => void
-  setHomeGreetingTextMode: (mode: HomeGreetingTextMode) => void
-  resetHomeGreetingTextMode: () => void
   setPlaylistOverviewAdaptiveHeaderEnabled: (enabled: boolean) => void
   resetPlaylistOverviewAdaptiveHeaderEnabled: () => void
-  setHomeSkyTimeMode: (mode: HomeSkyTimeMode, now?: Date) => void
-  setHomeSkyFixedMinutes: (minutes: number) => void
-  resetHomeSkyTimePreference: () => void
-  setHomeModuleVisible: (moduleId: HomeModuleId, visible: boolean) => void
-  moveHomeModule: (moduleId: HomeModuleId, targetIndex: number) => void
-  resetHomeLayoutPreference: () => void
   setActivityIndicatorExperimentEnabled: (enabled: boolean) => void
   setJumpToPlayingDestination: (destination: JumpToPlayingDestination) => void
   resetJumpToPlayingDestination: () => void
@@ -510,7 +433,7 @@ interface UIStore {
 }
 
 export const useUIStore = create<UIStore>((set, get) => ({
-  activeView: 'home',
+  activeView: 'library',
   viewBackHistory: [],
   viewForwardHistory: [],
   showQueue: false,
@@ -521,10 +444,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   fullscreenLyricsVisible: false,
   isFullscreen: false,
   uiScalePercent: initialUIScalePercent,
-  homeGreetingTextMode: initialHomeGreetingTextMode,
   playlistOverviewAdaptiveHeaderEnabled: initialPlaylistOverviewAdaptiveHeaderEnabled,
-  homeSkyTimePreference: initialHomeSkyTimePreference,
-  homeLayoutPreference: initialHomeLayoutPreference,
   activityIndicatorExperimentEnabled: initialActivityIndicatorExperimentEnabled,
   jumpToPlayingDestination: initialJumpToPlayingDestination,
   transportInfoLineMode: initialTransportInfoLineMode,
@@ -693,15 +613,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
     persistUIScalePreference(DEFAULT_UI_SCALE_PERCENT)
     set({ uiScalePercent: DEFAULT_UI_SCALE_PERCENT })
   },
-  setHomeGreetingTextMode: (mode) => {
-    const nextMode = normalizeHomeGreetingTextMode(mode)
-    persistHomeGreetingTextModePreference(nextMode)
-    set({ homeGreetingTextMode: nextMode })
-  },
-  resetHomeGreetingTextMode: () => {
-    persistHomeGreetingTextModePreference(DEFAULT_HOME_GREETING_TEXT_MODE)
-    set({ homeGreetingTextMode: DEFAULT_HOME_GREETING_TEXT_MODE })
-  },
   setPlaylistOverviewAdaptiveHeaderEnabled: (enabled) => {
     const normalized = Boolean(enabled)
     persistPlaylistOverviewAdaptiveHeaderPreference(normalized)
@@ -710,39 +621,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
   resetPlaylistOverviewAdaptiveHeaderEnabled: () => {
     persistPlaylistOverviewAdaptiveHeaderPreference(DEFAULT_PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_ENABLED)
     set({ playlistOverviewAdaptiveHeaderEnabled: DEFAULT_PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_ENABLED })
-  },
-  setHomeSkyTimeMode: (mode, now = new Date()) => set((state) => {
-    const nextPreference = setHomeSkyTimeModePreference(state.homeSkyTimePreference, mode, now)
-    persistJsonPreference(HOME_SKY_TIME_STORAGE_KEY, nextPreference)
-    return { homeSkyTimePreference: nextPreference }
-  }),
-  setHomeSkyFixedMinutes: (minutes) => set((state) => {
-    const nextPreference = normalizeHomeSkyTimePreference({
-      mode: state.homeSkyTimePreference.mode,
-      fixedMinutes: minutes
-    })
-    persistJsonPreference(HOME_SKY_TIME_STORAGE_KEY, nextPreference)
-    return { homeSkyTimePreference: nextPreference }
-  }),
-  resetHomeSkyTimePreference: () => {
-    const nextPreference = { ...DEFAULT_HOME_SKY_TIME_PREFERENCE }
-    persistJsonPreference(HOME_SKY_TIME_STORAGE_KEY, nextPreference)
-    set({ homeSkyTimePreference: nextPreference })
-  },
-  setHomeModuleVisible: (moduleId, visible) => set((state) => {
-    const nextPreference = setHomeModuleVisible(state.homeLayoutPreference, moduleId, visible)
-    persistJsonPreference(HOME_LAYOUT_STORAGE_KEY, nextPreference)
-    return { homeLayoutPreference: nextPreference }
-  }),
-  moveHomeModule: (moduleId, targetIndex) => set((state) => {
-    const nextPreference = moveHomeModule(state.homeLayoutPreference, moduleId, targetIndex)
-    persistJsonPreference(HOME_LAYOUT_STORAGE_KEY, nextPreference)
-    return { homeLayoutPreference: nextPreference }
-  }),
-  resetHomeLayoutPreference: () => {
-    const nextPreference = normalizeHomeLayoutPreference(DEFAULT_HOME_LAYOUT_PREFERENCE)
-    persistJsonPreference(HOME_LAYOUT_STORAGE_KEY, nextPreference)
-    set({ homeLayoutPreference: nextPreference })
   },
   setActivityIndicatorExperimentEnabled: (enabled) => {
     const normalized = Boolean(enabled)

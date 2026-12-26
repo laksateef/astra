@@ -90,10 +90,6 @@ import {
   type LatestLibrarySyncSummary
 } from './libraryLatestSync'
 import { sanitizeLyricsLines } from './lyricsParsing'
-import type { HomeDashboard, HomeDashboardQuery, HomeReleaseSummary, HomePlaybackSourceSummary } from '../../types/home'
-import type { PlaybackSourceContext } from '../../types/playbackSource'
-import { normalizePlaybackSourceContext, playbackSourceKey } from '../../shared/home/playbackSources'
-import { getLocalDayKey, HOME_SHELF_ITEM_LIMIT, selectHomeRediscovery } from '../../shared/home/homeDashboard'
 import type { LyricsFormat, LyricsLine, LyricsProvider } from '../../types/lyrics'
 import type {
   JellyfinSourceLastStatus,
@@ -1385,12 +1381,10 @@ interface DerivedAlbumIdentityRow {
 
 let libraryWriteGeneration = 0
 let trackSnapshot: LibraryTrackSnapshot | null = null
-let homeReleaseSummaryCache: { dataVersion: number; releases: HomeReleaseSummary[] } | null = null
 
 const SNAPSHOT_WRITE_STATEMENT_PATTERN = /^\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b/im
 const SNAPSHOT_ALWAYS_INVALIDATE_PATTERN = /^\s*(?:CREATE|DROP|ALTER|ROLLBACK)\b/im
 const SNAPSHOT_SOURCE_TABLE_PATTERN = /\b(?:tracks|track_metadata_overrides|app_meta)\b/i
-const HOME_RELEASE_SOURCE_TABLE_PATTERN = /\b(?:tracks|track_metadata_overrides|favorites)\b/i
 
 function invalidateLibraryTrackSnapshot(): void {
   libraryWriteGeneration += 1
@@ -1398,10 +1392,6 @@ function invalidateLibraryTrackSnapshot(): void {
 }
 
 function noteLibrarySqlMutation(sql: string): void {
-  if (SNAPSHOT_ALWAYS_INVALIDATE_PATTERN.test(sql)
-    || (SNAPSHOT_WRITE_STATEMENT_PATTERN.test(sql) && HOME_RELEASE_SOURCE_TABLE_PATTERN.test(sql))) {
-    homeReleaseSummaryCache = null
-  }
   if (SNAPSHOT_ALWAYS_INVALIDATE_PATTERN.test(sql)) {
     invalidateLibraryTrackSnapshot()
     return
@@ -2919,21 +2909,6 @@ export async function initDatabase(): Promise<void> {
   `)
   db.run('CREATE INDEX IF NOT EXISTS idx_home_sources_recent ON home_playback_sources(last_played_at DESC)')
   db.run('CREATE INDEX IF NOT EXISTS idx_home_sources_track ON home_playback_sources(track_id)')
-  if (!db.get("SELECT 1 FROM app_meta WHERE key = 'home_sources_migrated_v1'")) {
-    beginLibraryWriteTransaction()
-    try {
-      for (const playlist of db.all<{ id: number; last_played_at: number }>(
-        'SELECT id, last_played_at FROM playlists WHERE last_played_at IS NOT NULL'
-      )) {
-        upsertHomePlaybackSource({ type: 'playlist', playlistId: playlist.id }, null, playlist.last_played_at)
-      }
-      writeAppMetaValue('home_sources_migrated_v1', '1')
-      commitLibraryWriteTransaction()
-    } catch (error) {
-      rollbackLibraryWriteTransaction()
-      throw error
-    }
-  }
 
   // Older versions recorded completion for these whole-library backfills but
   // could not distinguish "checked and absent" from "not checked" per row.
@@ -2984,7 +2959,6 @@ export function closeDatabase(): void {
     db = null
   }
   invalidateLibraryTrackSnapshot()
-  homeReleaseSummaryCache = null
 }
 
 export function setReplayGainScanEnabled(enabled: boolean): void {
@@ -3471,7 +3445,6 @@ function moveTrackChildRows(oldPath: string, newPath: string): void {
     // conflict) — the surviving path's data wins.
     db.run(`DELETE FROM ${table} WHERE track_path = ?`, [oldPath])
   }
-  moveHomeTrackSource(oldPath, newPath)
   movePlayOriginRows(oldPath, newPath)
   db.run('UPDATE recently_played SET track_path = ? WHERE track_path = ?', [newPath, oldPath])
 }
@@ -4064,17 +4037,6 @@ export function getTrackByPath(trackPath: string): DbTrack | null {
     WHERE t.path = ?
     LIMIT 1
   `, [trackPath]) ?? null
-  return row ? attachAlbumIdentityKeys([row])[0] ?? null : null
-}
-
-export function getTrackById(trackId: number): DbTrack | null {
-  if (!db || !Number.isInteger(trackId) || trackId <= 0) return null
-  const row = db.get<DbTrackRow>(`
-    SELECT ${EFFECTIVE_TRACK_SELECT_COLUMNS}
-    ${EFFECTIVE_TRACK_FROM_CLAUSE}
-    WHERE t.id = ?
-    LIMIT 1
-  `, [trackId]) ?? null
   return row ? attachAlbumIdentityKeys([row])[0] ?? null : null
 }
 
@@ -5844,303 +5806,6 @@ export function getAlbums(options: AlbumListOptions = {}): Album[] {
       if (artistCompare !== 0) return artistCompare
       return a.identity_key.localeCompare(b.identity_key)
     })
-  })
-}
-
-function buildHomeReleaseSummary(group: AlbumSummaryAccumulator): HomeReleaseSummary {
-  return {
-    identity_key: group.identityKey,
-    album: pickMostFrequentDisplayVariant(group.albumVariants, UNKNOWN_ALBUM_NAME),
-    artist: pickMostFrequentDisplayVariant(group.artistVariants, UNKNOWN_ARTIST_NAME),
-    year: group.year,
-    artwork_hash: pickMostFrequentArtworkHash(group.artworkCounts, group.firstArtworkHash),
-    track_count: group.trackCount,
-    available_track_count: group.availableTrackCount,
-    play_count: group.playCount,
-    favorite_track_count: group.favoriteTrackCount,
-    last_played_at: group.lastPlayedAt,
-    latest_added_at: group.latestAddedAt
-  }
-}
-
-function getHomeReleaseSummaries(): HomeReleaseSummary[] {
-  if (!db) return []
-  // Local mutations invalidate explicitly; data_version also catches commits
-  // from another connection without invalidating on unrelated app_meta writes.
-  const dataVersion = db.get<{ data_version: number }>('PRAGMA data_version')!.data_version
-  if (homeReleaseSummaryCache?.dataVersion === dataVersion) return homeReleaseSummaryCache.releases
-  const releases = measureLibraryQuery('buildHomeReleaseSummaries', () => {
-    const favoritePaths = new Set(db!.all<{ track_path: string }>(
-      'SELECT track_path FROM favorites'
-    ).map((row) => row.track_path))
-    return Array.from(collectAlbumSummaryGroups(null, favoritePaths).values())
-      .filter((group) => isAlbumGroupEligible(group, { includeSingles: true }))
-      .map(buildHomeReleaseSummary)
-      .filter((release) => release.available_track_count > 0)
-  })
-  homeReleaseSummaryCache = { dataVersion, releases }
-  return releases
-}
-
-function resolveHomePlaylistSource(
-  source: Extract<PlaybackSourceContext, { type: 'playlist' }>,
-  playedAt: number
-): HomePlaybackSourceSummary | null {
-  if (!db) return null
-  const playlist = source.playlistId === -1 ? null : db.get<{
-    name: string; kind: string; dynamic_rules_json: string | null; custom_cover_hash: string | null
-  }>('SELECT name, kind, dynamic_rules_json, custom_cover_hash FROM playlists WHERE id = ?', [source.playlistId])
-  if (source.playlistId !== -1 && !playlist) return null
-
-  const dynamic = playlist?.kind === 'dynamic'
-  let suffix: string
-  let params: unknown[]
-  if (dynamic) {
-    // Invalid saved rules hide only this card, matching the playlist-list API.
-    let rules: DynamicPlaylistRulesV2
-    try { rules = parseDynamicPlaylistRules(playlist.dynamic_rules_json) } catch { return null }
-    const filter = buildDynamicPlaylistWhereClause(rules)
-    suffix = `${filter.joins} WHERE ${filter.where} ORDER BY ${buildDynamicPlaylistOrderByClause(rules)}`
-    if (rules.limit !== null) suffix += ' LIMIT ?'
-    params = [...filter.params, ...(rules.limit === null ? [] : [rules.limit])]
-  } else if (source.playlistId === -1) {
-    suffix = 'INNER JOIN favorites f ON f.track_path = t.path ORDER BY f.added_at DESC'
-    params = []
-  } else {
-    suffix = 'INNER JOIN playlist_tracks pt ON pt.track_path = t.path WHERE pt.playlist_id = ? ORDER BY pt.position ASC, pt.id ASC'
-    params = [source.playlistId]
-  }
-
-  // Count and select artwork inside SQLite. A card must not transfer/hydrate an
-  // entire playlist (or rebuild the library identity snapshot) to describe it.
-  const summary = db.get<{
-    track_count: number; available: number | null; artwork_hash: string | null; base_artwork_hash: string | null
-  }>(`WITH source_tracks AS (
-    SELECT t.is_available, t.artwork_hash AS base_artwork_hash,
-      CASE WHEN COALESCE(o.artwork_cleared, 0) = 1 THEN NULL
-        ELSE COALESCE(o.artwork_hash, t.artwork_hash) END AS artwork_hash
-    ${EFFECTIVE_TRACK_FROM_CLAUSE}
-    ${suffix}
-  ) SELECT COUNT(*) AS track_count, MAX(COALESCE(is_available, 1) != 0) AS available,
-    (SELECT artwork_hash FROM source_tracks LIMIT 1) AS artwork_hash,
-    (SELECT base_artwork_hash FROM source_tracks LIMIT 1) AS base_artwork_hash
-    FROM source_tracks`, params)!
-  if (!summary.available) return null
-  const artworkHash = playlist?.custom_cover_hash
-    ?? (!dynamic && playlist ? summary.base_artwork_hash : null)
-    ?? summary.artwork_hash
-  return {
-    key: playbackSourceKey(source), source,
-    title: playlist?.name ?? 'Favorites',
-    subtitle: dynamic ? 'Dynamic playlist' : 'Playlist',
-    detail: `${summary.track_count} ${summary.track_count === 1 ? 'track' : 'tracks'}`,
-    artwork_hash: artworkHash,
-    last_played_at: playedAt
-  }
-}
-
-function upsertHomePlaybackSource(source: PlaybackSourceContext, trackId: number | null, playedAt: number): void {
-  if (!db) return
-  const key = source.type === 'track' ? `track:${trackId}` : playbackSourceKey(source)
-  db.run(`
-    INSERT INTO home_playback_sources (source_key, source_json, track_id, last_played_at)
-    VALUES (?, ?, ?, ?)
-    ON CONFLICT(source_key) DO UPDATE SET
-      source_json = CASE WHEN excluded.last_played_at >= home_playback_sources.last_played_at
-        THEN excluded.source_json ELSE home_playback_sources.source_json END,
-      last_played_at = MAX(home_playback_sources.last_played_at, excluded.last_played_at)
-  `, [key, JSON.stringify(source), source.type === 'track' ? trackId : null, playedAt])
-}
-
-function moveHomeTrackSource(oldPath: string, newPath: string): void {
-  if (!db) return
-  const oldTrack = db.get<{ id: number }>('SELECT id FROM tracks WHERE path = ?', [oldPath])
-  const newTrack = db.get<{ id: number }>('SELECT id FROM tracks WHERE path = ?', [newPath])
-  if (!oldTrack || !newTrack || oldTrack.id === newTrack.id) return
-  const history = db.get<{ last_played_at: number }>(
-    'SELECT last_played_at FROM home_playback_sources WHERE track_id = ?', [oldTrack.id]
-  )
-  if (!history) return
-  upsertHomePlaybackSource({ type: 'track', trackPath: newPath }, newTrack.id, history.last_played_at)
-  db.run('DELETE FROM home_playback_sources WHERE track_id = ?', [oldTrack.id])
-}
-
-interface HomeSourceLookups {
-  artists?: ArtistRecord[]
-  genres?: GenreRecord[]
-}
-
-function resolveHomePlaybackSource(
-  source: PlaybackSourceContext,
-  playedAt: number,
-  releases: readonly HomeReleaseSummary[],
-  artistMode: ArtistBrowseMode,
-  lookups: HomeSourceLookups
-): HomePlaybackSourceSummary | null {
-  let title: string
-  let subtitle: string
-  let detail: string
-  let artworkHash: string | null = null
-  let tracks: DbTrack[] = []
-  const trackCount = (count: number) => `${count} ${count === 1 ? 'track' : 'tracks'}`
-  switch (source.type) {
-    case 'track': {
-      const track = getTrackByPath(source.trackPath)
-      if (!track || track.is_available === 0) return null
-      title = track.title
-      subtitle = track.artist
-      detail = 'Track'
-      artworkHash = track.artwork_hash
-      break
-    }
-    case 'album': {
-      const albumSource = source
-      const release = releases.find((entry) => albumSource.identityKey
-        ? entry.identity_key === albumSource.identityKey
-        : normalizeKey(entry.album) === normalizeKey(albumSource.album)
-          && (!albumSource.albumArtist || normalizeKey(entry.artist) === normalizeKey(albumSource.albumArtist)))
-      if (!release) return null
-      source = { type: 'album', album: release.album, albumArtist: release.artist, identityKey: release.identity_key }
-      title = release.album
-      subtitle = release.artist
-      detail = trackCount(release.track_count) + (release.year ? ` · ${release.year}` : '')
-      artworkHash = release.artwork_hash
-      break
-    }
-    case 'playlist': {
-      return resolveHomePlaylistSource(source, playedAt)
-    }
-    case 'artist': {
-      const artistName = source.artist
-      const artist = (lookups.artists ??= getArtists(artistMode)).find((entry) => normalizeKey(entry.artist) === normalizeKey(artistName))
-      if (!artist) return null
-      source = { type: 'artist', artist: artist.artist }
-      tracks = getTracksByArtist(artist.artist, artistMode)
-      title = artist.artist
-      subtitle = 'Artist'
-      detail = trackCount(tracks.length)
-      artworkHash = artist.artwork_hash
-      break
-    }
-    case 'genre': {
-      const genreName = source.genre
-      const genre = (lookups.genres ??= getGenres()).find((entry) => normalizeKey(entry.genre) === normalizeKey(genreName))
-      if (!genre) return null
-      source = { type: 'genre', genre: genre.genre }
-      tracks = getTracksByGenre(genre.genre)
-      title = genre.genre
-      subtitle = 'Genre'
-      detail = trackCount(tracks.length)
-      artworkHash = genre.artwork_hash
-      break
-    }
-    case 'year': {
-      tracks = getTracksByYear(source.year === 'unknown' ? null : source.year)
-      title = source.year === 'unknown' ? 'Unknown Year' : String(source.year)
-      subtitle = 'Year'
-      detail = trackCount(tracks.length)
-      artworkHash = tracks.find((track) => track.artwork_hash)?.artwork_hash ?? null
-      break
-    }
-  }
-  if (source.type !== 'track' && source.type !== 'album' && !tracks.some((track) => track.is_available !== 0)) return null
-  return { key: playbackSourceKey(source), source, title, subtitle, detail, artwork_hash: artworkHash, last_played_at: playedAt }
-}
-
-interface HomeSourceRow {
-  source_json: string
-  track_id: number | null
-  last_played_at: number
-}
-
-function* readRecentHomeSourceRows(): Generator<HomeSourceRow> {
-  // Resolve outside a live SQLite cursor: hydration may refresh derived album
-  // identities in a write transaction. Read bounded pages until Home is full.
-  const pageSize = 60
-  for (let offset = 0; db; offset += pageSize) {
-    const rows = db.all<HomeSourceRow>(
-      'SELECT source_json, track_id, last_played_at FROM home_playback_sources ORDER BY last_played_at DESC, source_key LIMIT ? OFFSET ?',
-      [pageSize, offset]
-    )
-    yield* rows
-    if (rows.length < pageSize) return
-  }
-}
-
-export function getHomeDashboard(query: HomeDashboardQuery = {}): HomeDashboard {
-  return measureLibraryQuery('getHomeDashboard', () => {
-    const now = new Date()
-    const dayKey = getLocalDayKey(now)
-    if (!db) {
-      return { day_key: dayKey, recent_sources: [], active_source: null, recent_releases: [], rediscover_releases: [], newly_added_releases: [] }
-    }
-
-    const releases = getHomeReleaseSummaries()
-
-    const artistMode = query.artistBrowseMode === 'strict' ? 'strict' : 'canonical'
-    const lookups: HomeSourceLookups = {}
-    const recentSources: HomePlaybackSourceSummary[] = []
-    const seenSourceKeys = new Set<string>()
-    for (const row of readRecentHomeSourceRows()) {
-      let source: PlaybackSourceContext | null
-      try { source = normalizePlaybackSourceContext(JSON.parse(row.source_json)) } catch { continue }
-      if (!source) continue
-      if (source.type === 'track') {
-        const track = row.track_id === null ? null : getTrackById(row.track_id)
-        if (!track) continue
-        source = { type: 'track', trackPath: track.path }
-      }
-      const summary = resolveHomePlaybackSource(source, row.last_played_at, releases, artistMode, lookups)
-      if (!summary || seenSourceKeys.has(summary.key)) continue
-      recentSources.push(summary)
-      seenSourceKeys.add(summary.key)
-      if (recentSources.length >= HOME_SHELF_ITEM_LIMIT) break
-    }
-    const activeSource = normalizePlaybackSourceContext(query.activeSource)
-    const activeSummary = activeSource
-      ? recentSources.find((entry) => entry.key === playbackSourceKey(activeSource))
-        ?? resolveHomePlaybackSource(activeSource, 0, releases, artistMode, lookups)
-      : null
-
-    const jumpBackInReleaseLimit = Number.isFinite(query.jumpBackInReleaseLimit)
-      ? Math.max(6, Math.min(HOME_SHELF_ITEM_LIMIT, Math.trunc(query.jumpBackInReleaseLimit!)))
-      : HOME_SHELF_ITEM_LIMIT
-    const rediscoverLimit = Number.isFinite(query.rediscoverLimit)
-      ? Math.max(8, Math.min(HOME_SHELF_ITEM_LIMIT, Math.trunc(query.rediscoverLimit!)))
-      : HOME_SHELF_ITEM_LIMIT
-    const newlyAddedLimit = Number.isFinite(query.newlyAddedLimit)
-      ? Math.max(8, Math.min(HOME_SHELF_ITEM_LIMIT, Math.trunc(query.newlyAddedLimit!)))
-      : HOME_SHELF_ITEM_LIMIT
-
-    const recentReleases = releases
-      .filter((release) => release.last_played_at !== null)
-      .sort((a, b) => (b.last_played_at ?? 0) - (a.last_played_at ?? 0) || a.identity_key.localeCompare(b.identity_key))
-      .slice(0, HOME_SHELF_ITEM_LIMIT)
-    const excluded = new Set<string>([
-      ...recentReleases.slice(0, jumpBackInReleaseLimit).map((release) => release.identity_key),
-      ...(Array.isArray(query.excludedReleaseIdentityKeys)
-        ? query.excludedReleaseIdentityKeys.filter((key): key is string => typeof key === 'string' && key.length <= 1024)
-        : [])
-    ])
-    const rediscoverReleases = selectHomeRediscovery(releases, {
-      now: now.getTime(),
-      dayKey,
-      rotation: Number.isFinite(query.rotation) ? Math.max(0, Math.trunc(query.rotation!)) : 0,
-      limit: rediscoverLimit,
-      excludedIdentityKeys: excluded
-    })
-    const newlyAddedReleases = [...releases]
-      .sort((a, b) => b.latest_added_at - a.latest_added_at || a.identity_key.localeCompare(b.identity_key))
-      .slice(0, newlyAddedLimit)
-
-    return {
-      day_key: dayKey,
-      recent_sources: recentSources,
-      active_source: activeSummary,
-      recent_releases: recentReleases.map((release) => ({ ...release })),
-      rediscover_releases: rediscoverReleases,
-      newly_added_releases: newlyAddedReleases.map((release) => ({ ...release }))
-    }
   })
 }
 
@@ -9811,15 +9476,6 @@ export async function checkpointListeningSession(
       if (qualification.changes > 0) {
         qualifiedNow = true
         qualifyListeningSession(track, sourcePlaylistId, observedAt)
-        // Missing source metadata from older clients is only trustworthy for playlists.
-        let source = normalizePlaybackSourceContext(checkpoint.sourceContext === undefined
-          ? (sourcePlaylistId !== null ? { type: 'playlist', playlistId: sourcePlaylistId } : null)
-          : checkpoint.sourceContext)
-        if (source?.type === 'track' && source.trackPath !== track.path) source = null
-        if (source?.type === 'album') {
-          source = { ...source, identityKey: track.album_identity_key ?? source.identityKey }
-        }
-        if (source) upsertHomePlaybackSource(source, track.id, observedAt)
       }
     }
 
@@ -10385,7 +10041,7 @@ export async function applyExternalListeningImport(
     plays: file.plays.map(([trackIndex, playCount, lastPlayedAt]) => [
       trackIndex, 0, playCount, lastPlayedAt
     ]),
-    // Ratings and favorites remain exclusive to Astra-to-Astra settings transfer. External
+    // Ratings and favorites are never imported this way. External
     // listening imports carry only data that can be removed cleanly by source.
     ratings: [],
     favorites: []

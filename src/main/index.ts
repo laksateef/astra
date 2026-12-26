@@ -3328,7 +3328,7 @@ function getArtworkThumbnailBytesByHash(
   const allowOriginalFallback = options?.allowOriginalFallback !== false
 
   // Deduplicate concurrent generation per hash+size across all entry points
-  // (IPC, custom protocol, remote controller services).
+  // (IPC, custom protocol).
   const requestKey = `${getArtworkThumbnailCacheKey(hash, maxEdgePx)}:${allowOriginalFallback ? 'fallback' : 'strict'}`
   const pending = artworkThumbnailRequestCache.get(requestKey)
   if (pending) return pending
@@ -5012,10 +5012,6 @@ ipcMain.handle('library:getTracksByPaths', (_event, trackPaths: string[]) => {
 
 ipcMain.handle('library:getAvailableTrackPaths', () => {
   return library.getAvailableLibraryTrackPaths()
-})
-
-ipcMain.handle('library:getHomeDashboard', (_event, query?: import('../types/home').HomeDashboardQuery) => {
-  return library.getHomeDashboard(query)
 })
 
 // Get tracks by artist

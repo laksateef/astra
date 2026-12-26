@@ -105,13 +105,6 @@ export function buildAllDisplayPlaylists(
   ]
 }
 
-export function buildHomePlaylists(
-  userPlaylists: PlaylistLike[],
-  favoriteOptions: FavoritesDisplayOptions
-): DisplayPlaylist[] {
-  return buildAllDisplayPlaylists(userPlaylists, favoriteOptions)
-}
-
 export function getDefaultSidebarPinnedPlaylistIds(
   userPlaylists: PlaylistLike[],
   quickPlayedLimit: number = DEFAULT_SIDEBAR_USER_PLAYLIST_LIMIT

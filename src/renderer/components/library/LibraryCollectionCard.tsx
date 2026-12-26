@@ -1,6 +1,6 @@
 import { memo, type CSSProperties, type MouseEventHandler, type ReactNode } from 'react'
 import { highlightSearchMatch } from '../../utils/searchHighlight'
-import type { HomePlaybackControlState } from '../home/HomePlaybackControl'
+import type { PlaybackControlState } from './PlaybackGlyph'
 import LibraryCardPlaybackControl from './LibraryCardPlaybackControl'
 import HoverRevealText from '../common/HoverRevealText'
 import { useHoverRevealCard } from '../../hooks/useHoverRevealCard'
@@ -10,7 +10,7 @@ interface LibraryCollectionCardProps {
   subtitle: ReactNode
   metadata?: ReactNode
   artwork: ReactNode
-  playback: HomePlaybackControlState
+  playback: PlaybackControlState
   onOpen: () => void
   onPlay: () => void
   onContextMenu?: MouseEventHandler<HTMLElement>
@@ -23,7 +23,7 @@ interface LibraryCollectionCardProps {
   revealSubtitle?: string
 }
 
-/** The compact horizontal member of Home's media-card family. */
+/** A compact horizontal media card. */
 function LibraryCollectionCard({
   title, subtitle, metadata, artwork, playback, onOpen, onPlay, onContextMenu,
   revealKey, searchQuery = '', className = '', style, badge,

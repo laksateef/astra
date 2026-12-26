@@ -16,18 +16,6 @@ import type { DynamicPlaylistRulesV2 } from '../../../shared/playlists/dynamicPl
 
 const baseNavItems: { id: AppView; label: string; icon: ReactNode }[] = [
   {
-    id: 'home',
-    label: 'Home',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="3" width="7" height="7" rx="1" />
-        <rect x="14" y="3" width="7" height="7" rx="1" />
-        <rect x="3" y="14" width="7" height="7" rx="1" />
-        <rect x="14" y="14" width="7" height="7" rx="1" />
-      </svg>
-    ),
-  },
-  {
     id: 'library',
     label: 'Library',
     icon: (

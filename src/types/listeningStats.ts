@@ -1,4 +1,3 @@
-import type { PlaybackSourceContext } from './playbackSource'
 
 export type ListeningStatsRange = '7d' | '30d' | '1y' | 'all'
 export type ListeningStatsRankingMetric = 'plays' | 'time'
@@ -15,7 +14,6 @@ export interface ListeningSessionCheckpoint {
   segmentKey: string
   trackPath: string
   sourcePlaylistId: number | null
-  sourceContext?: PlaybackSourceContext | null
   sessionStartedAt: number
   segmentStartedAt: number
   observedAt: number
@@ -99,35 +97,6 @@ export interface ListeningStatsDashboard {
   topTracks: ListeningStatsRankedTrack[]
   topArtists: ListeningStatsRankedArtist[]
   topAlbums: ListeningStatsRankedAlbum[]
-}
-
-// ── Stats transfer (settings import/export) ──────────────
-
-export interface ListeningStatsTransferAvailability {
-  hasHistory: boolean
-  sessionCount: number
-}
-
-export interface ListeningStatsExportRequest {
-  includeHistory?: boolean
-  maxSessions?: number
-}
-
-export interface ListeningStatsExportBundle {
-  counts: {
-    encoded: string
-    trackCount: number
-    playCount: number
-    ratingCount: number
-    favoriteCount: number
-  }
-  history: {
-    encoded: string
-    sessionCount: number
-    segmentCount: number
-    sessionsTotal: number
-    truncated: boolean
-  } | null
 }
 
 export interface ListeningStatsApplyRequest {

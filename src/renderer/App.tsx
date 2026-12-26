@@ -145,10 +145,10 @@ function ActiveViewEligibilityGuard(): null {
 
   useEffect(() => {
     if (activeView === 'graph' && !graphEnabled) {
-      replaceActiveView('home')
+      replaceActiveView('library')
     }
     if (activeView === 'stats' && !listeningStatsEnabled) {
-      replaceActiveView('home')
+      replaceActiveView('library')
     }
   }, [activeView, graphEnabled, listeningStatsEnabled, replaceActiveView])
 

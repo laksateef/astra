@@ -7357,7 +7357,7 @@ test('source attribution follows named contexts, explicit selections, and queued
   }
 })
 
-test('listening sessions keep source snapshots across pause and split same-file source changes', async () => {
+test('listening sessions continue across pause and split on same-file source changes', async () => {
   resetStores()
   const checkpoints: Array<Record<string, unknown>> = []
   const status = { generation: 'source-sessions', startedAt: null }
@@ -7397,7 +7397,6 @@ test('listening sessions keep source snapshots across pause and split same-file 
     emit('stateChange', 'paused')
     await flushAsyncWork()
     const sessionKey = checkpoints.at(-1)?.sessionKey
-    assert.deepEqual(checkpoints.at(-1)?.sourceContext, playlistItem.sourceContext)
     now = 10_000
     await usePlayerStore.getState().play()
     now = 15_000
@@ -7411,9 +7410,7 @@ test('listening sessions keep source snapshots across pause and split same-file 
     emit('stateChange', 'paused')
     await flushAsyncWork()
     assert.notEqual(checkpoints.at(-1)?.sessionKey, sessionKey)
-    assert.deepEqual(checkpoints.at(-1)?.sourceContext, trackItem.sourceContext)
     assert.equal(checkpoints.at(-1)?.sessionListenedSeconds, 5)
-    assert.ok(checkpoints.filter((checkpoint) => checkpoint.sessionKey === sessionKey).every((checkpoint) => (checkpoint.sourceContext as { type: string }).type === 'playlist'))
     const nextTrack = makeTrack('/sources/gapless', { origin: 'library', duration: 180 })
     const nextItem = { ...makeQueueItem(createQueueEntryFromTrack(nextTrack), 'source-gapless'), sourceContext: { type: 'genre' as const, genre: 'Electronic' } }
     usePlayerStore.setState({ queueItems: [playlistItem, trackItem, nextItem], upcomingQueueIds: [nextItem.queueId], baseUpcomingQueueIds: [nextItem.queueId] })
@@ -7424,7 +7421,6 @@ test('listening sessions keep source snapshots across pause and split same-file 
     now = 41_000
     emit('timeUpdate', 16)
     await flushAsyncWork()
-    assert.deepEqual(checkpoints.at(-1)?.sourceContext, nextItem.sourceContext)
     assert.equal(checkpoints.at(-1)?.trackPath, nextTrack.path)
 
   } finally {

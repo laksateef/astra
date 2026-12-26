@@ -216,7 +216,7 @@ function LazyAlbumArtwork({
         }
       }
 
-      // Home sections stagger into place over ~550ms, so keep rechecking
+      // Sections can stagger into place over ~550ms, so keep rechecking
       // briefly after mount until the layout and transforms have settled.
       for (const delayMs of [150, 350, 650]) {
         const timeoutId = window.setTimeout(() => {

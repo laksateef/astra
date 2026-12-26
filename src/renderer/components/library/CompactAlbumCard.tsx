@@ -1,7 +1,7 @@
 import { memo, type CSSProperties } from 'react'
 import { highlightSearchMatch } from '../../utils/searchHighlight'
 import type { AlbumPlaybackTarget } from '../../utils/libraryCardPlayback'
-import type { HomePlaybackControlState } from '../home/HomePlaybackControl'
+import type { PlaybackControlState } from './PlaybackGlyph'
 import LibraryCardPlaybackControl from './LibraryCardPlaybackControl'
 import AlbumArtwork from './AlbumArtwork'
 import HoverRevealText from '../common/HoverRevealText'
@@ -17,7 +17,7 @@ export interface CompactAlbumRecord extends AlbumPlaybackTarget {
 interface CompactAlbumCardProps {
   album: CompactAlbumRecord
   density: 'grid' | 'discography'
-  playback: HomePlaybackControlState
+  playback: PlaybackControlState
   onOpen: (album: CompactAlbumRecord) => void
   onPlay: (album: CompactAlbumRecord) => void
   onContextMenu: (album: CompactAlbumRecord, x: number, y: number) => void

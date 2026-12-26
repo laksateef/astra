@@ -3788,7 +3788,7 @@ html.app-view-transition-up::view-transition-new(app-main-view) {
 }
 
 .home-playback-control,
-.home-playback-glyph {
+.playback-glyph {
   width: 32px;
   height: 32px;
   display: inline-flex;
@@ -3806,29 +3806,29 @@ html.app-view-transition-up::view-transition-new(app-main-view) {
   cursor: pointer;
 }
 
-.home-playback-glyph {
+.playback-glyph {
   background: rgba(var(--tint), 0.065);
   color: var(--text-secondary);
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.home-playback-control:is(:hover, :focus-visible):not(:disabled) .home-playback-glyph,
-.home-track-row:is(:hover, :focus-visible):not(:disabled) .home-playback-glyph {
+.home-playback-control:is(:hover, :focus-visible):not(:disabled) .playback-glyph,
+.home-track-row:is(:hover, :focus-visible):not(:disabled) .playback-glyph {
   background: rgba(var(--tint), 0.13);
   color: var(--text-strong);
 }
 
-.home-playback-glyph.is-playing,
-.home-playback-control:is(:hover, :focus-visible) .home-playback-glyph.is-playing,
-.home-track-row:is(:hover, :focus-visible) .home-playback-glyph.is-playing {
+.playback-glyph.is-playing,
+.home-playback-control:is(:hover, :focus-visible) .playback-glyph.is-playing,
+.home-track-row:is(:hover, :focus-visible) .playback-glyph.is-playing {
   color: var(--accent);
 }
 
 .home-playback-control:disabled,
 .home-track-row:disabled { cursor: default; }
-.home-playback-control:disabled .home-playback-glyph,
-.home-track-row:disabled .home-playback-glyph { opacity: 0.55; }
-.home-playback-glyph.is-pending { animation: homePlaybackPending 1.4s ease-in-out infinite alternate; }
+.home-playback-control:disabled .playback-glyph,
+.home-track-row:disabled .playback-glyph { opacity: 0.55; }
+.playback-glyph.is-pending { animation: homePlaybackPending 1.4s ease-in-out infinite alternate; }
 
 @keyframes homePlaybackPending {
   from { opacity: 0.45; }
@@ -4024,7 +4024,7 @@ html.app-view-transition-up::view-transition-new(app-main-view) {
 
 @media (pointer: coarse) {
   .home-playback-control,
-  .home-playback-glyph { width: 44px; height: 44px; }
+  .playback-glyph { width: 44px; height: 44px; }
   .home-collection-card { grid-template-columns: minmax(0, 1fr) 44px; gap: 8px; }
   .home-track-row { grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; }
   .home-album-footer { grid-template-columns: minmax(0, 1fr) 44px; }
@@ -4045,7 +4045,7 @@ html.app-view-transition-up::view-transition-new(app-main-view) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-collection-card, .home-media-album, .home-track-row, .home-playback-glyph,
+  .home-collection-card, .home-media-album, .home-track-row, .playback-glyph,
   .home-section-action, .home-shelf-navigation button, .home-grid-expand,
   .home-media-grid-item.is-expansion-reveal, .home-floating-playback,
   .home-recent-drawer, .home-recent-drawer::backdrop {
@@ -17509,10 +17509,10 @@ html.library-tab-transition-backward::view-transition-new(library-tab-content) {
   transition: opacity var(--transition-fast);
 }
 
-.compact-album-playback .home-playback-glyph { background: none; color: var(--text-strong); }
-.compact-album-playback .home-playback-glyph.is-playing { color: var(--accent); }
+.compact-album-playback .playback-glyph { background: none; color: var(--text-strong); }
+.compact-album-playback .playback-glyph.is-playing { color: var(--accent); }
 .library-card-playback[aria-disabled="true"] { cursor: default; }
-.library-card-playback[aria-disabled="true"] .home-playback-glyph { opacity: 0.55; }
+.library-card-playback[aria-disabled="true"] .playback-glyph { opacity: 0.55; }
 .compact-album-card:is(:hover, :focus-within, .has-playback-indicator) .compact-album-playback { opacity: 1; pointer-events: auto; }
 .compact-album-open:focus-visible,
 .library-card-playback:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -17550,14 +17550,14 @@ html.library-tab-transition-backward::view-transition-new(library-tab-content) {
 
 @media (pointer: coarse) {
   .compact-album-playback,
-  .compact-album-playback .home-playback-glyph { width: 44px; height: 44px; }
+  .compact-album-playback .playback-glyph { width: 44px; height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .compact-album-card,
   .artist-grid-card,
   .compact-album-playback,
-  .compact-album-playback .home-playback-glyph { transition: none; animation: none; }
+  .compact-album-playback .playback-glyph { transition: none; animation: none; }
 }
 
 .artist-list {

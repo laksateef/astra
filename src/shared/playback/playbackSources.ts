@@ -1,5 +1,4 @@
 import type { PlaybackSourceContext } from '../../types/playbackSource'
-import type { HomePlaybackSourceSummary } from '../../types/home'
 import { normalizeIdentityKey } from '../library/artistCredits'
 
 export function normalizePlaybackSourceContext(value: unknown): PlaybackSourceContext | null {
@@ -60,22 +59,4 @@ export function resolveCurrentPlaybackSource(state: {
     return { ...source, identityKey: track.albumIdentityKey }
   }
   return source
-}
-
-export function buildHomeSourceCards(
-  recent: readonly HomePlaybackSourceSummary[],
-  activeSource: PlaybackSourceContext | null,
-  activeSummary: HomePlaybackSourceSummary | null,
-  limit: number
-): Array<HomePlaybackSourceSummary & { active: boolean }> {
-  const activeKey = activeSource ? playbackSourceKey(activeSource) : null
-  const candidates = activeSummary?.key === activeKey ? [activeSummary, ...recent] : [...recent]
-  const seen = new Set<string>()
-  return candidates.filter((entry) => {
-    if (seen.has(entry.key)) return false
-    seen.add(entry.key)
-    return true
-  }).map((entry) => ({ ...entry, active: entry.key === activeKey }))
-    .sort((a, b) => Number(b.active) - Number(a.active) || b.last_played_at - a.last_played_at || a.key.localeCompare(b.key))
-    .slice(0, limit)
 }

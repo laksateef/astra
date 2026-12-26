@@ -8,8 +8,6 @@ export interface RgbaColor extends RgbColor {
   a: number
 }
 
-export const DEFAULT_TINT: RgbColor = { r: 56, g: 189, b: 248 }
-
 function clampByte(value: number): number {
   return Math.max(0, Math.min(255, value))
 }
@@ -152,18 +150,4 @@ export function colorToRgbChannels(color: string): string | null {
   const rgb = parseColorToRgb(color)
   if (!rgb) return null
   return `${rgb.r}, ${rgb.g}, ${rgb.b}`
-}
-
-export function resolveColorToRgb(color: string, fallback: RgbColor = DEFAULT_TINT): RgbColor {
-  return parseColorToRgb(color) ?? fallback
-}
-
-export function multiplyColorAlpha(color: string, factor: number): string {
-  const parsed = parseColorToRgba(color)
-  if (!parsed) return color
-  const alpha = Math.max(0, Math.min(1, parsed.a * factor))
-  if (alpha >= 0.999) {
-    return `rgb(${parsed.r}, ${parsed.g}, ${parsed.b})`
-  }
-  return `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${Number(alpha.toFixed(3))})`
 }
