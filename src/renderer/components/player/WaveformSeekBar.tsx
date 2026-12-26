@@ -139,9 +139,6 @@ export default function WaveformSeekBar({
     const canvas = canvasRef.current
     if (!canvas || canvasSize.width === 0) return
 
-    const dpr = window.devicePixelRatio || 1
-    canvas.width = canvasSize.width * dpr
-    canvas.height = canvasSize.height * dpr
     canvas.style.width = `${canvasSize.width}px`
     canvas.style.height = `${canvasSize.height}px`
   }, [canvasSize])
@@ -342,9 +339,13 @@ export default function WaveformSeekBar({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const width = canvasSize.width * dpr
-    const height = canvasSize.height * dpr
+    const width = Math.floor(canvasSize.width * dpr)
+    const height = Math.floor(canvasSize.height * dpr)
     if (width === 0 || height === 0) return
+    // The screen scale can change without a resize (window moved to another
+    // screen, late scale on Wayland), so the bitmap follows the scale drawn at.
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
 
     ctx.clearRect(0, 0, width, height)
 

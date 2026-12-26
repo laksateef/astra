@@ -12029,6 +12029,17 @@ html[data-theme-tone="light"] .transport-center {
   border-bottom: 1px solid rgba(var(--tint), 0.06);
 }
 
+/* Narrow window or open queue: the search moves to its own row instead of
+   touching the tabs. */
+.library-header:not(.library-detail-header) {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.library-header:not(.library-detail-header) .library-header-right {
+  flex-wrap: wrap;
+}
+
 .library-header h2 {
   font-size: 12px;
   letter-spacing: 0.1em;

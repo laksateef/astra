@@ -4,6 +4,7 @@ mod dsp;
 mod engine;
 mod library;
 mod source;
+mod usage;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -143,6 +144,16 @@ async fn choose_folder(app: tauri::AppHandle) -> Result<Option<String>, String> 
     Ok(app.dialog().file().blocking_pick_folder().map(|folder| folder.to_string()))
 }
 
+#[tauri::command]
+async fn app_usage(meter: State<'_, usage::Meter>) -> Result<Value, String> {
+    meter.read()
+}
+
+#[tauri::command]
+async fn waveform(path: String) -> Result<Vec<f32>, String> {
+    tauri::async_runtime::spawn_blocking(move || source::waveform(&path)).await.map_err(|e| e.to_string())?
+}
+
 /// Audio files given on the command line, played once the interface is ready.
 #[tauri::command]
 fn launch_files() -> Vec<String> {
@@ -166,6 +177,7 @@ fn main() {
             let app = context.app_handle().clone();
             std::thread::spawn(move || responder.respond(serve_artwork(&app, request.uri().path())));
         })
+        .manage(usage::Meter::default())
         .setup(|app| {
             let mut library = Library::open(&app.path().app_data_dir()?, &app.path().app_cache_dir()?);
             // Folders given on the command line join the library.
@@ -193,6 +205,8 @@ fn main() {
             artwork,
             track_metadata,
             choose_folder,
+            app_usage,
+            waveform,
             launch_files,
             log_error
         ])

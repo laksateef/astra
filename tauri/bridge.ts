@@ -9,6 +9,7 @@ import type {
   NativeAudioTrackLoadResult
 } from '../src/types/nativeAudio'
 import type { DbTrack, LibraryTrackPage } from '../src/preload/index'
+import { STATIC_TRACK_WAVEFORM_RESULT_VERSION, type StaticTrackWaveformResult } from '../src/shared/localPcmStream'
 import { PLAYBACK_OUTPUT_MODE_STORAGE_KEY } from '../src/renderer/constants/settingsStorageKeys'
 
 interface TauriGlobal {
@@ -165,8 +166,29 @@ function toSnapshot(core: CoreSnapshot): NativeAudioPlaybackSnapshot {
 const audio = <T>(action: string, path?: string, value?: number) => invoke<T>('audio', { action, path, value })
 const audioSnapshot = async (action: string, value?: number) =>
   toSnapshot(await audio<CoreSnapshot>(action, undefined, value))
-const load = (action: string, path: string, gainDb?: number) =>
-  audio<NativeAudioTrackLoadResult>(action, path, gainDb)
+const load = async (action: string, path: string, gainDb?: number) => {
+  const result = await audio<NativeAudioTrackLoadResult>(action, path, gainDb)
+  void sendWaveform(path)
+  return result
+}
+
+const waveformListeners = new Set<(result: StaticTrackWaveformResult) => void>()
+
+/** Computed beside playback, in Rust. The interface keeps it for a track loaded in advance. */
+async function sendWaveform(trackPath: string): Promise<void> {
+  const startedAt = performance.now()
+  const levels = await invoke<number[]>('waveform', { path: trackPath })
+  for (const listener of waveformListeners) {
+    listener({
+      version: STATIC_TRACK_WAVEFORM_RESULT_VERSION,
+      requestId: 0,
+      trackPath,
+      waveformAnalysisMs: performance.now() - startedAt,
+      status: 'ready',
+      waveformData: new Float32Array(levels).buffer
+    })
+  }
+}
 
 const audioListeners = new Set<(event: NativeAudioEvent) => void>()
 void tauri.event.listen<NativeAudioEvent>('native-audio', ({ payload }) => {
@@ -194,7 +216,11 @@ const nativeAudioAPI: Partial<Window['nativeAudioAPI']> = {
   clearNextTrack: async () => { await audio('clearNext') },
   getPlaybackSnapshot: () => audioSnapshot('snapshot'),
   // The core streams: only its one-second ring buffer holds decoded audio.
-  getBufferMemoryStats: async () => ({ currentBytes: 0, nextBytes: 0, totalBytes: 0 }),
+  getBufferMemoryStats: async () => {
+    const { outputRate, playbackState } = await audio<CoreSnapshot>('snapshot')
+    const currentBytes = playbackState === 'stopped' ? 0 : (outputRate ?? 0) * 2 * Float32Array.BYTES_PER_ELEMENT
+    return { currentBytes, nextBytes: 0, totalBytes: currentBytes }
+  },
   onEvent: (callback) => {
     audioListeners.add(callback)
     return () => { audioListeners.delete(callback) }
@@ -244,8 +270,13 @@ const electronAPI = withGaps('electronAPI', {
   close: () => appWindow.close(),
   getAppVersion: async () => '0.8.0-beta (Tauri)',
   getAppBuildInfo: async () => ({ version: '0.8.0-beta (Tauri)', commitHash: null, shortCommitHash: null, isDirty: false }),
+  getAppPerformanceStats: () => invoke('app_usage'),
   openAudioFolder: () => invoke('choose_folder'),
   getAudioMetadata: (path: string) => invoke('track_metadata', { path }),
+  onStaticTrackWaveformResult: (callback: (result: StaticTrackWaveformResult) => void) => {
+    waveformListeners.add(callback)
+    return () => { waveformListeners.delete(callback) }
+  },
   getAudioFileStat: nullResult,
   analyzeTrackLoudness: nullResult,
   warmupTrackLoudness: nullResult,

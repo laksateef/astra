@@ -207,6 +207,36 @@ impl Source {
     }
 }
 
+pub const WAVEFORM_BINS: usize = 512;
+
+/// Loudness outline of a whole file: the RMS level of 512 equal slices, scaled so the loudest is 1.
+pub fn waveform(path: &str) -> Result<Vec<f32>, String> {
+    const BLOCK: usize = 256 * 2;
+    let mut source = Source::open(path)?;
+    let (mut samples, mut blocks) = (Vec::new(), Vec::new());
+    // Energy per small block first: the exact length is only known at the end.
+    while source.read(&mut samples)? {
+        let whole = samples.len() - samples.len() % BLOCK;
+        blocks.extend(samples[..whole].chunks_exact(BLOCK).map(|block| block.iter().map(|s| s * s).sum::<f32>()));
+        samples.drain(..whole);
+    }
+    if blocks.is_empty() {
+        return Err("Track too short for a waveform".into());
+    }
+    let mut levels: Vec<f32> = (0..WAVEFORM_BINS)
+        .map(|bin| {
+            let start = bin * blocks.len() / WAVEFORM_BINS;
+            let end = ((bin + 1) * blocks.len() / WAVEFORM_BINS).max(start + 1);
+            (blocks[start..end].iter().sum::<f32>() / (end - start) as f32).sqrt()
+        })
+        .collect();
+    let loudest = levels.iter().copied().fold(0.0, f32::max);
+    if loudest > 0.0 {
+        levels.iter_mut().for_each(|level| *level /= loudest);
+    }
+    Ok(levels)
+}
+
 /// Mono is doubled; 5.1 and 7.1 (WAVE order, LFE dropped) are folded down and scaled so
 /// full-scale input cannot clip.
 fn to_stereo(frame: &[f32]) -> [f32; 2] {
@@ -230,6 +260,10 @@ mod tests {
 
     /// 16-bit stereo WAV holding a sine wave.
     fn write_sine(name: &str, rate: u32, frames: u32) -> String {
+        write_wav(name, rate, frames, |i| sine(i, rate))
+    }
+
+    fn write_wav(name: &str, rate: u32, frames: u32, sample: impl Fn(u32) -> f32) -> String {
         let path = std::env::temp_dir().join(format!("astra-tauri-{}-{name}.wav", std::process::id()));
         let data_len = frames * 4;
         let mut bytes = Vec::new();
@@ -246,7 +280,7 @@ mod tests {
         bytes.extend(b"data");
         bytes.extend(data_len.to_le_bytes());
         for i in 0..frames {
-            let value = sine(i, rate) * f32::from(i16::MAX);
+            let value = sample(i) * f32::from(i16::MAX);
             bytes.extend((value as i16).to_le_bytes());
             bytes.extend((value as i16).to_le_bytes());
         }
@@ -294,6 +328,17 @@ mod tests {
         let out = read_all(&mut source);
         assert_eq!(out.len(), 44_100 * 2);
         assert!((out[2_000] - sine(45_100, 44_100)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn waveform_follows_the_level_of_the_music() {
+        // Second half four times quieter than the first.
+        let level = |i: u32| if i < 100_000 { 1.0 } else { 0.25 };
+        let path = write_wav("waveform", 44_100, 200_000, |i| sine(i, 44_100) * level(i));
+        let levels = waveform(&path).unwrap();
+        assert_eq!(levels.len(), WAVEFORM_BINS);
+        assert!(levels[20..230].iter().all(|l| (0.8..=1.0).contains(l)));
+        assert!(levels[280..490].iter().all(|l| (0.18..0.27).contains(l)));
     }
 
     #[test]

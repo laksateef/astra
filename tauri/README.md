@@ -2,7 +2,7 @@
 
 Astra light avec un cœur en Rust à la place d'Electron. But : lire un morceau et mesurer la
 mémoire avant de décider d'une réécriture complète. L'interface React de `src/renderer` est
-utilisée telle quelle, sans modification.
+utilisée telle quelle ; les corrections qu'elle a reçues valent aussi pour Electron.
 
 ## Organisation
 
@@ -12,6 +12,7 @@ utilisée telle quelle, sans modification.
   d'audio est gardée en mémoire.
 - `src-tauri/src/source.rs` : décodage (symphonia) et conversion de fréquence (rubato).
 - `src-tauri/src/dsp.rs` : volume, gain de piste, égaliseur.
+- `src-tauri/src/usage.rs` : mémoire et processeur affichés dans la barre de titre (Linux).
 - `src-tauri/src/library.rs` : bibliothèque minimale, dans son propre fichier JSON. Elle ne
   touche pas à la bibliothèque d'Astra.
 
@@ -24,7 +25,8 @@ Depuis la racine du dépôt, après `npm ci` :
     tauri/src-tauri/target/release/astra-tauri ~/Musique
 
 Un dossier en argument rejoint la bibliothèque ; un fichier audio est lu aussitôt.
-Si la mémoire ou le processeur s'envolent, essayer avec `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` réduit beaucoup la mémoire sans carte graphique, mais WebKitGTK
+2.52.6 plante alors dès qu'on ouvre les réglages : à réserver aux mesures.
 
 Tests : `cargo test` dans `tauri/src-tauri`.
 
@@ -33,7 +35,7 @@ Tests : `cargo test` dans `tauri/src-tauri`.
 - Audio spatial, multicanal (le 5.1 est réduit en stéréo), limiteur, normalisation du volume
 - Sortie exclusive et bit-perfect : l'interface affiche « exclusive », mais la sortie est partagée
 - Opus, IAMF, Atmos, Subsonic, Jellyfin
-- Forme d'onde, paroles, mini-lecteur, icône de notification
+- Paroles, mini-lecteur, icône de notification
 - Listes de lecture, favoris, notes, statistiques, édition des tags, lecture de la bibliothèque existante
 - Windows et macOS : non testés. Sous Windows, l'adresse des pochettes devra changer.
 
