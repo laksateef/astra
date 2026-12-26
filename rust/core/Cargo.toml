@@ -10,6 +10,7 @@ publish = false
 cpal = "0.16"
 ebur128 = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+karbon-audio = { version = "0.3.9", default-features = false, features = ["wma"] }
 lofty = "0.22"
 realfft = "3"
 rtrb = "0.3"

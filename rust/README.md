@@ -2,7 +2,7 @@
 
 Astra light entièrement en Rust, sans Electron ni vue web.
 
-- `core/` : lecture au fil de l'eau, égaliseur, limiteur, audio spatial (`spatial.rs`), Opus, bibliothèque, favoris et listes de lecture
+- `core/` : lecture au fil de l'eau, égaliseur, limiteur, audio spatial (`spatial.rs`), Opus, WMA, APE et WavPack, bibliothèque, favoris et listes de lecture
   (`collection.rs`), écriture des tags, paroles, mesure de la mémoire.
   Le prototype Tauri (`../tauri`) l'utilise aussi.
 - `app/` : l'interface, avec [Slint](https://slint.dev) (utilisé sous licence GPL-3.0).
@@ -39,6 +39,7 @@ L'audio spatial utilise `core/assets/hrtf.bin`, tiré des mesures SADIE II par `
 - Sortie multicanal (le 5.1 est réduit en stéréo ou placé autour du casque), compensation de délai
 - Position libre de chaque enceinte et profils SOFA de l'audio spatial
 - IAMF, Atmos, Subsonic, Jellyfin
+- Écriture des tags des fichiers WMA
 - Groupes de règles imbriqués et pochettes personnalisées des listes de lecture
 - Traductions, lectures des kanjis et noms des voix dans les paroles XLRC
 - Raccourcis globaux et boutons de souris, graphe de la bibliothèque, contrôle d'intégrité

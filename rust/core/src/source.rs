@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::path::Path;
 
+use karbon_audio::decoder::{self as karbon, AudioDecoder, AudioPlanes, SampleFormat};
 use ebur128::{EbuR128, Mode};
 use rubato::{FftFixedIn, Resampler};
 use serde::{Deserialize, Serialize};
@@ -86,16 +87,79 @@ impl RateConverter {
     }
 }
 
+/// Formats Symphonia does not know, read by karbon-audio.
+const OTHER_FORMATS: [&str; 3] = ["wma", "ape", "wv"];
+
+fn extension(path: &str) -> String {
+    Path::new(path).extension().unwrap_or_default().to_string_lossy().to_lowercase()
+}
+
+enum Reader {
+    Symphonia { format: Box<dyn FormatReader>, decoder: Box<dyn Decoder>, track_id: u32, buffer: Option<SampleBuffer<f32>> },
+    Karbon(Box<dyn AudioDecoder>),
+}
+
+impl Reader {
+    /// Replaces `samples` with the next packet, and returns its channels. `None` at the end.
+    fn next(&mut self, path: &str, samples: &mut Vec<f32>) -> Result<Option<usize>, String> {
+        samples.clear();
+        match self {
+            Self::Symphonia { format, decoder, track_id, buffer } => loop {
+                let packet = match format.next_packet() {
+                    Ok(packet) => packet,
+                    Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+                    Err(e) => return Err(format!("Read failed: {e}")),
+                };
+                if packet.track_id() != *track_id {
+                    continue;
+                }
+                let decoded = match decoder.decode(&packet) {
+                    Ok(decoded) => decoded,
+                    // A damaged packet is skipped, as other players do.
+                    Err(SymphoniaError::DecodeError(e)) => {
+                        eprintln!("[audio] {path}: {e}");
+                        continue;
+                    }
+                    Err(e) => return Err(format!("Decoding failed: {e}")),
+                };
+                let spec = *decoded.spec();
+                let needed = decoded.capacity() * spec.channels.count();
+                if buffer.as_ref().is_none_or(|buffer| buffer.capacity() < needed) {
+                    *buffer = Some(SampleBuffer::new(decoded.capacity() as u64, spec));
+                }
+                let buffer = buffer.as_mut().unwrap();
+                buffer.copy_interleaved_ref(decoded);
+                samples.extend_from_slice(buffer.samples());
+                return Ok(Some(spec.channels.count()));
+            },
+            Self::Karbon(decoder) => {
+                let Some(block) = decoder.next_block().map_err(|e| format!("Decoding failed: {e}"))? else { return Ok(None) };
+                let channels = usize::from(block.spec.channels);
+                match (block.planes, block.spec.format) {
+                    (AudioPlanes::Float(planes), _) => {
+                        (0..block.frames).for_each(|i| samples.extend(planes[..channels].iter().map(|plane| plane[i])));
+                    }
+                    (AudioPlanes::Int(planes), SampleFormat::Int { bits }) => {
+                        let scale = 1.0 / (1u64 << (bits - 1)) as f32;
+                        (0..block.frames).for_each(|i| samples.extend(planes[..channels].iter().map(|plane| plane[i] as f32 * scale)));
+                    }
+                    _ => return Err("Unsupported codec: DSD".into()),
+                }
+                Ok(Some(channels))
+            }
+        }
+    }
+}
+
 pub struct Source {
     pub path: String,
     pub source_rate: u32,
     pub channels: usize,
     pub duration: f64,
     out_rate: u32,
-    format: Box<dyn FormatReader>,
-    decoder: Box<dyn Decoder>,
-    track_id: u32,
-    samples: Option<SampleBuffer<f32>>,
+    reader: Reader,
+    /// The last packet, interleaved.
+    samples: Vec<f32>,
     stereo: Vec<f32>,
     converter: Option<RateConverter>,
     room: Room,
@@ -107,11 +171,15 @@ pub struct Source {
 
 impl Source {
     pub fn open(path: &str) -> Result<Self, String> {
+        if OTHER_FORMATS.contains(&extension(path).as_str()) {
+            let options = karbon::DecoderOptions::default();
+            let decoder = karbon::open_audio_decoder(path, options).map_err(|e| format!("Unsupported file: {e}"))?;
+            let spec = decoder.spec();
+            return Ok(Self::new(path, spec.sample_rate, spec.channels.into(), decoder.estimated_total_frames(), Reader::Karbon(decoder)));
+        }
         let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
         let mut hint = Hint::new();
-        if let Some(extension) = Path::new(path).extension().and_then(|e| e.to_str()) {
-            hint.with_extension(extension);
-        }
+        hint.with_extension(&extension(path));
         let format = symphonia::default::get_probe()
             .format(
                 &hint,
@@ -131,23 +199,27 @@ impl Source {
         let decoder = codecs()
             .make(params, &DecoderOptions::default())
             .map_err(|e| format!("Unsupported codec: {e}"))?;
-        Ok(Self {
+        let (channels, frames, track_id) = (params.channels.map_or(2, |c| c.count()), params.n_frames, track.id);
+        let reader = Reader::Symphonia { format, decoder, track_id, buffer: None };
+        Ok(Self::new(path, source_rate, channels, frames, reader))
+    }
+
+    fn new(path: &str, source_rate: u32, channels: usize, frames: Option<u64>, reader: Reader) -> Self {
+        Self {
             path: path.to_string(),
             source_rate,
-            channels: params.channels.map_or(2, |c| c.count()),
-            duration: params.n_frames.map_or(0.0, |frames| frames as f64 / f64::from(source_rate)),
+            channels,
+            duration: frames.map_or(0.0, |frames| frames as f64 / f64::from(source_rate)),
             out_rate: source_rate,
-            track_id: track.id,
-            decoder,
-            samples: None,
+            reader,
+            samples: Vec::new(),
             stereo: Vec::new(),
             converter: None,
             room: Room::default(),
             spatial: None,
             seek_skip: 0,
             finished: false,
-            format,
-        })
+        }
     }
 
     pub fn set_output_rate(&mut self, rate: u32) -> Result<(), String> {
@@ -167,13 +239,20 @@ impl Source {
     }
 
     pub fn seek(&mut self, seconds: f64) -> Result<(), String> {
-        let landed = self
-            .format
-            .seek(SeekMode::Accurate, SeekTo::Time { time: Time::from(seconds), track_id: Some(self.track_id) })
-            .map_err(|e| format!("Seek failed: {e}"))?;
-        self.decoder.reset();
+        self.seek_skip = match &mut self.reader {
+            Reader::Symphonia { format, decoder, track_id, .. } => {
+                let to = SeekTo::Time { time: Time::from(seconds), track_id: Some(*track_id) };
+                let landed = format.seek(SeekMode::Accurate, to).map_err(|e| format!("Seek failed: {e}"))?;
+                decoder.reset();
+                landed.required_ts.saturating_sub(landed.actual_ts)
+            }
+            Reader::Karbon(decoder) => {
+                let frame = (seconds * f64::from(self.source_rate)) as u64;
+                let landed = decoder.seek(frame).map_err(|e| format!("Seek failed: {e}"))?;
+                frame.saturating_sub(landed)
+            }
+        };
         self.spatial = None;
-        self.seek_skip = landed.required_ts.saturating_sub(landed.actual_ts);
         self.finished = false;
         self.set_output_rate(self.out_rate)
     }
@@ -181,48 +260,24 @@ impl Source {
     /// Appends the next decoded packet to `out`. Returns false once the file is exhausted.
     pub fn read(&mut self, out: &mut Vec<f32>) -> Result<bool, String> {
         while !self.finished {
-            let packet = match self.format.next_packet() {
-                Ok(packet) => packet,
-                Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                    self.finished = true;
-                    self.stereo.clear();
-                    if let Some(spatial) = &mut self.spatial {
-                        spatial.finish(&mut self.stereo);
-                    }
-                    self.deliver(out)?;
-                    if let Some(converter) = &mut self.converter {
-                        converter.finish(self.source_rate, self.out_rate, out)?;
-                    }
-                    return Ok(true);
+            let Some(channels) = self.reader.next(&self.path, &mut self.samples)? else {
+                self.finished = true;
+                self.stereo.clear();
+                if let Some(spatial) = &mut self.spatial {
+                    spatial.finish(&mut self.stereo);
                 }
-                Err(e) => return Err(format!("Read failed: {e}")),
-            };
-            if packet.track_id() != self.track_id {
-                continue;
-            }
-            let decoded = match self.decoder.decode(&packet) {
-                Ok(decoded) => decoded,
-                // A damaged packet is skipped, as other players do.
-                Err(SymphoniaError::DecodeError(e)) => {
-                    eprintln!("[audio] {}: {e}", self.path);
-                    continue;
+                self.deliver(out)?;
+                if let Some(converter) = &mut self.converter {
+                    converter.finish(self.source_rate, self.out_rate, out)?;
                 }
-                Err(e) => return Err(format!("Decoding failed: {e}")),
+                return Ok(true);
             };
-            let spec = *decoded.spec();
-            let needed = decoded.capacity() * spec.channels.count();
-            if self.samples.as_ref().is_none_or(|buffer| buffer.capacity() < needed) {
-                self.samples = Some(SampleBuffer::new(decoded.capacity() as u64, spec));
-            }
-            let samples = self.samples.as_mut().unwrap();
-            samples.copy_interleaved_ref(decoded);
-
-            self.channels = spec.channels.count();
-            let frames = samples.samples().len() / self.channels;
+            self.channels = channels;
+            let frames = self.samples.len() / self.channels;
             let skip = (self.seek_skip).min(frames as u64) as usize;
             self.seek_skip -= skip as u64;
             self.stereo.clear();
-            let heard = &samples.samples()[skip * self.channels..];
+            let heard = &self.samples[skip * self.channels..];
             if self.spatial.as_ref().is_none_or(|spatial| !spatial.matches(self.channels)) {
                 self.spatial = Spatializer::new(self.room, self.source_rate, self.channels);
             }
