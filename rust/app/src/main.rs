@@ -3,6 +3,8 @@
 mod app;
 mod art;
 #[cfg(target_os = "linux")]
+mod launcher;
+#[cfg(target_os = "linux")]
 mod media;
 mod queue;
 mod settings;
@@ -31,6 +33,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = user_dir("XDG_DATA_HOME", ".local/share");
     let cache_dir = user_dir("XDG_CACHE_HOME", ".cache");
     std::fs::create_dir_all(&data_dir)?;
+    #[cfg(target_os = "linux")]
+    launcher::install(&data_dir);
     let arguments = std::env::args_os().skip(1).filter_map(|argument| std::fs::canonicalize(argument).ok()).collect();
     app::App::start(data_dir, cache_dir, arguments)?.run()?;
     Ok(())

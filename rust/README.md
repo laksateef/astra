@@ -29,6 +29,9 @@ graphique. `SLINT_BACKEND=winit-femtovg` utilise OpenGL.
 Les raccourcis clavier se choisissent dans les réglages.
 Une infobulle explique chaque bouton quand le pointeur y reste 0,6 seconde.
 
+Au lancement, Astra écrit son entrée de menu dans `~/.local/share/applications/io.github.laksateef.astra.desktop` :
+sous Wayland, la barre des tâches y prend l'icône.
+
 Favoris, notes, compteurs, listes et paroles écrites dans l'éditeur sont dans `collection.json`, l'historique d'écoute dans
 `history.jsonl`, à côté de la bibliothèque.
 

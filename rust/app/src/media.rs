@@ -61,6 +61,7 @@ fn seconds(time: Time) -> f64 {
 async fn serve(ask: impl Fn(Request) + Clone + 'static, updates: Receiver<Update>) -> mpris_server::zbus::Result<()> {
     let player = Player::builder("astra")
         .identity("Astra")
+        .desktop_entry(crate::launcher::ID)
         .can_play(true)
         .can_pause(true)
         .can_go_next(true)

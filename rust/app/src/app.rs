@@ -157,6 +157,9 @@ fn draw_waveform(levels: &[f32], width: u32, height: u32, scale: f32) -> Image {
 impl App {
     pub fn start(data_dir: PathBuf, cache_dir: PathBuf, arguments: Vec<PathBuf>) -> Result<Rc<Self>, slint::PlatformError> {
         let window = MainWindow::new()?;
+        // The first window has set up what this needs, whatever SLINT_BACKEND says.
+        #[cfg(target_os = "linux")]
+        slint::set_xdg_app_id(crate::launcher::ID)?;
         let library = Arc::new(Library::open(&data_dir, &cache_dir));
         let settings = Settings::open(&data_dir.join("native.json"));
 

@@ -28,7 +28,7 @@ component TitleBar inherits Rectangle {
         padding-left: 14px;
         padding-right: 6px;
         spacing: 8px;
-        Image { y: 11px; width: 14px; height: 14px; source: @image-url("icons/logo.svg"); }
+        Image { y: 11px; width: 14px; height: 14px; source: @image-url("icons/logo.svg"); colorize: Theme.accent; }
         Mono { text: "ASTRA"; color: Theme.secondary; letter-spacing: 1.5px; }
         Label {
             horizontal-stretch: 1;
@@ -249,7 +249,7 @@ component Transport inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "Astra";
-    icon: @image-url("icons/logo.svg");
+    icon: @image-url("icons/astra.png");
     no-frame: true;
     resize-border-width: 5px;
     preferred-width: 1280px;
@@ -314,7 +314,7 @@ export component MainWindow inherits Window {
 
 export component MiniWindow inherits Window {
     title: "Astra Mini Player";
-    icon: @image-url("icons/logo.svg");
+    icon: @image-url("icons/astra.png");
     no-frame: true;
     always-on-top: Frame.pinned;
     resize-border-width: 4px;
@@ -383,7 +383,7 @@ export component MiniWindow inherits Window {
 /// Only the lyrics, to keep beside other windows.
 export component LyricsWindow inherits Window {
     title: "Astra Lyrics";
-    icon: @image-url("icons/logo.svg");
+    icon: @image-url("icons/astra.png");
     preferred-width: 520px;
     preferred-height: 640px;
     min-width: 280px;
