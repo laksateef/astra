@@ -12,7 +12,6 @@ import FullscreenMode from './components/layout/FullscreenMode'
 import QuickLaunchPalette from './components/layout/QuickLaunchPalette'
 import DecodeFallbackCue from './components/layout/DecodeFallbackCue'
 import OutputDelayCue from './components/layout/OutputDelayCue'
-import UpdateAvailableCue from './components/layout/UpdateAvailableCue'
 import AssociatedOpenCue from './components/layout/AssociatedOpenCue'
 import BitPerfectFormatFailureDialog from './components/layout/BitPerfectFormatFailureDialog'
 import LibraryIntegrityPanel from './components/library/LibraryIntegrityPanel'
@@ -24,7 +23,6 @@ import { useLibraryStore } from './stores/libraryStore'
 import { useRatingsStore } from './stores/ratingsStore'
 import { useAudioSettingsStore } from './stores/audioSettingsStore'
 import { useThemeStore } from './stores/themeStore'
-import { useUpdateStore } from './stores/updateStore'
 import { useLyricsStore } from './stores/lyricsStore'
 import { useSubsonicSettingsStore } from './stores/subsonicSettingsStore'
 import { useJellyfinSettingsStore } from './stores/jellyfinSettingsStore'
@@ -259,10 +257,6 @@ function App() {
       }
     })()
 
-    const updatesStore = useUpdateStore.getState()
-    if (updatesStore.autoCheckEnabled) {
-      void updatesStore.checkForUpdates()
-    }
     const unsubscribeFileCreatedAtBackfill = window.electronAPI.library.onFileCreatedAtBackfillComplete(() => {
       void useLibraryStore.getState().loadLibrary()
     })
@@ -323,7 +317,6 @@ function App() {
         <DecodeFallbackCue />
         <OutputDelayCue />
         <AssociatedOpenCue />
-        <UpdateAvailableCue />
         <BitPerfectFormatFailureDialog />
         <QuickLaunchPalette />
         <LibraryIntegrityPanel />

@@ -504,20 +504,6 @@ export interface AppPerformanceStats {
 export type MainProcessMemoryStats = MemoryDiagnosticsProcessMemoryStats
 export type RendererMemoryStats = MemoryDiagnosticsRendererMemoryStats
 
-export type UpdateCheckStatus = 'up-to-date' | 'update-available' | 'error'
-
-export interface UpdateCheckResult {
-  status: UpdateCheckStatus
-  updateAvailable: boolean
-  currentVersion: string
-  latestTag: string | null
-  latestVersion: string | null
-  releaseName: string | null
-  releaseUrl: string
-  checkedAt: number
-  message: string
-}
-
 // Load Native Module
 let nativeAddon: NativeAudioAddonModule | null = null
 let nativeAddonLoadError: string | null = null
@@ -895,11 +881,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('library-diagnostics:status', handler)
       return () => ipcRenderer.removeListener('library-diagnostics:status', handler)
     }
-  },
-
-  updates: {
-    checkForUpdates: (): Promise<UpdateCheckResult> => ipcRenderer.invoke('updates:check'),
-    openReleasesPage: (releaseUrl?: string) => ipcRenderer.invoke('updates:openReleasesPage', releaseUrl)
   },
 
   theme: {
@@ -1495,10 +1476,6 @@ declare global {
         revealPreviousLog: () => Promise<boolean>
         logRendererTiming: (timing: LibraryDiagnosticsRendererTimingEvent) => Promise<boolean>
         onStatus: (callback: (status: LibraryDiagnosticsStatus) => void) => () => void
-      }
-      updates: {
-        checkForUpdates: () => Promise<UpdateCheckResult>
-        openReleasesPage: (releaseUrl?: string) => Promise<boolean>
       }
       theme: {
         setRuntimeIconDataUrl: (payload: string | RuntimeIconImageSetPayload) => void

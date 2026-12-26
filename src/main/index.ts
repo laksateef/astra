@@ -72,7 +72,6 @@ import type {
   RemoteStreamInfo,
   RemoteStreamSourceType
 } from '../types/remoteStream'
-import { checkForUpdates, RELEASES_PAGE_URL } from './services/updates'
 import { LyricsService } from './services/lyrics'
 import { MemoryDiagnosticsService } from './services/memoryDiagnostics'
 import { LibraryDiagnosticsService } from './services/libraryDiagnostics'
@@ -477,8 +476,6 @@ const CARD_ARTWORK_MAX_EDGE_PX = 320
 const TRACKLIST_THUMB_JPEG_QUALITY = 78
 const CARD_ARTWORK_JPEG_QUALITY = 84
 const ARTWORK_THUMB_CACHE_VERSION = 'v2'
-const RELEASES_URL_HOSTNAME = 'github.com'
-const RELEASES_URL_PATH_PREFIX = '/boof2015/astra/releases'
 const MEMORY_DIAGNOSTICS_ENABLED_META_KEY = 'memory_diagnostics_enabled_v1'
 const MEMORY_DIAGNOSTICS_SAMPLE_INTERVAL_MS = 15_000
 const LIBRARY_DIAGNOSTICS_ENABLED_META_KEY = 'library_diagnostics_enabled_v1'
@@ -811,40 +808,6 @@ function loadMainProcessEnvLocal(): void {
 }
 
 loadMainProcessEnvLocal()
-
-function resolveSafeReleaseUrl(candidateUrl: unknown): string {
-  if (typeof candidateUrl !== 'string') {
-    return RELEASES_PAGE_URL
-  }
-
-  const trimmed = candidateUrl.trim()
-  if (trimmed.length === 0) {
-    return RELEASES_PAGE_URL
-  }
-
-  try {
-    const parsedUrl = new URL(trimmed)
-    const normalizedPath = parsedUrl.pathname.replace(/\/+$/, '').toLowerCase()
-    const isPathAllowed = normalizedPath === RELEASES_URL_PATH_PREFIX
-      || normalizedPath.startsWith(`${RELEASES_URL_PATH_PREFIX}/`)
-
-    if (parsedUrl.protocol !== 'https:') {
-      return RELEASES_PAGE_URL
-    }
-    if (parsedUrl.hostname.toLowerCase() !== RELEASES_URL_HOSTNAME) {
-      return RELEASES_PAGE_URL
-    }
-    if (parsedUrl.port.length > 0) {
-      return RELEASES_PAGE_URL
-    }
-    if (!isPathAllowed) {
-      return RELEASES_PAGE_URL
-    }
-    return parsedUrl.toString()
-  } catch {
-    return RELEASES_PAGE_URL
-  }
-}
 
 function sendMiniPlayerCommand(command: MiniPlayerCommand): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -4137,16 +4100,6 @@ ipcMain.handle('library-diagnostics:logRendererTiming', async (_event, rawValue:
     stepRequestCount: timing.stepRequestCount,
     stepResultCount: timing.stepResultCount
   }, timing.runId)
-})
-
-ipcMain.handle('updates:check', async () => {
-  return checkForUpdates(app.getVersion())
-})
-
-ipcMain.handle('updates:openReleasesPage', async (_event, releaseUrl: unknown) => {
-  const targetUrl = resolveSafeReleaseUrl(releaseUrl)
-  await shell.openExternal(targetUrl)
-  return true
 })
 
 ipcMain.on('theme:setRuntimeIconDataUrl', (_event, payload: unknown) => {

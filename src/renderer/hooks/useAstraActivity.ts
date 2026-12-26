@@ -7,7 +7,6 @@ import { useLyricsStore } from '../stores/lyricsStore'
 import { useMetadataEditorStore } from '../stores/metadataEditorStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { useSubsonicSettingsStore } from '../stores/subsonicSettingsStore'
-import { useUpdateStore } from '../stores/updateStore'
 import {
   ASTRA_ACTIVITY_STATE_NOTES,
   resolveAstraActivityEvent,
@@ -53,7 +52,6 @@ export function useAstraActivity(): AstraActivitySnapshot {
     || Boolean(state.status?.sources.some((source) => source.status === 'error' || Boolean(source.error)))
   ))
 
-  const updateError = useUpdateStore((state) => state.checkState === 'error')
 
   const [eventPulse, setEventPulse] = useState<AstraActivityPulse | null>(null)
   const previousEventFlagsRef = useRef<AstraActivityEventFlags>(EMPTY_EVENT_FLAGS)
@@ -90,7 +88,6 @@ export function useAstraActivity(): AstraActivitySnapshot {
       || metadataFailed
       || subsonicError
       || jellyfinError
-      || updateError
     ),
   }), [
     integrityError,
@@ -99,7 +96,6 @@ export function useAstraActivity(): AstraActivitySnapshot {
     metadataFailed,
     metadataSaving,
     subsonicError,
-    updateError,
   ])
 
   useEffect(() => {

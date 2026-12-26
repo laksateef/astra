@@ -14,7 +14,7 @@ A desktop music player for people who still have a music library. This is a trim
 
 Astra plays your local music - FLACs, MP3s, whatever your collection looks like. It has a native C++ DSP engine, a parametric EQ, Dolby Atmos decoding, and a UI that adapts to your music. No telemetry, no accounts, no streaming.
 
-Compared with the original, this version leaves out Parallax multi-room playback, the phone remote and companion API, the visualizers and their pop-out windows, the home page, scrobbling, Discord Rich Presence, track share images, controller support, settings transfer between machines, and the macOS notch player.
+Compared with the original, this version leaves out Parallax multi-room playback, the phone remote and companion API, the visualizers and their pop-out windows, the home page, scrobbling, Discord Rich Presence, track share images, controller support, settings transfer between machines, the update alert, and the macOS notch player.
 
 ## Playback
 

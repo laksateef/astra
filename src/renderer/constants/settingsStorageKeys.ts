@@ -40,7 +40,6 @@ export const GLOBAL_INPUT_BINDINGS_STORAGE_KEY = 'astra-global-input-bindings-v1
 
 
 export const LYRICS_DISPLAY_SETTINGS_STORAGE_KEY = 'astra-lyrics-display-settings-v1'
-export const UPDATES_AUTO_CHECK_STORAGE_KEY = 'astra-updates-auto-check-enabled'
 export const LIBRARY_GRAPH_ENABLED_STORAGE_KEY = 'astra-experimental-library-graph-enabled-v1'
 export const LISTENING_STATS_ENABLED_STORAGE_KEY = 'astra-experimental-listening-stats-enabled-v1'
 export const LIBRARY_INTEGRITY_ENABLED_STORAGE_KEY = 'astra-experimental-library-integrity-enabled-v1'

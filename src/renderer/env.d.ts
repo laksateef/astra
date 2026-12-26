@@ -282,20 +282,6 @@ declare global {
                 logRendererTiming: (timing: LibraryDiagnosticsRendererTimingEvent) => Promise<boolean>
                 onStatus: (callback: (status: LibraryDiagnosticsStatus) => void) => () => void
             }
-            updates: {
-                checkForUpdates: () => Promise<{
-                    status: 'up-to-date' | 'update-available' | 'error'
-                    updateAvailable: boolean
-                    currentVersion: string
-                    latestTag: string | null
-                    latestVersion: string | null
-                    releaseName: string | null
-                    releaseUrl: string
-                    checkedAt: number
-                    message: string
-                }>
-                openReleasesPage: (releaseUrl?: string) => Promise<boolean>
-            }
             theme: {
                 setRuntimeIconDataUrl: (payload: string | RuntimeIconImageSetPayload) => void
             }

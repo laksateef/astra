@@ -77,7 +77,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'info',
     label: 'Info',
-    keywords: ['version', 'updates', 'license', 'support', 'ko-fi', 'about', 'changelog']
+    keywords: ['version', 'license', 'support', 'ko-fi', 'about', 'changelog']
   },
   {
     id: 'developer',

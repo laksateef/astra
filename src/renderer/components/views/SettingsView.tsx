@@ -29,7 +29,6 @@ import {
 } from '../../stores/audioSettingsStore'
 import { useLyricsStore } from '../../stores/lyricsStore'
 import { useLyricsDisplaySettingsStore } from '../../stores/lyricsDisplaySettingsStore'
-import { useUpdateStore } from '../../stores/updateStore'
 import { useDiagnosticsStore } from '../../stores/diagnosticsStore'
 import { useLibraryDiagnosticsStore } from '../../stores/libraryDiagnosticsStore'
 import { useGraphStore } from '../../stores/graphStore'
@@ -327,18 +326,6 @@ export default function SettingsView() {
   const setLyricsTranslationsEnabled = useLyricsDisplaySettingsStore((state) => state.setTranslationsEnabled)
   const setLyricsTranslationLanguagePriority = useLyricsDisplaySettingsStore((state) => state.setTranslationLanguagePriority)
   const setLyricsVoiceLabelsEnabled = useLyricsDisplaySettingsStore((state) => state.setVoiceLabelsEnabled)
-  const {
-    autoCheckEnabled,
-    checkState: updateCheckState,
-    statusMessage: updateStatusMessage,
-    updateAvailable,
-    latestTag,
-    releaseName,
-    lastCheckedAt,
-    setAutoCheckEnabled,
-    checkForUpdates,
-    openReleasesPage,
-  } = useUpdateStore()
   const {
     status: diagnosticsStatus,
     isLoading: diagnosticsIsLoading,
@@ -800,16 +787,6 @@ export default function SettingsView() {
 
   const pendingReset = pendingResetId ? (resetActionMap.get(pendingResetId) ?? null) : null
   const isAnyResetRunning = Object.values(resetStatuses).some((status) => status.state === 'running')
-  const updateStatusTone = updateCheckState === 'update-available'
-    ? 'available'
-    : updateCheckState === 'error'
-      ? 'error'
-      : updateCheckState === 'checking'
-        ? 'checking'
-        : 'default'
-  const lastCheckedLabel = lastCheckedAt
-    ? new Date(lastCheckedAt).toLocaleString()
-    : 'No update checks have run yet.'
   const lyricsEnabled = lyricsStatus?.enabled ?? false
   const lyricsStatusLabel = lyricsStatus?.statusMessage ?? 'Loading lyrics status...'
   const lyricsResolvedError = lyricsErrorMessage || (lyricsStatus?.lastError ?? '')
@@ -2125,7 +2102,7 @@ export default function SettingsView() {
             </div>
             <div className="settings-cards">
               <div className="settings-card">
-                <div className="settings-card-label">Updates</div>
+                <div className="settings-card-label">Version</div>
                 <div className="settings-grid">
                   <div className="settings-field">
                     <span className="settings-field-label">App Version</span>
@@ -2151,53 +2128,12 @@ export default function SettingsView() {
                       )}
                     </div>
                   </div>
-                  <div className="settings-fields-row">
-                    <div className="settings-field settings-field-inline">
-                      <span className="settings-field-label">Auto-check on Startup</span>
-                      <button
-                        className={`settings-toggle ${autoCheckEnabled ? 'active' : ''}`}
-                        onClick={() => setAutoCheckEnabled(!autoCheckEnabled)}
-                      >
-                        {autoCheckEnabled ? 'Enabled' : 'Disabled'}
-                      </button>
-                    </div>
-                    <div className="settings-field settings-field-inline">
-                      <span className="settings-field-label">Check for Updates</span>
-                      <button
-                        className="settings-btn settings-btn-primary"
-                        onClick={() => void checkForUpdates()}
-                        disabled={updateCheckState === 'checking'}
-                      >
-                        {updateCheckState === 'checking' ? 'Checking...' : 'Check Now'}
-                      </button>
-                    </div>
-                    <div className="settings-field settings-field-inline">
-                      <span className="settings-field-label">Download</span>
-                      <button
-                        className="settings-btn"
-                        onClick={() => void openReleasesPage()}
-                      >
-                        Open Releases
-                      </button>
-                    </div>
-                  </div>
                 </div>
                 {infoFeedback && (
                   <p className={`settings-note ${infoFeedbackTone === 'success' ? 'settings-note-success' : 'settings-note-error'}`}>
                     {infoFeedback}
                   </p>
                 )}
-                <p className={`settings-note settings-update-status settings-update-status-${updateStatusTone}`}>
-                  {updateStatusMessage}
-                </p>
-                {updateAvailable && latestTag && (
-                  <p className="settings-note settings-update-meta">
-                    Latest release: {latestTag}{releaseName ? ` (${releaseName})` : ''}
-                  </p>
-                )}
-                <p className="settings-note settings-update-meta">
-                  {lastCheckedAt ? `Last checked: ${lastCheckedLabel}` : lastCheckedLabel}
-                </p>
               </div>
             </div>
             <div className="settings-info-panels">
