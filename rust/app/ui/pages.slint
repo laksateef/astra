@@ -288,6 +288,67 @@ export component StatsPage inherits ScrollView {
     }
 }
 
+/// The shape of the playing track, to move in it. Its picture is drawn for the size of one of
+/// them at a time.
+export component Waveform inherits Rectangle {
+    /// The one on screen: full screen covers that of the window.
+    in property <bool> live: true;
+    function fit() { if root.live { Player.waveform-size(bars.width, bars.height); } }
+    changed live => { root.fit(); }
+    property <float> shown: seek.pressed ? clamp(seek.mouse-x / seek.width, 0, 1)
+        : Player.duration > 0 ? clamp(Player.position / Player.duration, 0, 1) : 0;
+    accessible-role: slider;
+    accessible-label: "Seek";
+    accessible-value: root.shown;
+
+    bars := Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        changed width => { root.fit(); }
+        changed height => { root.fit(); }
+        init => { root.fit(); }
+        if Player.waveform.width > 0: Image {
+            width: 100%;
+            height: 100%;
+            source: Player.waveform;
+            image-fit: fill;
+            colorize: Theme.tint.with-alpha(0.23);
+        }
+        if Player.waveform.width > 0: Rectangle {
+            x: 0;
+            width: root.shown * root.width;
+            height: 100%;
+            clip: true;
+            Image {
+                x: 0;
+                width: root.width;
+                height: root.height;
+                source: Player.waveform;
+                image-fit: fill;
+                colorize: Theme.accent;
+            }
+        }
+        if Player.waveform.width == 0: Rectangle {
+            height: 3px;
+            border-radius: 1.5px;
+            background: Theme.tint.with-alpha(0.17);
+            Rectangle { x: 0; width: root.shown * root.width; border-radius: 1.5px; background: Theme.accent; }
+        }
+        if Player.has-track: Rectangle {
+            x: clamp(root.shown * root.width, 0px, root.width - 2px);
+            width: 2px;
+            background: Theme.tint;
+        }
+    }
+    seek := TouchArea {
+        enabled: Player.has-track;
+        mouse-cursor: pointer;
+        clicked => { Player.seek(clamp(self.mouse-x / self.width, 0, 1)); }
+    }
+}
+
 export component FullscreenPage inherits Rectangle {
     property <length> side: min(root.width * 0.38, root.height * 0.52);
     background: Theme.background;
@@ -314,16 +375,10 @@ export component FullscreenPage inherits Rectangle {
             if Words.lines.length > 0 || Words.plain != "": LyricsView { width: root.width * 0.46; font-size: 26px; }
         }
         HorizontalLayout {
-            height: 20px;
+            height: 72px;
             spacing: 14px;
             Mono { width: 50px; text: Player.elapsed; horizontal-alignment: right; }
-            Slider {
-                horizontal-stretch: 1;
-                label: "Seek";
-                enabled: Player.has-track;
-                value: Player.duration > 0 ? clamp(Player.position / Player.duration, 0, 1) : 0;
-                moved(value) => { Player.seek(value); }
-            }
+            Waveform { horizontal-stretch: 1; }
             Mono { width: 50px; text: "-" + Player.remaining; }
         }
         HorizontalLayout {

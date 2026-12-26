@@ -2,7 +2,7 @@ import { Palette } from "std-widgets.slint";
 import { Theme, Label, Mono, HintLayer, IconButton, PlayButton, Slider, ScrollingText, Cover, Stars, Heart } from "widgets.slint";
 import { Player, Shelf, Words, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts } from "state.slint";
 import { LibraryPage } from "library.slint";
-import { LyricsPage, LyricsView, QueuePanel, InfoPanel, StatsPage, FullscreenPage, SettingsPage } from "pages.slint";
+import { LyricsPage, LyricsView, QueuePanel, InfoPanel, StatsPage, Waveform, FullscreenPage, SettingsPage } from "pages.slint";
 import { DialogLayer, FinderLayer } from "dialogs.slint";
 
 export { Theme, Player, Shelf, Words, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts }
@@ -112,60 +112,6 @@ component SideBar inherits Rectangle {
     }
 }
 
-component Waveform inherits Rectangle {
-    property <float> shown: seek.pressed ? clamp(seek.mouse-x / seek.width, 0, 1)
-        : Player.duration > 0 ? clamp(Player.position / Player.duration, 0, 1) : 0;
-    accessible-role: slider;
-    accessible-label: "Seek";
-    accessible-value: root.shown;
-
-    bars := Rectangle {
-        x: 0;
-        y: 0;
-        width: 100%;
-        height: 100%;
-        changed width => { Player.waveform-size(self.width, self.height); }
-        init => { Player.waveform-size(self.width, self.height); }
-        if Player.waveform.width > 0: Image {
-            width: 100%;
-            height: 100%;
-            source: Player.waveform;
-            image-fit: fill;
-            colorize: Theme.tint.with-alpha(0.23);
-        }
-        if Player.waveform.width > 0: Rectangle {
-            x: 0;
-            width: root.shown * root.width;
-            height: 100%;
-            clip: true;
-            Image {
-                x: 0;
-                width: root.width;
-                height: root.height;
-                source: Player.waveform;
-                image-fit: fill;
-                colorize: Theme.accent;
-            }
-        }
-        if Player.waveform.width == 0: Rectangle {
-            height: 3px;
-            border-radius: 1.5px;
-            background: Theme.tint.with-alpha(0.17);
-            Rectangle { x: 0; width: root.shown * root.width; border-radius: 1.5px; background: Theme.accent; }
-        }
-        if Player.has-track: Rectangle {
-            x: clamp(root.shown * root.width, 0px, root.width - 2px);
-            width: 2px;
-            background: Theme.tint;
-        }
-    }
-    seek := TouchArea {
-        enabled: Player.has-track;
-        mouse-cursor: pointer;
-        clicked => { Player.seek(clamp(self.mouse-x / self.width, 0, 1)); }
-    }
-}
-
 component Transport inherits Rectangle {
     height: 104px;
     background: Theme.chrome;
@@ -217,7 +163,7 @@ component Transport inherits Rectangle {
             }
         }
         Mono { text: Player.elapsed; width: 44px; horizontal-alignment: right; }
-        Waveform { horizontal-stretch: 1; min-width: 80px; y: 23px; height: 58px; }
+        Waveform { live: !Player.fullscreen; horizontal-stretch: 1; min-width: 80px; y: 23px; height: 58px; }
         Mono { text: "-" + Player.remaining; width: 50px; }
         HorizontalLayout {
             spacing: 2px;
