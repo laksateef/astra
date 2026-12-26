@@ -1,51 +1,112 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, Label, Mono, IconButton, Button, Tab as TabButton, SearchField, Cover } from "widgets.slint";
-import { Shelf, Tab, Sort, TrackRow, Group, Player } from "state.slint";
+import { Theme, Label, Mono, IconButton, Button, PlayButton, Tab as TabButton, SearchField, Cover, Stars, Heart } from "widgets.slint";
+import { Shelf, Tab, Sort, GroupSort, DetailKind, TrackRow, Group, Player, Status } from "state.slint";
 
 component Heading inherits TouchArea {
     in property <string> text;
     in property <Sort> sort;
     in property <TextHorizontalAlignment> align: left;
+    property <bool> active: Shelf.sort == root.sort && (!Shelf.detail-open || Shelf.detail-sorted);
     mouse-cursor: pointer;
     clicked => { Shelf.sort-by(root.sort); }
     Mono {
         width: 100%;
         height: 100%;
-        text: root.text + (Shelf.sort == root.sort ? (Shelf.descending ? " ↑" : " ↓") : "");
-        color: Shelf.sort == root.sort ? Theme.text : Theme.tertiary;
+        text: root.text + (root.active ? (Shelf.descending ? " ↑" : " ↓") : "");
+        color: root.active ? Theme.text : Theme.tertiary;
         horizontal-alignment: root.align;
     }
 }
 
 export component TrackLine inherits Rectangle {
     in property <TrackRow> track;
+    in property <int> index;
+    /// In the queue panel, where the actions are about the queue.
     in property <bool> compact;
+    in property <bool> movable;
     in property <length> name-width;
     callback activated();
-    callback play-next();
-    callback enqueue();
-    callback remove();
+    callback move-to(int);
+
+    /// Rows between this one and the place it is being dragged to.
+    property <int> steps;
 
     height: 48px;
-    background: root.track.playing ? Theme.accent.with-alpha(0.1) : area.has-hover ? #ffffff0c : transparent;
+    background: root.track.selected ? Theme.accent.with-alpha(0.2)
+        : root.track.playing ? Theme.accent.with-alpha(0.1)
+        : area.has-hover ? Theme.tint.with-alpha(0.05) : transparent;
     accessible-role: list-item;
     accessible-label: root.track.title + ", " + root.track.artist;
     accessible-action-default => { root.activated(); }
 
-    menu := ContextMenuArea {
+    ContextMenuArea {
         Menu {
             MenuItem { title: "Play"; activated => { root.activated(); } }
-            if !root.compact: MenuItem { title: "Play next"; activated => { root.play-next(); } }
-            if !root.compact: MenuItem { title: "Add to queue"; activated => { root.enqueue(); } }
-            if root.compact: MenuItem { title: "Remove from queue"; activated => { root.remove(); } }
+            if !root.compact: MenuItem { title: "Play next"; activated => { Shelf.play-next(root.index); } }
+            if !root.compact: MenuItem { title: "Add to queue"; activated => { Shelf.enqueue(root.index); } }
+            if root.compact: MenuItem { title: "Remove from queue"; activated => { Shelf.queue-remove(root.index); } }
+            if !root.compact: MenuSeparator { }
+            if !root.compact: MenuItem {
+                title: root.track.favorite ? "Remove from favorites" : "Add to favorites";
+                activated => { Shelf.favorite(root.index); }
+            }
+            if !root.compact: Menu {
+                title: "Rate";
+                for stars in 5: MenuItem {
+                    title: stars == 0 ? "1 star" : (stars + 1) + " stars";
+                    activated => { Shelf.rate(root.index, stars + 1); }
+                }
+                MenuItem { title: "No rating"; activated => { Shelf.rate(root.index, 0); } }
+            }
+            if !root.compact: Menu {
+                title: "Add to playlist";
+                MenuItem { title: "New playlist…"; activated => { Shelf.add-to-playlist(root.index, -1); } }
+                for name[place] in Shelf.playlists: MenuItem {
+                    title: name;
+                    activated => { Shelf.add-to-playlist(root.index, place); }
+                }
+            }
+            if !root.compact && Shelf.detail-open && Shelf.detail-kind == DetailKind.playlist: MenuItem {
+                title: "Remove from this playlist";
+                activated => { Shelf.take-from-playlist(root.index); }
+            }
+            if !root.compact: MenuSeparator { }
+            if !root.compact: MenuItem { title: "Go to album"; activated => { Shelf.open-album(root.index); } }
+            if !root.compact: MenuItem { title: "Go to artist"; activated => { Shelf.open-artist(root.index); } }
+            if !root.compact: MenuItem { title: "Edit tags…"; activated => { Shelf.edit-tags(root.index); } }
+            if !root.compact: MenuItem { title: "Show in folder"; activated => { Shelf.show-file(root.index); } }
         }
         area := TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && !root.compact {
+                    if event.button == PointerEventButton.left {
+                        Shelf.select(root.index, event.modifiers.control, event.modifiers.shift);
+                    } else if event.button == PointerEventButton.right && !root.track.selected {
+                        Shelf.select(root.index, false, false);
+                    }
+                }
+                if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.steps != 0 {
+                    let landing = root.index + root.steps;
+                    root.steps = 0;
+                    root.move-to(landing);
+                }
+                if event.kind == PointerEventKind.cancel { root.steps = 0; }
+            }
+            moved => {
+                if root.movable { root.steps = round((self.mouse-y - self.pressed-y) / root.height); }
+            }
             double-clicked => { root.activated(); }
         }
         HorizontalLayout {
-            padding-left: root.compact ? 10px : 24px;
+            padding-left: root.compact ? 10px : 16px;
             padding-right: root.compact ? 6px : 24px;
             spacing: 12px;
+            if !root.compact: Heart {
+                y: 11px;
+                active: root.track.favorite;
+                hinted: area.has-hover;
+                clicked => { Shelf.favorite(root.index); }
+            }
             Cover {
                 y: 8px;
                 width: 32px;
@@ -66,8 +127,18 @@ export component TrackLine inherits Rectangle {
             }
             if !root.compact: Label { width: root.name-width * 0.7; text: root.track.artist; color: Theme.secondary; }
             if !root.compact: Label { horizontal-stretch: 1; min-width: 0px; text: root.track.album; color: Theme.tertiary; }
-            if !root.compact: Mono { width: 60px; text: root.track.format; horizontal-alignment: right; }
-            Mono { width: 52px; text: root.track.length; horizontal-alignment: right; font-size: 12px; }
+            if !root.compact && Shelf.show-year: Mono { width: 40px; text: root.track.year; horizontal-alignment: right; }
+            if !root.compact && Shelf.show-rating: Stars {
+                y: 14px;
+                star: 12px;
+                rating: root.track.rating;
+                hinted: area.has-hover;
+                rate(value) => { Shelf.rate(root.index, value); }
+            }
+            if !root.compact && Shelf.show-plays: Mono { width: 44px; text: root.track.plays; horizontal-alignment: right; }
+            if !root.compact && Shelf.show-added: Mono { width: 76px; text: root.track.added; horizontal-alignment: right; }
+            if !root.compact: Mono { width: 50px; text: root.track.format; horizontal-alignment: right; }
+            Mono { width: 56px; text: root.track.length; horizontal-alignment: right; font-size: 12px; }
             if root.compact: IconButton {
                 y: 9px;
                 width: 28px;
@@ -75,34 +146,69 @@ export component TrackLine inherits Rectangle {
                 icon-size: 12px;
                 icon: @image-url("icons/close.svg");
                 label: "Remove from queue";
-                clicked => { root.remove(); }
+                clicked => { Shelf.queue-remove(root.index); }
             }
         }
+    }
+    // Where the dragged row would land.
+    if root.steps != 0: Rectangle {
+        y: root.steps * root.height + (root.steps > 0 ? root.height : 0px) - 1px;
+        height: 2px;
+        background: Theme.accent;
     }
 }
 
 component TrackTable inherits VerticalLayout {
-    property <length> name-width: max(160px, (self.width - 220px) * 0.38);
+    property <length> name-width: max(150px, (self.width - 256px - (Shelf.show-year ? 52px : 0px) - (Shelf.show-rating ? 80px : 0px)
+        - (Shelf.show-plays ? 56px : 0px) - (Shelf.show-added ? 88px : 0px)) * 0.38);
     HorizontalLayout {
         height: 34px;
-        padding-left: 24px;
+        padding-left: 54px;
         padding-right: 24px;
         spacing: 12px;
         Heading { width: root.name-width; text: "TITLE"; sort: Sort.title; }
         Heading { width: root.name-width * 0.7; text: "ARTIST"; sort: Sort.artist; }
         Heading { horizontal-stretch: 1; min-width: 0px; text: "ALBUM"; sort: Sort.album; }
-        Heading { width: 60px; text: "CODEC"; sort: Sort.format; align: right; }
-        Heading { width: 52px; text: "LENGTH"; sort: Sort.length; align: right; }
+        if Shelf.show-year: Heading { width: 40px; text: "YEAR"; sort: Sort.year; align: right; }
+        if Shelf.show-rating: Heading { width: 68px; text: "RATING"; sort: Sort.rating; }
+        if Shelf.show-plays: Heading { width: 44px; text: "PLAYS"; sort: Sort.plays; align: right; }
+        if Shelf.show-added: Heading { width: 76px; text: "ADDED"; sort: Sort.added; align: right; }
+        Heading { width: 50px; text: "CODEC"; sort: Sort.format; align: right; }
+        Heading { width: 56px; text: "LENGTH"; sort: Sort.length; align: right; }
     }
     Rectangle { height: 1px; background: Theme.border; }
-    ListView {
+    list := ListView {
         vertical-stretch: 1;
+        property <int> revealed: Shelf.reveal-count;
+        changed revealed => {
+            self.content-y = clamp(self.visible-height / 2 - (Shelf.reveal + 0.5) * 48px, min(0px, self.visible-height - Shelf.tracks.length * 48px), 0px);
+        }
         for track[index] in Shelf.tracks: TrackLine {
             track: track;
+            index: index;
             name-width: root.name-width;
+            movable: Shelf.detail-open && Shelf.detail-kind == DetailKind.playlist && !Shelf.detail-sorted;
             activated => { Shelf.play(index); }
-            play-next => { Shelf.play-next(index); }
-            enqueue => { Shelf.enqueue(index); }
+            move-to(place) => { Shelf.move-in-playlist(index, place); }
+        }
+    }
+}
+
+component GroupMenu inherits ContextMenuArea {
+    in property <int> index;
+    Menu {
+        MenuItem { title: "Play"; activated => { Shelf.group-play(root.index, false); } }
+        MenuItem { title: "Shuffle"; activated => { Shelf.group-play(root.index, true); } }
+        MenuItem { title: "Play next"; activated => { Shelf.group-enqueue(root.index, true); } }
+        MenuItem { title: "Add to queue"; activated => { Shelf.group-enqueue(root.index, false); } }
+        MenuSeparator { }
+        Menu {
+            title: "Add to playlist";
+            MenuItem { title: "New playlist…"; activated => { Shelf.group-add-to-playlist(root.index, -1); } }
+            for name[place] in Shelf.playlists: MenuItem {
+                title: name;
+                activated => { Shelf.group-add-to-playlist(root.index, place); }
+            }
         }
     }
 }
@@ -110,18 +216,33 @@ component TrackTable inherits VerticalLayout {
 component Card inherits Rectangle {
     in property <Group> group;
     border-radius: 8px;
-    background: touch.has-hover ? #ffffff16 : #ffffff0b;
+    background: touch.has-hover ? Theme.tint.with-alpha(0.09) : Theme.tint.with-alpha(0.04);
     accessible-role: button;
     accessible-label: root.group.title;
     accessible-action-default => { Shelf.open-group(root.group.index); }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { Shelf.open-group(root.group.index); }
+    GroupMenu {
+        index: root.group.index;
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Shelf.open-group(root.group.index); }
+        }
     }
     VerticalLayout {
         padding: 10px;
         spacing: 4px;
-        Cover { height: self.width; art: root.group.art; }
+        Cover {
+            height: self.width;
+            art: root.group.art;
+            play := PlayButton {
+                x: parent.width - 48px;
+                y: parent.height - 48px;
+                width: 40px;
+                height: 40px;
+                fill: Theme.accent;
+                visible: touch.has-hover || self.hovered;
+                clicked => { Shelf.group-play(root.group.index, false); }
+            }
+        }
         Rectangle { height: 4px; }
         Label { text: root.group.title; font-weight: 600; }
         Label { text: root.group.subtitle; color: Theme.secondary; font-size: 12px; }
@@ -148,10 +269,13 @@ component Albums inherits ListView {
 component Names inherits ListView {
     for row in Shelf.groups: Rectangle {
         height: 56px;
-        background: touch.has-hover ? #ffffff0c : transparent;
-        touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Shelf.open-group(row.groups[0].index); }
+        background: touch.has-hover ? Theme.tint.with-alpha(0.05) : transparent;
+        GroupMenu {
+            index: row.groups[0].index;
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Shelf.open-group(row.groups[0].index); }
+            }
         }
         HorizontalLayout {
             padding-left: 24px;
@@ -187,66 +311,134 @@ component Detail inherits HorizontalLayout {
     }
     VerticalLayout {
         alignment: center;
-        Button { text: "Back"; clicked => { Shelf.close-group(); } }
+        HorizontalLayout {
+            spacing: 8px;
+            if Shelf.detail-kind == DetailKind.rules: Button { text: "Rules"; clicked => { Shelf.edit-rules(); } }
+            if Shelf.detail-kind != DetailKind.plain: Button { text: "Rename"; clicked => { Shelf.rename-playlist(); } }
+            if Shelf.detail-kind != DetailKind.plain: Button { text: "Export"; clicked => { Shelf.export-playlist(); } }
+            if Shelf.detail-kind != DetailKind.plain: Button { text: "Delete"; clicked => { Shelf.delete-playlist(); } }
+            Button { text: "Back"; clicked => { Shelf.close-group(); } }
+        }
     }
 }
 
 export component LibraryPage inherits VerticalLayout {
+    callback leave();
     public function focus-search() { search.take-focus(); }
     changed width => { Shelf.width-changed(self.width); }
     init => { Shelf.width-changed(self.width); }
+    property <bool> cards: Shelf.tab == Tab.albums || Shelf.tab == Tab.playlists;
 
     HorizontalLayout {
         height: 52px;
-        padding-left: 20px;
-        padding-right: 20px;
+        padding-left: 14px;
+        padding-right: 16px;
         padding-top: 9px;
         padding-bottom: 9px;
-        spacing: 6px;
-        Text {
-            text: "LIBRARY";
-            color: Theme.text;
-            font-family: Theme.mono;
-            font-size: 13px;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-        Rectangle { width: 4px; }
+        spacing: 2px;
         for tab in [
             { name: "TRACKS", value: Tab.tracks },
             { name: "ALBUMS", value: Tab.albums },
             { name: "ARTISTS", value: Tab.artists },
             { name: "GENRES", value: Tab.genres },
+            { name: "YEARS", value: Tab.years },
             { name: "FOLDERS", value: Tab.folders },
+            { name: "PLAYLISTS", value: Tab.playlists },
         ]: TabButton {
             y: 12px;
             text: tab.name;
             active: Shelf.tab == tab.value;
+            tight: root.width < 760px;
             clicked => { Shelf.open-tab(tab.value); }
         }
-        Mono { horizontal-stretch: 1; min-width: 0px; text: "  " + (Shelf.scanning ? "Scanning…" : Shelf.summary); }
+        Rectangle { horizontal-stretch: 1; min-width: 6px; }
+        search := SearchField {
+            preferred-width: 210px;
+            max-width: 210px;
+            min-width: 90px;
+            placeholder: "Search…";
+            text <=> Shelf.search-text;
+            leave => { root.leave(); }
+            edited(text) => { Shelf.search(text); }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.border; }
+    if Shelf.detail-open: Detail { }
+    HorizontalLayout {
+        height: 48px;
+        padding-left: 24px;
+        padding-right: 16px;
+        spacing: 8px;
         Button {
-            y: 10px;
+            y: 8px;
             text: "Play";
             active: true;
             enabled: !Shelf.empty;
             clicked => { Shelf.play-all(false); }
         }
         Button {
-            y: 10px;
+            y: 8px;
             text: "Shuffle";
             enabled: !Shelf.empty;
             clicked => { Shelf.play-all(true); }
         }
-        search := SearchField {
-            width: 210px;
-            placeholder: "Search…";
-            edited(text) => { Shelf.search(text); }
+        if Shelf.tab == Tab.playlists && !Shelf.detail-open: Button { y: 8px; text: "New playlist"; clicked => { Shelf.new-playlist(false); } }
+        if Shelf.tab == Tab.playlists && !Shelf.detail-open: Button { y: 8px; text: "New smart playlist"; clicked => { Shelf.new-playlist(true); } }
+        if Shelf.tab == Tab.playlists && !Shelf.detail-open: Button { y: 8px; text: "Import…"; clicked => { Shelf.import-playlist(); } }
+        Mono {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: "  " + (Shelf.scanning ? "Scanning…" : Shelf.selected > 1 ? Shelf.selected + " selected" : Shelf.summary);
+        }
+        if !Shelf.detail-open && (Shelf.tab == Tab.albums || Shelf.tab == Tab.artists || Shelf.tab == Tab.genres || Shelf.tab == Tab.folders): sorting := ContextMenuArea {
+            y: 8px;
+            width: sort-button.min-width;
+            height: 32px;
+            Menu {
+                for option in [
+                    { name: "Name", value: GroupSort.name },
+                    { name: "Artist", value: GroupSort.artist },
+                    { name: "Newest first", value: GroupSort.year },
+                    { name: "Recently added", value: GroupSort.added },
+                    { name: "Most tracks", value: GroupSort.size },
+                ]: MenuItem {
+                    title: option.name;
+                    checkable: true;
+                    checked: Shelf.group-sort == option.value;
+                    activated => { Shelf.sort-groups(option.value); }
+                }
+            }
+            sort-button := Button {
+                text: "Sort: " + (Shelf.group-sort == GroupSort.name ? "name" : Shelf.group-sort == GroupSort.artist ? "artist"
+                    : Shelf.group-sort == GroupSort.year ? "newest" : Shelf.group-sort == GroupSort.added ? "added" : "tracks");
+                clicked => { sorting.show({ x: 0px, y: 34px }); }
+            }
+        }
+        if Shelf.detail-open || Shelf.tab == Tab.tracks: IconButton {
+            y: 7px;
+            icon: @image-url("icons/locate.svg");
+            label: "Show the playing track";
+            enabled: Player.has-track;
+            clicked => { Shelf.locate(); }
+        }
+        if Shelf.detail-open || Shelf.tab == Tab.tracks: shown := ContextMenuArea {
+            y: 7px;
+            width: 34px;
+            height: 34px;
+            Menu {
+                MenuItem { title: "Year"; checkable: true; checked: Shelf.show-year; activated => { Shelf.toggle-column(Sort.year); } }
+                MenuItem { title: "Rating"; checkable: true; checked: Shelf.show-rating; activated => { Shelf.toggle-column(Sort.rating); } }
+                MenuItem { title: "Plays"; checkable: true; checked: Shelf.show-plays; activated => { Shelf.toggle-column(Sort.plays); } }
+                MenuItem { title: "Date added"; checkable: true; checked: Shelf.show-added; activated => { Shelf.toggle-column(Sort.added); } }
+            }
+            IconButton {
+                icon: @image-url("icons/columns.svg");
+                label: "Columns";
+                clicked => { shown.show({ x: 0px, y: 36px }); }
+            }
         }
     }
-    Rectangle { height: 1px; background: Theme.border; }
-    if Shelf.detail-open: Detail { }
     if Shelf.detail-open || Shelf.tab == Tab.tracks: TrackTable { }
-    if !Shelf.detail-open && Shelf.tab == Tab.albums: Albums { }
-    if !Shelf.detail-open && Shelf.tab != Tab.albums && Shelf.tab != Tab.tracks: Names { }
+    if !Shelf.detail-open && root.cards: Albums { }
+    if !Shelf.detail-open && !root.cards && Shelf.tab != Tab.tracks: Names { }
 }

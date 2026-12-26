@@ -88,6 +88,20 @@ impl Queue {
         }
     }
 
+    pub fn move_track(&mut self, from: usize, to: usize) {
+        let to = to.min(self.tracks.len().saturating_sub(1));
+        if from >= self.tracks.len() || from == to {
+            return;
+        }
+        let track = self.tracks.remove(from);
+        self.tracks.insert(to, track);
+        self.at = if self.at == from {
+            to
+        } else {
+            self.at - usize::from(from < self.at) + usize::from(to <= self.at - usize::from(from < self.at))
+        };
+    }
+
     /// Returns whether the current track was the one removed.
     pub fn remove(&mut self, place: usize) -> bool {
         if place >= self.tracks.len() {
@@ -160,6 +174,20 @@ mod tests {
         queue.set_shuffled(true);
         queue.set((0..50).collect(), Some(7));
         assert_eq!((queue.at, queue.current()), (0, Some(7)));
+    }
+
+    #[test]
+    fn moving_tracks_keeps_the_current_one() {
+        for at in 0..5 {
+            for from in 0..5 {
+                for to in 0..5 {
+                    let mut queue = Queue::default();
+                    queue.set((0..5).collect(), Some(at));
+                    queue.move_track(from, to);
+                    assert_eq!((queue.current(), queue.tracks[to]), (Some(at as u32), from as u32), "{at} {from} {to}");
+                }
+            }
+        }
     }
 
     #[test]

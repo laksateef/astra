@@ -10,10 +10,13 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 /// Side of the covers in lists, and of the larger ones, in pixels.
 pub const SMALL: u32 = 96;
 pub const LARGE: u32 = 320;
+/// For the full screen view.
+pub const HUGE: u32 = 900;
 
 /// About 11 MB of small covers and 30 MB of large ones at most, whatever the library holds.
 const KEPT_SMALL: usize = 300;
 const KEPT_LARGE: usize = 72;
+const KEPT_HUGE: usize = 1;
 
 type Key = (String, u32);
 type Waiter = Box<dyn Fn()>;
@@ -82,7 +85,11 @@ impl Covers {
         {
             let mut ready = self.ready.borrow_mut();
             ready.insert(key.clone(), Entry { image, used: self.clock.get() });
-            let limit = if size == SMALL { KEPT_SMALL } else { KEPT_LARGE };
+            let limit = match size {
+                SMALL => KEPT_SMALL,
+                LARGE => KEPT_LARGE,
+                _ => KEPT_HUGE,
+            };
             if ready.keys().filter(|(_, s)| *s == size).count() > limit {
                 let oldest = ready.iter().filter(|((_, s), _)| *s == size).min_by_key(|(_, e)| e.used);
                 if let Some(oldest) = oldest.map(|(key, _)| key.clone()) {
@@ -105,7 +112,11 @@ fn decode(bytes: &[u8], size: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let square = picture.crop_imm((picture.width() - side) / 2, (picture.height() - side) / 2, side, side);
     let square = if side > size { square.thumbnail_exact(size, size) } else { square }.to_rgba8();
     let side = square.width();
-    let radius = side as f32 * if size == SMALL { 0.13 } else { 0.04 };
+    let radius = side as f32 * match size {
+        SMALL => 0.13,
+        LARGE => 0.04,
+        _ => 0.025,
+    };
     let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(side, side);
     for ((x, y, from), to) in square.enumerate_pixels().zip(pixels.make_mut_slice()) {
         // Distance past the center of the nearest corner's circle.

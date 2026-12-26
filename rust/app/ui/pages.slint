@@ -1,6 +1,6 @@
-import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Label, Mono, IconButton, Button, Slider } from "widgets.slint";
-import { Player, Words, Sound, Preferences, Shelf } from "state.slint";
+import { ScrollView, ListView, ComboBox } from "std-widgets.slint";
+import { Theme, Label, Mono, IconButton, Button, Slider, PlayButton, Cover, Stars, Heart, ScrollingText } from "widgets.slint";
+import { Player, Words, Sound, Preferences, Shelf, Stats, Info, Ranked, Bar } from "state.slint";
 import { TrackLine } from "library.slint";
 
 component Title inherits Text {
@@ -41,7 +41,7 @@ export component LyricsView inherits Rectangle {
                 // Only the lines near the view need drawing.
                 visible: abs(index * root.line-height / 1px + parent.y / 1px - root.height / 2px) < root.height / 1px;
                 text: line.text == "" ? "♪" : line.text;
-                color: index == Words.current ? Theme.text : touch.has-hover ? Theme.secondary : #ffffff55;
+                color: index == Words.current ? Theme.text : touch.has-hover ? Theme.secondary : Theme.tint.with-alpha(0.33);
                 font-size: root.font-size;
                 font-weight: index == Words.current ? 600 : 400;
                 horizontal-alignment: center;
@@ -91,7 +91,15 @@ export component LyricsPage inherits VerticalLayout {
             Label { text: Player.title; font-weight: 600; }
             Mono { text: Words.source; }
         }
+        if Words.lines.length > 0: HorizontalLayout {
+            spacing: 4px;
+            Button { text: "−0.1 s"; clicked => { Words.shift(-0.1); } }
+            Mono { width: 56px; text: (Words.offset > 0 ? "+" : "") + round(Words.offset * 10) / 10 + " s"; horizontal-alignment: center; }
+            Button { text: "+0.1 s"; clicked => { Words.shift(0.1); } }
+        }
+        Button { text: "Import…"; enabled: Player.has-track; clicked => { Words.import(); } }
         Button { text: "Refresh"; enabled: Player.has-track; clicked => { Words.refresh(); } }
+        Button { text: "Own window"; active: Player.lyrics-open; clicked => { Player.toggle-lyrics-window(); } }
     }
     Rectangle { height: 1px; background: Theme.border; }
     LyricsView { vertical-stretch: 1; }
@@ -107,6 +115,7 @@ export component QueuePanel inherits Rectangle {
             padding-left: 16px;
             spacing: 8px;
             Mono { horizontal-stretch: 1; text: "QUEUE · " + Shelf.queue-length; color: Theme.text; }
+            Button { y: 10px; text: "Save"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-save(); } }
             Button { y: 10px; text: "Clear"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-clear(); } }
         }
         Rectangle { height: 1px; background: Theme.border; }
@@ -114,9 +123,11 @@ export component QueuePanel inherits Rectangle {
             vertical-stretch: 1;
             for track[index] in Shelf.queue: TrackLine {
                 compact: true;
+                movable: true;
                 track: track;
+                index: index;
                 activated => { Shelf.queue-play(index); }
-                remove => { Shelf.queue-remove(index); }
+                move-to(place) => { Shelf.queue-move(index, place); }
             }
         }
     }
@@ -164,6 +175,8 @@ export component EqualizerPage inherits VerticalLayout {
             active: Sound.enabled && Sound.preset == name;
             clicked => { Sound.choose-preset(index); }
         }
+        Button { text: "Save as…"; clicked => { Sound.save-preset(); } }
+        if Sound.enabled && Sound.custom: Button { text: "Delete"; clicked => { Sound.delete-preset(); } }
     }
     Rectangle {
         vertical-stretch: 1;
@@ -193,6 +206,225 @@ export component EqualizerPage inherits VerticalLayout {
     Rectangle { vertical-stretch: 0; }
 }
 
+component InfoRow inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+    spacing: 10px;
+    Label { width: 84px; text: root.name; color: Theme.tertiary; font-size: 12px; vertical-alignment: top; }
+    Label { horizontal-stretch: 1; min-width: 0px; text: root.value; font-size: 12px; wrap: char-wrap; overflow: clip; }
+}
+
+export component InfoPanel inherits Rectangle {
+    background: Theme.panel;
+    Rectangle { x: 0; width: 1px; background: Theme.border; }
+    ScrollView {
+        x: 1px;
+        width: parent.width - 1px;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            alignment: start;
+            Mono { text: "NOW PLAYING"; color: Theme.text; height: 20px; }
+            Cover { width: 266px; height: 266px; art: Player.art; }
+            Label { text: Player.has-track ? Player.title : "Nothing playing"; font-size: 16px; font-weight: 600; wrap: word-wrap; overflow: clip; }
+            for fact in Info.facts: InfoRow { name: fact.name; value: fact.value; }
+            if Player.has-track: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Button { text: "Show in folder"; clicked => { Info.show-file(); } }
+                Button { text: "Edit tags…"; clicked => { Info.edit-tags(); } }
+            }
+        }
+    }
+}
+
+component RankList inherits Rectangle {
+    in property <string> title;
+    in property <[Ranked]> rows;
+    horizontal-stretch: 1;
+    min-width: 200px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+        alignment: start;
+        Mono { text: root.title; height: 20px; }
+        for row in root.rows: HorizontalLayout {
+            height: 44px;
+            spacing: 10px;
+            Cover { y: 4px; width: 36px; height: 36px; art: row.art; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 3px;
+                Label { text: row.title; }
+                if row.subtitle != "": Label { text: row.subtitle; color: Theme.tertiary; font-size: 11px; }
+                Rectangle {
+                    height: 2px;
+                    Rectangle { x: 0; width: parent.width * row.share; background: Theme.accent; border-radius: 1px; }
+                }
+            }
+            Mono { text: row.value; color: Theme.secondary; }
+        }
+    }
+}
+
+export component StatsPage inherits ScrollView {
+    init => { Stats.refresh(Stats.range, Stats.by-time); }
+    VerticalLayout {
+        padding: 28px;
+        spacing: 18px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 8px;
+            Title { text: "Listening stats"; horizontal-stretch: 1; }
+            for name[index] in ["7 days", "30 days", "1 year", "All"]: Button {
+                text: name;
+                active: Stats.range == index;
+                clicked => { Stats.refresh(index, Stats.by-time); }
+            }
+            Rectangle { width: 8px; }
+            Button { text: "Plays"; active: !Stats.by-time; clicked => { Stats.refresh(Stats.range, false); } }
+            Button { text: "Time"; active: Stats.by-time; clicked => { Stats.refresh(Stats.range, true); } }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            for total in Stats.totals: Rectangle {
+                horizontal-stretch: 1;
+                height: 84px;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.panel;
+                VerticalLayout {
+                    padding: 16px;
+                    alignment: center;
+                    spacing: 6px;
+                    Label { text: total.value; font-size: 20px; font-weight: 600; }
+                    Label { text: total.name; color: Theme.tertiary; font-size: 12px; }
+                }
+            }
+        }
+        if Stats.empty: Label { text: "Nothing was played in this period."; color: Theme.tertiary; }
+        if !Stats.empty: Rectangle {
+            height: 190px;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 3px;
+                for bar in Stats.activity: Rectangle {
+                    horizontal-stretch: 1;
+                    hover := TouchArea { }
+                    Rectangle {
+                        y: 124px - self.height;
+                        height: max(1px, bar.share * 104px);
+                        border-radius: 2px;
+                        background: hover.has-hover ? Theme.text : bar.share > 0 ? Theme.accent : Theme.tint.with-alpha(0.12);
+                    }
+                    if hover.has-hover: Mono { y: 0; x: clamp((parent.width - self.width) / 2, -parent.x, 9999px); width: self.preferred-width; text: bar.value; color: Theme.text; }
+                    Mono { y: 134px; x: (parent.width - self.width) / 2; width: self.preferred-width; text: bar.label; font-size: 10px; }
+                }
+            }
+        }
+        if !Stats.empty: HorizontalLayout {
+            spacing: 12px;
+            RankList { title: "TOP TRACKS"; rows: Stats.tracks; }
+            RankList { title: "TOP ARTISTS"; rows: Stats.artists; }
+            RankList { title: "TOP ALBUMS"; rows: Stats.albums; }
+        }
+    }
+}
+
+export component FullscreenPage inherits Rectangle {
+    property <length> side: min(root.width * 0.38, root.height * 0.52);
+    background: Theme.background;
+    Rectangle { background: @linear-gradient(160deg, Theme.accent.with-alpha(0.32) 0%, Theme.accent.with-alpha(0.06) 60%, transparent 100%); }
+    TouchArea { double-clicked => { Player.toggle-fullscreen(); } }
+    VerticalLayout {
+        padding: 36px;
+        spacing: 24px;
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 48px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 22px;
+                HorizontalLayout {
+                    alignment: center;
+                    Cover { width: root.side; height: root.side; art: Player.large-art; }
+                }
+                Label { text: Player.has-track ? Player.title : "Nothing playing"; font-size: 30px; font-weight: 600; horizontal-alignment: center; }
+                Label { text: Player.album == "" ? Player.artist : Player.artist + " • " + Player.album; font-size: 17px; color: Theme.secondary; horizontal-alignment: center; }
+                Label { text: Player.up-next == "" ? "" : "Up next: " + Player.up-next; color: Theme.tertiary; horizontal-alignment: center; }
+            }
+            if Words.lines.length > 0 || Words.plain != "": LyricsView { width: root.width * 0.46; font-size: 26px; }
+        }
+        HorizontalLayout {
+            height: 20px;
+            spacing: 14px;
+            Mono { width: 50px; text: Player.elapsed; horizontal-alignment: right; }
+            Slider {
+                horizontal-stretch: 1;
+                label: "Seek";
+                enabled: Player.has-track;
+                value: Player.duration > 0 ? clamp(Player.position / Player.duration, 0, 1) : 0;
+                moved(value) => { Player.seek(value); }
+            }
+            Mono { width: 50px; text: "-" + Player.remaining; }
+        }
+        HorizontalLayout {
+            height: 60px;
+            alignment: center;
+            spacing: 14px;
+            Heart { y: 17px; active: Player.favorite; size: 20px; clicked => { Player.toggle-favorite(); } }
+            IconButton { y: 13px; icon: @image-url("icons/shuffle.svg"); label: "Shuffle"; active: Player.shuffle; clicked => { Player.toggle-shuffle(); } }
+            IconButton { y: 13px; icon-size: 24px; icon: @image-url("icons/previous.svg"); label: "Previous"; clicked => { Player.previous(); } }
+            PlayButton { width: 60px; height: 60px; playing: Player.playing; enabled: Player.has-track; clicked => { Player.toggle-play(); } }
+            IconButton { y: 13px; icon-size: 24px; icon: @image-url("icons/next.svg"); label: "Next"; clicked => { Player.next(); } }
+            IconButton {
+                y: 13px;
+                icon: Player.repeat == 2 ? @image-url("icons/repeat-one.svg") : @image-url("icons/repeat.svg");
+                label: "Repeat";
+                active: Player.repeat > 0;
+                clicked => { Player.cycle-repeat(); }
+            }
+            IconButton { y: 13px; icon: @image-url("icons/fullscreen.svg"); label: "Leave full screen"; active: true; clicked => { Player.toggle-fullscreen(); } }
+        }
+    }
+}
+
+/// A setting with its explanation on the left and what changes it on the right.
+component Setting inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> about;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        min-width: 90px;
+        alignment: center;
+        spacing: 4px;
+        Label { text: root.name; }
+        if root.about != "": Label { text: root.about; color: Theme.tertiary; font-size: 12px; wrap: word-wrap; overflow: clip; }
+    }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout { spacing: 6px; alignment: end; @children }
+    }
+}
+
+component Switch inherits Button {
+    in property <bool> on;
+    text: root.on ? "Enabled" : "Disabled";
+    active: root.on;
+}
+
 component Section inherits Rectangle {
     in property <string> title;
     border-radius: 12px;
@@ -208,6 +440,7 @@ component Section inherits Rectangle {
 }
 
 export component SettingsPage inherits ScrollView {
+    init => { Preferences.refresh-devices(); }
     VerticalLayout {
         padding: 28px;
         spacing: 18px;
@@ -237,25 +470,95 @@ export component SettingsPage inherits ScrollView {
             }
         }
         Section {
-            title: "LYRICS";
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 4px;
-                    Label { text: "Online lyrics lookup"; }
-                    Label {
-                        text: "Sends the title, artist, album and length of the track to LRCLIB.";
-                        color: Theme.tertiary;
-                        font-size: 12px;
-                    }
-                }
-                Button {
-                    text: Preferences.online-lyrics ? "Enabled" : "Disabled";
-                    active: Preferences.online-lyrics;
-                    clicked => { Preferences.toggle-online-lyrics(); }
+            title: "APPEARANCE";
+            Setting {
+                name: "Theme";
+                for name[index] in Preferences.themes: Button {
+                    text: name;
+                    active: Preferences.theme == index;
+                    clicked => { Preferences.choose-theme(index); }
                 }
             }
+            Setting {
+                name: "Accent color";
+                for swatch[index] in Preferences.accents: Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 13px;
+                    background: swatch.tint;
+                    border-width: swatch.active ? 3px : 0px;
+                    border-color: Theme.text;
+                    accessible-role: button;
+                    accessible-label: swatch.name;
+                    accessible-action-default => { Preferences.choose-accent(index); }
+                    TouchArea { mouse-cursor: pointer; clicked => { Preferences.choose-accent(index); } }
+                }
+            }
+            Setting {
+                name: "Accent from the cover";
+                about: "Follows the colors of the album being played.";
+                Switch { on: Preferences.accent-from-cover; clicked => { Preferences.toggle-accent-from-cover(); } }
+            }
+        }
+        Section {
+            title: "PLAYBACK";
+            Setting {
+                name: "Output device";
+                about: "The sample rate of each track is used when the device accepts it.";
+                ComboBox {
+                    width: 290px;
+                    model: Preferences.devices;
+                    current-index: Preferences.device;
+                    selected => { Preferences.choose-device(self.current-index); }
+                }
+                Button { text: "Refresh"; clicked => { Preferences.refresh-devices(); } }
+            }
+            Setting {
+                name: "Volume normalization";
+                about: Preferences.gain == "" ? "Evens out the loudness, from ReplayGain tags or by measuring the file." : Preferences.gain;
+                for name[index] in ["Off", "Track", "Album"]: Button {
+                    text: name;
+                    active: Preferences.normalization == index;
+                    clicked => { Preferences.choose-normalization(index); }
+                }
+            }
+            if Preferences.normalization > 0: Setting {
+                name: "Loudness target";
+                about: "Lower leaves more room for quiet music; −14 LUFS is common for streaming.";
+                Slider {
+                    width: 180px;
+                    label: "Loudness target";
+                    value: (Preferences.loudness-target + 24) / 14;
+                    moved(value) => { Preferences.set-loudness-target(round(value * 14 - 24)); }
+                }
+                Mono { width: 70px; text: Preferences.loudness-target + " LUFS"; horizontal-alignment: right; }
+            }
+            Setting {
+                name: "Safety limiter";
+                about: "Lowers peaks that the equalizer or the normalization would make clip.";
+                Switch { on: Preferences.limiter; clicked => { Preferences.toggle-limiter(); } }
+            }
+            Setting {
+                name: "Fade in and out";
+                about: "A short fade when playback starts and pauses.";
+                Switch { on: Preferences.fade; clicked => { Preferences.toggle-fade(); } }
+            }
+        }
+        Section {
+            title: "LYRICS";
+            Setting {
+                name: "Online lyrics lookup";
+                about: "Sends the title, artist, album and length of the track to LRCLIB.";
+                Switch { on: Preferences.online-lyrics; clicked => { Preferences.toggle-online-lyrics(); } }
+            }
+        }
+        Section {
+            title: "KEYBOARD";
+            for line in [
+                "Space: play or pause · Left and Right: 5 seconds · Ctrl + Left and Right: previous and next track",
+                "Up and Down: volume · M: mute · S: shuffle · R: repeat · L: lyrics · Q: queue · I: track information",
+                "F or F11: full screen · Ctrl + F: search · Ctrl + A: select all · Ctrl + J: show the playing track",
+            ]: Label { text: line; color: Theme.secondary; font-size: 12px; }
         }
         Section {
             title: "ABOUT";

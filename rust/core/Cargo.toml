@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 cpal = "0.16"
+ebur128 = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 lofty = "0.22"
 rtrb = "0.3"

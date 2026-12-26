@@ -1,16 +1,21 @@
 //! Ties the interface to the player and the library. Everything here runs on the window
 //! thread; what may take time runs elsewhere and comes back through `on_ui`.
 
+mod lists;
+mod look;
+mod stats;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use astra_core::collection::{Collection, Condition};
 use astra_core::dsp::{Band as DspBand, DspConfig};
-use astra_core::engine::{Command, Engine};
+use astra_core::engine::{self, Command, Engine};
 use astra_core::library::{self, Library};
 use astra_core::lyrics::{self, Lyrics};
 use astra_core::{heap, source, usage};
@@ -18,12 +23,13 @@ use serde_json::Value;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
 
-use crate::art::{Covers, LARGE};
+use crate::art::{Covers, HUGE, LARGE};
 use crate::queue::{Queue, Repeat};
-use crate::settings::{Settings, BANDS};
-use crate::shelf::{self, clock, GroupList, TrackList};
+use crate::settings::{Normalization, Settings, BANDS};
+use crate::shelf::{self, clock, GroupList, List, TrackList};
 use crate::{
-    Band, Frame, LyricLine, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Sound, Status, Tab, Words,
+    Band, DetailKind, Frame, LyricLine, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Sound, Status,
+    Tab, Words,
 };
 
 /// Gains of the ten bands, in decibels.
@@ -52,6 +58,21 @@ struct Playback {
 pub struct App {
     window: MainWindow,
     mini: RefCell<Option<MiniWindow>>,
+    lyrics_window: RefCell<Option<LyricsWindow>>,
+    collection: Rc<RefCell<Collection>>,
+    collection_changed: Cell<bool>,
+    /// The playlist whose tracks are on screen.
+    opened_list: Cell<Option<List>>,
+    /// What the open dialog is for, and the rules it shows.
+    task: RefCell<lists::Task>,
+    rules: RefCell<Vec<Condition>>,
+    /// Time spent on `heard_path` since it started.
+    heard_path: RefCell<Option<String>>,
+    heard_seconds: Cell<f64>,
+    heard_since: Cell<u64>,
+    stats_waiting: Cell<bool>,
+    sleep_at: Cell<Option<Instant>>,
+    devices: RefCell<Vec<String>>,
     audio: Sender<AudioJob>,
     library: RefCell<Arc<Library>>,
     data_dir: PathBuf,
@@ -132,10 +153,23 @@ impl App {
         });
 
         let covers = Rc::new(Covers::new(|hash, size, pixels| on_ui(move |app| app.covers.loaded(hash, size, pixels))));
+        let collection = Rc::new(RefCell::new(Collection::open(&data_dir)));
         let app = Rc::new(Self {
-            tracks: TrackList::new(covers.clone(), library.clone()),
+            lyrics_window: RefCell::default(),
+            collection_changed: Cell::default(),
+            opened_list: Cell::default(),
+            task: RefCell::default(),
+            rules: RefCell::default(),
+            heard_path: RefCell::default(),
+            heard_seconds: Cell::default(),
+            heard_since: Cell::default(),
+            stats_waiting: Cell::default(),
+            sleep_at: Cell::default(),
+            devices: RefCell::default(),
+            tracks: TrackList::new(covers.clone(), library.clone(), collection.clone()),
             groups: GroupList::new(covers.clone(), library.clone()),
-            queue_list: TrackList::new(covers.clone(), library.clone()),
+            queue_list: TrackList::new(covers.clone(), library.clone(), collection.clone()),
+            collection,
             bands: Rc::default(),
             window,
             mini: RefCell::default(),
@@ -169,7 +203,9 @@ impl App {
     pub fn run(self: &Rc<Self>) -> Result<(), slint::PlatformError> {
         self.window.show()?;
         slint::run_event_loop()?;
+        self.finish_listening();
         self.save_settings();
+        self.save_collection();
         APP.set(None);
         Ok(())
     }
@@ -198,25 +234,37 @@ impl App {
         on!(shelf, on_close_group, |app| app.close_group());
         on!(shelf, on_play, |app, index| app.play_list(app.tracks.ids(), Some(index as usize)));
         on!(shelf, on_play_all, |app, shuffled| app.play_all(shuffled));
-        on!(shelf, on_play_next, |app, index| app.add_to_queue(index as usize, true));
-        on!(shelf, on_enqueue, |app, index| app.add_to_queue(index as usize, false));
+        on!(shelf, on_play_next, |app, index| app.enqueue(app.tracks.concerned_tracks(index as usize), true));
+        on!(shelf, on_enqueue, |app, index| app.enqueue(app.tracks.concerned_tracks(index as usize), false));
+        on!(shelf, on_sort_groups, |app, sort| {
+            app.window.global::<Shelf>().set_group_sort(sort);
+            app.refresh_library();
+        });
+        on!(shelf, on_toggle_column, |app, column| app.toggle_column(column));
+        on!(shelf, on_queue_move, |app, from, to| app.move_in_queue(from as usize, to.max(0) as usize));
         on!(shelf, on_queue_play, |app, index| app.play_at(index as usize, 0.0, true));
         on!(shelf, on_queue_remove, |app, index| app.remove_from_queue(index as usize));
         on!(shelf, on_queue_clear, |app| app.clear_queue());
 
         let words = self.window.global::<Words>();
         on!(words, on_refresh, |app| app.look_for_lyrics());
+        on!(words, on_import, |app| app.import_lyrics());
+        on!(words, on_shift, |app, seconds| app.shift_lyrics(f64::from(seconds)));
 
         let sound = self.window.global::<Sound>();
         sound.set_bands(ModelRc::from(self.bands.clone()));
-        let names: Vec<SharedString> = PRESETS.iter().map(|(name, _)| (*name).into()).collect();
-        sound.set_presets(ModelRc::new(VecModel::from(names)));
         on!(sound, on_toggle, |app| app.change_sound(|s| s.eq_enabled = !s.eq_enabled));
         on!(sound, on_set_preamp, |app, gain| app.change_sound(|s| s.eq_preamp = gain));
         on!(sound, on_set_band, |app, index, gain| app.change_sound(|s| s.eq_gains[index as usize] = gain));
         on!(sound, on_choose_preset, |app, index| app.change_sound(|s| {
             s.eq_enabled = true;
-            s.eq_gains = PRESETS[index as usize].1;
+            let index = index as usize;
+            s.eq_gains = PRESETS.get(index).map_or_else(|| s.eq_saved[index - PRESETS.len()].1, |(_, gains)| *gains);
+        }));
+        on!(sound, on_save_preset, |app| app.ask_name(lists::Task::SavePreset, "Save as a preset", "", "Save"));
+        on!(sound, on_delete_preset, |app| app.change_sound(|s| {
+            let gains = s.eq_gains;
+            s.eq_saved.retain(|(_, saved)| *saved != gains);
         }));
 
         let preferences = self.window.global::<Preferences>();
@@ -225,6 +273,23 @@ impl App {
         on!(preferences, on_remove_folder, |app, index| app.remove_folder(index as usize));
         on!(preferences, on_rescan, |app| app.scan(|library| library.rescan().map(drop)));
         on!(preferences, on_toggle_online_lyrics, |app| app.toggle_online_lyrics());
+        on!(preferences, on_refresh_devices, |app| app.look_for_devices());
+        on!(preferences, on_choose_device, |app, index| app.choose_device(index as usize));
+        on!(preferences, on_choose_normalization, |app, mode| app.change_gain(|s| {
+            s.normalization = [Normalization::Off, Normalization::Track, Normalization::Album][mode as usize];
+        }));
+        on!(preferences, on_set_loudness_target, |app, target| app.change_gain(|s| s.loudness_target = target));
+        on!(preferences, on_toggle_limiter, |app| {
+            app.change_sound(|s| s.limiter = !s.limiter);
+            app.show_preferences();
+        });
+        on!(preferences, on_toggle_fade, |app| {
+            let on = !app.settings.borrow().fade;
+            app.settings.borrow_mut().fade = on;
+            app.changed.set(true);
+            app.send(move |engine| drop(engine.call(Command::SetFade(on))));
+            app.show_preferences();
+        });
 
         let frame = self.window.global::<Frame>();
         on!(frame, on_drag, |app| app.window.window().with_winit_window(|w| w.drag_window().ok()));
@@ -239,6 +304,9 @@ impl App {
             slint::CloseRequestResponse::HideWindow
         });
         self.connect_player(self.window.global::<Player>());
+        self.connect_lists();
+        self.connect_look();
+        self.connect_stats();
 
         let mut timers = self.timers.borrow_mut();
         let mut every = |seconds: u64, action: fn(&Rc<App>)| {
@@ -253,6 +321,12 @@ impl App {
         every(5, |app| {
             if app.changed.replace(false) {
                 app.save_settings();
+            }
+            app.save_collection();
+        });
+        every(1, |app| {
+            if app.sleep_at.get().is_some() && app.follow_sleep() && app.playback.playing.get() {
+                app.toggle_play();
             }
         });
         drop(timers);
@@ -297,6 +371,17 @@ impl App {
         on!(on_toggle_shuffle, |app| app.toggle_shuffle());
         on!(on_cycle_repeat, |app| app.cycle_repeat());
         on!(on_toggle_mini, |app| app.toggle_mini());
+        on!(on_toggle_lyrics_window, |app| app.toggle_lyrics_window());
+        on!(on_toggle_fullscreen, |app| app.toggle_fullscreen());
+        on!(on_toggle_favorite, |app| {
+            let current = app.queue.borrow().current();
+            app.toggle_favorites(current.into_iter().collect());
+        });
+        on!(on_rate, |app, stars| {
+            let current = app.queue.borrow().current();
+            app.rate(current.into_iter().collect(), stars);
+        });
+        on!(on_sleep_in, |app, minutes| app.sleep_in(minutes));
         on!(on_waveform_size, |app, width, height| {
             app.waveform_size.set((width, height));
             app.show_waveform();
@@ -317,56 +402,127 @@ impl App {
 
     // --- Library ---------------------------------------------------------------------------
 
-    fn refresh_library(&self) {
+    /// Shows the current tab again, with the group that was open if it still exists.
+    fn refresh_library(self: &Rc<Self>) {
         let shelf = self.window.global::<Shelf>();
         let library = self.library.borrow().clone();
-        let search = self.search.borrow();
+        let search = self.search.borrow().clone();
         let tab = shelf.get_tab();
+        let opened = shelf.get_detail_open().then(|| shelf.get_detail());
+        let sorted = shelf.get_detail_sorted();
         shelf.set_detail_open(false);
+        shelf.set_selected(0);
         if tab == Tab::Tracks {
-            let ids = shelf::sorted_tracks(&library, &search, shelf.get_sort(), shelf.get_descending());
+            let ids = {
+                let collection = self.collection.borrow();
+                shelf::sorted_tracks(&library, &collection, &search, shelf.get_sort(), shelf.get_descending())
+            };
             shelf.set_summary(shelf::summary(&library, &ids).into());
             shelf.set_empty(ids.is_empty());
             self.groups.show(&library, Vec::new(), 1);
             self.tracks.show(&library, ids);
+            return;
+        }
+        let groups = if tab == Tab::Playlists {
+            shelf::playlists(&library, &self.collection.borrow(), &search)
         } else {
-            let groups = shelf::groups(&library, tab, &search);
-            shelf.set_summary(format!("{} {}", groups.len(), match tab {
-                Tab::Albums => "albums",
-                Tab::Artists => "artists",
-                Tab::Genres => "genres",
-                _ => "folders",
-            }).into());
-            shelf.set_empty(groups.is_empty());
-            self.tracks.show(&library, Vec::new());
-            let columns = if tab == Tab::Albums { self.columns.get() } else { 1 };
-            shelf.set_columns(columns as i32);
-            self.groups.show(&library, groups, columns);
+            shelf::groups(&library, tab, &search, shelf.get_group_sort())
+        };
+        self.show_group_summary(groups.len());
+        shelf.set_empty(groups.is_empty());
+        self.tracks.show(&library, Vec::new());
+        let columns = if matches!(tab, Tab::Albums | Tab::Playlists) { self.columns.get() } else { 1 };
+        shelf.set_columns(columns as i32);
+        let again = opened.and_then(|opened| match self.opened_list.get() {
+            Some(list) => groups.iter().position(|group| group.list.is_some_and(|(found, _)| found == list)),
+            None => groups.iter().position(|g| opened.title == g.title.as_str() && opened.subtitle == g.subtitle.as_str()),
+        });
+        self.groups.show(&library, groups, columns);
+        if let Some(index) = again {
+            self.open_group(index);
+            if sorted {
+                self.sort_detail();
+            }
         }
     }
 
-    fn open_tab(&self, tab: Tab) {
-        self.window.global::<Shelf>().set_tab(tab);
+    fn show_group_summary(&self, count: usize) {
+        let shelf = self.window.global::<Shelf>();
+        shelf.set_summary(format!("{count} {}", match shelf.get_tab() {
+            Tab::Albums => "albums",
+            Tab::Artists => "artists",
+            Tab::Genres => "genres",
+            Tab::Years => "years",
+            Tab::Playlists => "playlists",
+            _ => "folders",
+        }).into());
+    }
+
+    fn open_tab(self: &Rc<Self>, tab: Tab) {
+        let shelf = self.window.global::<Shelf>();
+        shelf.set_detail_open(false);
+        shelf.set_tab(tab);
+        // Cleared by what jumps from a search to something it may not contain.
+        shelf.set_search_text(self.search.borrow().as_str().into());
         self.refresh_library();
     }
 
-    fn sort_by(&self, sort: Sort) {
+    fn toggle_column(&self, column: Sort) {
+        {
+            let mut settings = self.settings.borrow_mut();
+            let shown = match column {
+                Sort::Year => &mut settings.show_year,
+                Sort::Rating => &mut settings.show_rating,
+                Sort::Plays => &mut settings.show_plays,
+                _ => &mut settings.show_added,
+            };
+            *shown = !*shown;
+        }
+        self.changed.set(true);
+        self.show_columns();
+    }
+
+    fn show_columns(&self) {
+        let (settings, shelf) = (self.settings.borrow(), self.window.global::<Shelf>());
+        shelf.set_show_year(settings.show_year);
+        shelf.set_show_rating(settings.show_rating);
+        shelf.set_show_plays(settings.show_plays);
+        shelf.set_show_added(settings.show_added);
+    }
+
+    fn sort_by(self: &Rc<Self>, sort: Sort) {
         let shelf = self.window.global::<Shelf>();
-        shelf.set_descending(shelf.get_sort() == sort && !shelf.get_descending());
+        let detail = shelf.get_detail_open();
+        let active = shelf.get_sort() == sort && (!detail || shelf.get_detail_sorted());
+        // What is counted is wanted from the most to the least first.
+        let first = matches!(sort, Sort::Rating | Sort::Plays | Sort::Added | Sort::Year);
+        shelf.set_descending(if active { !shelf.get_descending() } else { first });
         shelf.set_sort(sort);
-        if shelf.get_detail_open() {
-            let kept: std::collections::HashSet<u32> = self.tracks.ids().into_iter().collect();
-            let library = self.library.borrow().clone();
-            let mut ids = shelf::sorted_tracks(&library, "", sort, shelf.get_descending());
-            ids.retain(|id| kept.contains(id));
-            self.tracks.show(&library, ids);
+        if detail {
+            shelf.set_detail_sorted(true);
+            self.sort_detail();
         } else {
             self.refresh_library();
         }
     }
 
-    fn search_for(&self, text: &str) {
+    fn sort_detail(&self) {
+        let shelf = self.window.global::<Shelf>();
+        shelf.set_detail_sorted(true);
+        let kept: std::collections::HashSet<u32> = self.tracks.ids().into_iter().collect();
+        let library = self.library.borrow().clone();
+        let mut ids = {
+            let collection = self.collection.borrow();
+            shelf::sorted_tracks(&library, &collection, "", shelf.get_sort(), shelf.get_descending())
+        };
+        ids.retain(|id| kept.contains(id));
+        shelf.set_selected(0);
+        self.tracks.show(&library, ids);
+    }
+
+    fn search_for(self: &Rc<Self>, text: &str) {
         *self.search.borrow_mut() = text.to_string();
+        self.window.global::<Shelf>().set_detail_open(false);
         self.refresh_library();
     }
 
@@ -374,7 +530,7 @@ impl App {
         let columns = ((width - 18.0) / 200.0).max(2.0) as usize;
         self.columns.set(columns);
         let shelf = self.window.global::<Shelf>();
-        if shelf.get_tab() == Tab::Albums {
+        if matches!(shelf.get_tab(), Tab::Albums | Tab::Playlists) {
             shelf.set_columns(columns as i32);
             self.groups.set_columns(columns);
         }
@@ -396,11 +552,23 @@ impl App {
         });
         shelf.set_detail(group.view(art, index));
         shelf.set_detail_open(true);
+        shelf.set_detail_sorted(false);
+        shelf.set_selected(0);
+        self.opened_list.set(group.list.map(|(list, _)| list));
+        shelf.set_detail_kind(self.detail_kind());
+        shelf.set_summary(shelf::summary(&library, &group.tracks).into());
+        shelf.set_empty(group.tracks.is_empty());
         self.tracks.show(&library, group.tracks);
     }
 
     fn close_group(&self) {
-        self.window.global::<Shelf>().set_detail_open(false);
+        let shelf = self.window.global::<Shelf>();
+        shelf.set_detail_open(false);
+        shelf.set_detail_kind(DetailKind::Plain);
+        shelf.set_selected(0);
+        shelf.set_empty(false);
+        self.opened_list.set(None);
+        self.show_group_summary(self.groups.groups.borrow().len());
         self.tracks.show(&self.library.borrow().clone(), Vec::new());
     }
 
@@ -456,7 +624,7 @@ impl App {
         });
     }
 
-    fn replace_library(&self, library: Library) {
+    fn replace_library(self: &Rc<Self>, library: Library) {
         let library = Arc::new(library);
         let old = self.library.replace(library.clone());
         let places: HashMap<&str, u32> =
@@ -472,6 +640,8 @@ impl App {
         self.refresh_library();
         self.show_folders();
         self.show_queue();
+        self.show_names();
+        self.show_marks();
     }
 
     // --- Queue -----------------------------------------------------------------------------
@@ -483,6 +653,8 @@ impl App {
         self.tracks.set_playing(queue.current());
         self.window.global::<Shelf>().set_queue_length(queue.tracks.len() as i32);
         self.changed.set(true);
+        drop(queue);
+        self.show_up_next();
     }
 
     fn play_list(self: &Rc<Self>, tracks: Vec<u32>, at: Option<usize>) {
@@ -502,22 +674,24 @@ impl App {
         } else {
             self.groups.groups.borrow().iter().flat_map(|group| group.tracks.iter().copied()).collect()
         };
-        if shuffled {
-            self.queue.borrow_mut().set_shuffled(true);
-        } else if self.queue.borrow().shuffled() {
-            self.queue.borrow_mut().set_shuffled(false);
-        }
+        self.play_tracks(tracks, shuffled);
+    }
+
+    fn play_tracks(self: &Rc<Self>, tracks: Vec<u32>, shuffled: bool) {
+        self.queue.borrow_mut().set_shuffled(shuffled);
         self.show_modes();
         self.play_list(tracks, None);
     }
 
-    fn add_to_queue(self: &Rc<Self>, index: usize, next: bool) {
-        let Some(track) = self.tracks.ids().get(index).copied() else { return };
+    fn enqueue(self: &Rc<Self>, tracks: Vec<u32>, next: bool) {
+        if tracks.is_empty() {
+            return;
+        }
         let was_empty = self.queue.borrow().tracks.is_empty();
         if next {
-            self.queue.borrow_mut().insert_next(track);
+            tracks.iter().rev().for_each(|track| self.queue.borrow_mut().insert_next(*track));
         } else {
-            self.queue.borrow_mut().push(track);
+            tracks.iter().for_each(|track| self.queue.borrow_mut().push(*track));
         }
         self.show_queue();
         if was_empty {
@@ -525,6 +699,12 @@ impl App {
         } else {
             self.prepare_next(true);
         }
+    }
+
+    fn move_in_queue(self: &Rc<Self>, from: usize, to: usize) {
+        self.queue.borrow_mut().move_track(from, to);
+        self.show_queue();
+        self.prepare_next(true);
     }
 
     fn remove_from_queue(self: &Rc<Self>, index: usize) {
@@ -605,9 +785,10 @@ impl App {
         self.playback.loaded.set(true);
         self.set_playing(play);
         self.notice("");
+        let gain_db = self.gain_of(self.queue.borrow().current());
         self.send(move |engine| {
             let started = engine
-                .call(Command::Load { path, gain_db: 0.0 })
+                .call(Command::Load { path, gain_db })
                 .and_then(|_| if seconds > 0.0 { engine.call(Command::Seek(seconds)) } else { Ok(Value::Null) })
                 .and_then(|_| engine.call(if play { Command::Play } else { Command::Snapshot }));
             on_ui(move |app| {
@@ -641,15 +822,119 @@ impl App {
         let queue = self.queue.borrow();
         let next = queue.following(false).map(|at| queue.tracks[at]);
         let path = next.map(|id| self.library.borrow().tracks()[id as usize].path.clone());
+        let gain_db = self.gain_of(next);
+        if let Some(path) = path.clone().filter(|_| self.needs_measure(next)) {
+            std::thread::spawn(move || {
+                let Ok(analysis) = source::analyze(&path) else { return };
+                on_ui(move |app| {
+                    app.measured(&path, &analysis);
+                    app.prepare_next(true);
+                    heap::release();
+                });
+            });
+        }
         self.send(move |engine| {
             if changed {
                 engine.call(Command::ClearNext).ok();
             }
             if let Some(path) = path {
                 // If it cannot be read, the error is shown when its turn comes.
-                engine.call(Command::Preload { path, gain_db: 0.0 }).ok();
+                engine.call(Command::Preload { path, gain_db }).ok();
             }
         });
+    }
+
+    // --- Loudness --------------------------------------------------------------------------
+
+    /// What evens out the loudness of a track, in decibels, with where it comes from.
+    fn gain_and_origin(&self, id: Option<u32>) -> (f32, &'static str) {
+        let settings = self.settings.borrow();
+        let library = self.library.borrow();
+        let Some(track) = id.and_then(|id| library.tracks().get(id as usize)) else { return (0.0, "") };
+        let tagged = match settings.normalization {
+            Normalization::Off => return (0.0, ""),
+            Normalization::Track => track.replaygain_track_gain_db,
+            Normalization::Album => track.replaygain_album_gain_db.or(track.replaygain_track_gain_db),
+        };
+        // ReplayGain aims at -18 LUFS. The limits are those of Astra.
+        if let Some(gain) = tagged {
+            return ((gain as f32 + settings.loudness_target + 18.0).clamp(-18.0, 6.0), "ReplayGain");
+        }
+        match self.collection.borrow().loudness.get(&track.path) {
+            Some(found) => {
+                let room = 20.0 * (0.98 / found.peak.max(1e-3)).log10();
+                ((settings.loudness_target - found.lufs).clamp(-18.0, 6.0).min(room.max(-18.0)), "measured")
+            }
+            None => (0.0, ""),
+        }
+    }
+
+    fn gain_of(&self, id: Option<u32>) -> f32 {
+        self.gain_and_origin(id).0
+    }
+
+    fn needs_measure(&self, id: Option<u32>) -> bool {
+        self.settings.borrow().normalization != Normalization::Off && id.is_some() && self.gain_and_origin(id).1.is_empty()
+    }
+
+    fn measured(&self, path: &str, analysis: &source::Analysis) {
+        // Silence is noted too, not to be measured again each time.
+        let found = analysis.loudness.unwrap_or(source::Loudness { lufs: -70.0, peak: 0.0 });
+        self.collection.borrow_mut().loudness.insert(path.to_string(), found);
+        self.collection_changed.set(true);
+    }
+
+    fn apply_gain(&self) {
+        let (gain, origin) = self.gain_and_origin(self.queue.borrow().current());
+        self.send(move |engine| drop(engine.call(Command::SetGain(gain))));
+        let text = if origin.is_empty() { String::new() } else { format!("Current track: {gain:+.1} dB ({origin})") };
+        self.window.global::<Preferences>().set_gain(text.into());
+    }
+
+    fn change_gain(&self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings.borrow_mut());
+        self.changed.set(true);
+        self.show_preferences();
+        self.apply_gain();
+        self.prepare_next(true);
+    }
+
+    // --- Output ----------------------------------------------------------------------------
+
+    fn look_for_devices(&self) {
+        std::thread::spawn(|| {
+            let devices = engine::devices();
+            on_ui(move |app| {
+                *app.devices.borrow_mut() = devices;
+                app.show_preferences();
+            });
+        });
+    }
+
+    fn choose_device(&self, index: usize) {
+        let name = index.checked_sub(1).and_then(|index| self.devices.borrow().get(index).cloned());
+        self.settings.borrow_mut().device = name.clone();
+        self.changed.set(true);
+        self.send(move |engine| {
+            if let Err(error) = engine.call(Command::SetDevice(name)) {
+                on_ui(move |app| app.playback_failed(&error));
+            }
+        });
+    }
+
+    fn show_preferences(&self) {
+        let (settings, page) = (self.settings.borrow(), self.window.global::<Preferences>());
+        let devices = self.devices.borrow();
+        let names: Vec<SharedString> =
+            std::iter::once("System default").chain(devices.iter().map(String::as_str)).map(Into::into).collect();
+        page.set_devices(ModelRc::new(VecModel::from(names)));
+        let chosen = settings.device.as_ref().and_then(|name| devices.iter().position(|device| device == name));
+        page.set_device(chosen.map_or(0, |index| index as i32 + 1));
+        page.set_normalization(settings.normalization as i32);
+        page.set_loudness_target(settings.loudness_target);
+        page.set_limiter(settings.limiter);
+        page.set_fade(settings.fade);
+        page.set_online_lyrics(settings.online_lyrics);
     }
 
     fn engine_event(self: &Rc<Self>, event: &Value) {
@@ -657,7 +942,9 @@ impl App {
         let expected = self.playback.sequence.get();
         match event["type"].as_str().unwrap_or_default() {
             "timeUpdate" if sequence == expected => {
-                self.set_position(event["currentTime"].as_f64().unwrap_or_default());
+                let seconds = event["currentTime"].as_f64().unwrap_or_default();
+                self.heard(seconds - self.playback.position.get());
+                self.set_position(seconds);
             }
             "gaplessTransition" if expected.is_some() => {
                 self.playback.sequence.set(sequence);
@@ -815,8 +1102,15 @@ impl App {
         let sound = self.window.global::<Sound>();
         sound.set_enabled(settings.eq_enabled);
         sound.set_preamp(settings.eq_preamp);
-        let preset = PRESETS.iter().find(|(_, gains)| *gains == settings.eq_gains).map_or("", |(name, _)| *name);
-        sound.set_preset(preset.into());
+        let saved = settings.eq_saved.iter().map(|(name, gains)| (name.as_str(), gains));
+        let presets: Vec<_> = PRESETS.iter().map(|(name, gains)| (*name, gains)).chain(saved).collect();
+        let names: Vec<SharedString> = presets.iter().map(|(name, _)| (*name).into()).collect();
+        if !sound.get_presets().iter().eq(names.iter().cloned()) {
+            sound.set_presets(ModelRc::new(VecModel::from(names)));
+        }
+        let current = presets.iter().position(|(_, gains)| **gains == settings.eq_gains);
+        sound.set_preset(current.map(|index| presets[index].0.into()).unwrap_or_default());
+        sound.set_custom(current.is_some_and(|index| index >= PRESETS.len()));
         for (index, (frequency, gain)) in BANDS.iter().zip(settings.eq_gains).enumerate() {
             let name = if *frequency < 1000.0 { format!("{frequency}") } else { format!("{}K", frequency / 1000.0) };
             let band = Band { name: name.into(), gain };
@@ -829,6 +1123,14 @@ impl App {
         }
     }
 
+    fn save_preset(&self, name: &str) {
+        let name = if name.trim().is_empty() { "My preset" } else { name.trim() }.to_string();
+        self.change_sound(|s| {
+            s.eq_saved.retain(|(saved, _)| *saved != name);
+            s.eq_saved.push((name, s.eq_gains));
+        });
+    }
+
     fn apply_sound(&self) {
         self.changed.set(true);
         let settings = self.settings.borrow();
@@ -838,6 +1140,7 @@ impl App {
             muted: settings.muted,
             eq_enabled: settings.eq_enabled,
             preamp_db: settings.eq_preamp,
+            limiter: settings.limiter,
             eq_bands: bands
                 .map(|(frequency, gain)| DspBand { kind: "peaking".into(), frequency: *frequency, gain, q: 1.41 })
                 .collect(),
@@ -852,11 +1155,10 @@ impl App {
         self.library.borrow().tracks().get(id as usize).map(|track| track.path.clone())
     }
 
-    fn show_track(self: &Rc<Self>) {
+    fn show_names(&self) {
         let library = self.library.borrow().clone();
         let current = self.queue.borrow().current();
         let track = current.and_then(|id| library.tracks().get(id as usize));
-        self.show_cover();
         self.show(|player| {
             player.set_has_track(track.is_some());
             player.set_title(track.map(|t| t.title.as_str().into()).unwrap_or_default());
@@ -865,6 +1167,29 @@ impl App {
             player.set_quality(track.map(|t| quality(t).into()).unwrap_or_default());
             player.set_duration(track.map_or(0.0, |t| t.duration as f32));
         });
+        self.show_up_next();
+        self.show_info();
+    }
+
+    fn show_up_next(&self) {
+        let (library, queue) = (self.library.borrow(), self.queue.borrow());
+        let next = queue.following(true).filter(|at| *at != queue.at);
+        let track = next.and_then(|at| library.tracks().get(queue.tracks[at] as usize));
+        let text: SharedString = track.map(|t| format!("{} – {}", t.title, t.artist).into()).unwrap_or_default();
+        self.window.global::<Player>().set_up_next(text);
+    }
+
+    /// Everything that depends on which track is the current one.
+    fn show_track(self: &Rc<Self>) {
+        self.finish_listening();
+        *self.heard_path.borrow_mut() = self.current_path();
+        let library = self.library.borrow().clone();
+        let current = self.queue.borrow().current();
+        let track = current.and_then(|id| library.tracks().get(id as usize));
+        self.show_names();
+        self.show_cover();
+        self.show_marks();
+        self.show_look();
         self.tracks.set_playing(current);
         self.queue_list.set_playing_place(current.map(|_| self.queue.borrow().at));
         self.changed.set(true);
@@ -882,11 +1207,14 @@ impl App {
         self.show_waveform();
         if let Some(path) = track.map(|t| t.path.clone()) {
             std::thread::spawn(move || {
-                let Ok(levels) = source::waveform(&path) else { return };
+                let Ok(analysis) = source::analyze(&path) else { return };
                 on_ui(move |app| {
+                    app.measured(&path, &analysis);
                     if app.current_path().as_ref() == Some(&path) {
-                        *app.levels.borrow_mut() = levels;
+                        *app.levels.borrow_mut() = analysis.waveform;
                         app.show_waveform();
+                        app.apply_gain();
+                        app.show_info();
                     }
                     heap::release();
                 });
@@ -909,6 +1237,31 @@ impl App {
             }
         });
         self.show(|player| player.set_art(art.clone()));
+
+        let player = self.window.global::<Player>();
+        if player.get_fullscreen() {
+            let weak = Rc::downgrade(self);
+            let large = self.covers.get(&library, hash.as_ref(), HUGE, move || {
+                if let Some(app) = weak.upgrade().filter(|app| app.queue.borrow().current() == current) {
+                    app.show_cover();
+                }
+            });
+            // The smaller one while it loads, rather than nothing.
+            player.set_large_art(if large.size().width > 0 { large } else { art });
+        } else {
+            player.set_large_art(Image::default());
+        }
+    }
+
+    fn toggle_fullscreen(self: &Rc<Self>) {
+        let player = self.window.global::<Player>();
+        let on = !player.get_fullscreen();
+        player.set_fullscreen(on);
+        self.window.window().set_fullscreen(on);
+        self.show_cover();
+        if !on {
+            heap::release();
+        }
     }
 
     fn show_waveform(&self) {
@@ -961,23 +1314,76 @@ impl App {
         });
     }
 
+    /// Applies `change` to the lyrics page and to their own window.
+    fn show_words(&self, change: impl Fn(&Words)) {
+        change(&self.window.global::<Words>());
+        if let Some(window) = self.lyrics_window.borrow().as_ref() {
+            change(&window.global::<Words>());
+        }
+    }
+
+    /// Text files beside the music are found by themselves; this one copies its choice there.
+    fn import_lyrics(&self) {
+        let Some(track) = self.current_path() else { return };
+        std::thread::spawn(move || {
+            let dialog = rfd::FileDialog::new().set_title("Import lyrics").add_filter("Lyrics", &["lrc", "xlrc", "txt"]);
+            let Some(file) = dialog.pick_file() else { return };
+            let kind = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+            let beside = std::path::Path::new(&track).with_extension(kind);
+            // Lyrics already there are not to be lost.
+            let result = if beside.exists() && beside != file {
+                Err(format!("{} already exists", beside.display()))
+            } else if beside == file {
+                Ok(())
+            } else {
+                std::fs::copy(&file, &beside).map(drop).map_err(|e| e.to_string())
+            };
+            on_ui(move |app| match result {
+                Ok(()) => app.look_for_lyrics(),
+                Err(error) => app.notice(&format!("Lyrics not imported: {error}")),
+            });
+        });
+    }
+
+    fn lyrics_offset(&self) -> f64 {
+        self.current_path().and_then(|path| self.collection.borrow().lyrics_offsets.get(&path).copied()).unwrap_or(0.0)
+    }
+
+    fn shift_lyrics(&self, seconds: f64) {
+        let Some(path) = self.current_path() else { return };
+        let offset = ((self.lyrics_offset() + seconds) * 10.0).round() / 10.0;
+        {
+            let offsets = &mut self.collection.borrow_mut().lyrics_offsets;
+            if offset == 0.0 {
+                offsets.remove(&path);
+            } else {
+                offsets.insert(path, offset);
+            }
+        }
+        self.collection_changed.set(true);
+        self.show_words(|words| words.set_offset(offset as f32));
+        self.follow_lyrics(self.playback.position.get());
+    }
+
     fn show_lyrics(&self, lyrics: Option<Lyrics>, message: &str) {
-        let words = self.window.global::<Words>();
         let lines: Vec<LyricLine> = lyrics
             .iter()
             .flat_map(|l| &l.lines)
             .map(|line| LyricLine { text: line.text.as_str().into(), at: line.at as f32 })
             .collect();
-        words.set_plain(lyrics.as_ref().map(|l| l.plain.as_str().into()).unwrap_or_default());
-        words.set_source(
-            lyrics
-                .as_ref()
-                .map(|l| format!("{} · {}", l.source, if l.lines.is_empty() { "Not synced" } else { "Synced" }).into())
-                .unwrap_or_default(),
-        );
-        words.set_message(message.into());
-        words.set_current(-1);
-        words.set_lines(ModelRc::new(VecModel::from(lines)));
+        let lines = ModelRc::new(VecModel::from(lines));
+        let plain: SharedString = lyrics.as_ref().map(|l| l.plain.as_str().into()).unwrap_or_default();
+        let source = |l: &Lyrics| format!("{} · {}", l.source, if l.lines.is_empty() { "Not synced" } else { "Synced" });
+        let source: SharedString = lyrics.as_ref().map(|l| source(l).into()).unwrap_or_default();
+        let offset = self.lyrics_offset() as f32;
+        self.show_words(|words| {
+            words.set_plain(plain.clone());
+            words.set_source(source.clone());
+            words.set_message(message.into());
+            words.set_offset(offset);
+            words.set_current(-1);
+            words.set_lines(lines.clone());
+        });
         *self.lyrics.borrow_mut() = lyrics;
         self.follow_lyrics(self.playback.position.get());
     }
@@ -985,11 +1391,13 @@ impl App {
     fn follow_lyrics(&self, seconds: f64) {
         if let Some(lyrics) = self.lyrics.borrow().as_ref() {
             // A little early, so that a line is lit when its first word is heard.
-            let current = lyrics.lines.partition_point(|line| line.at <= seconds + 0.1) as i32 - 1;
-            let words = self.window.global::<Words>();
-            if words.get_current() != current {
-                words.set_current(current);
-            }
+            let heard = seconds + 0.1 - f64::from(self.window.global::<Words>().get_offset());
+            let current = lyrics.lines.partition_point(|line| line.at <= heard) as i32 - 1;
+            self.show_words(|words| {
+                if words.get_current() != current {
+                    words.set_current(current);
+                }
+            });
         }
     }
 
@@ -1051,6 +1459,8 @@ impl App {
         }
         *self.mini.borrow_mut() = Some(mini);
 
+        self.show_look();
+        self.show_marks();
         let main = self.window.global::<Player>();
         self.show(|player| {
             player.set_mini_open(true);
@@ -1063,6 +1473,38 @@ impl App {
             player.set_duration(main.get_duration());
             player.set_position(main.get_position());
         });
+    }
+
+    fn toggle_lyrics_window(self: &Rc<Self>) {
+        if let Some(window) = self.lyrics_window.take() {
+            window.hide().ok();
+            self.window.global::<Player>().set_lyrics_open(false);
+            Timer::single_shot(Duration::ZERO, move || drop(window));
+            return;
+        }
+        let window = match LyricsWindow::new() {
+            Ok(window) => window,
+            Err(error) => return self.notice(&error.to_string()),
+        };
+        let weak = Rc::downgrade(self);
+        window.window().on_close_requested(move || {
+            if let Some(app) = weak.upgrade() {
+                app.toggle_lyrics_window();
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+        self.connect_player(window.global::<Player>());
+        let (from, to) = (self.window.global::<Words>(), window.global::<Words>());
+        to.set_lines(from.get_lines());
+        to.set_plain(from.get_plain());
+        to.set_message(from.get_message());
+        to.set_current(from.get_current());
+        if let Err(error) = window.show() {
+            return self.notice(&error.to_string());
+        }
+        *self.lyrics_window.borrow_mut() = Some(window);
+        self.window.global::<Player>().set_lyrics_open(true);
+        self.show_look();
     }
 
     // --- Start and end ---------------------------------------------------------------------
@@ -1080,8 +1522,15 @@ impl App {
             queue.set(settings.queue.iter().filter_map(find).collect(), Some(before));
             queue.set_shuffled(settings.shuffle);
             queue.repeat = settings.repeat;
-            self.window.global::<Preferences>().set_online_lyrics(settings.online_lyrics);
         }
+        let (device, fade) = (self.settings.borrow().device.clone(), self.settings.borrow().fade);
+        self.send(move |engine| {
+            engine.call(Command::SetDevice(device)).ok();
+            engine.call(Command::SetFade(fade)).ok();
+        });
+        self.show_preferences();
+        self.show_columns();
+        self.show_playlist_names();
         self.refresh_library();
         self.show_folders();
         self.show_volume();
@@ -1122,6 +1571,14 @@ impl App {
             self.notice("This file is not in the library: add its folder in the settings.");
         }
         self.play_list(ids, Some(0));
+    }
+
+    fn save_collection(&self) {
+        if self.collection_changed.replace(false) {
+            if let Err(error) = self.collection.borrow().save() {
+                self.notice(&format!("Favorites and playlists not saved: {error}"));
+            }
+        }
     }
 
     fn save_settings(&self) {

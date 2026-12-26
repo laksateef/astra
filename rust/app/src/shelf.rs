@@ -7,11 +7,13 @@ use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
+use astra_core::collection::{Collection, Field, Rules};
 use astra_core::library::{Library, Track};
+use chrono::{DateTime, Local};
 use slint::{Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 
 use crate::art::{Covers, LARGE, SMALL};
-use crate::{Group as GroupView, GroupRow, Sort, Tab, TrackRow};
+use crate::{DetailKind, Group as GroupView, GroupRow, GroupSort, Sort, Tab, TrackRow};
 
 pub fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
@@ -23,7 +25,15 @@ pub fn clock(seconds: f64) -> String {
     }
 }
 
+pub fn local_time(ms: u64) -> DateTime<Local> {
+    DateTime::from_timestamp_millis(ms as i64).unwrap_or_default().with_timezone(&Local)
+}
+
 pub struct TrackList {
+    collection: Rc<RefCell<Collection>>,
+    selected: RefCell<HashSet<usize>>,
+    /// Where a selection up to another row starts.
+    anchor: Cell<usize>,
     this: Weak<Self>,
     covers: Rc<Covers>,
     library: RefCell<Arc<Library>>,
@@ -35,8 +45,11 @@ pub struct TrackList {
 }
 
 impl TrackList {
-    pub fn new(covers: Rc<Covers>, library: Arc<Library>) -> Rc<Self> {
+    pub fn new(covers: Rc<Covers>, library: Arc<Library>, collection: Rc<RefCell<Collection>>) -> Rc<Self> {
         Rc::new_cyclic(|this| Self {
+            collection,
+            selected: RefCell::default(),
+            anchor: Cell::new(0),
             this: this.clone(),
             covers,
             library: RefCell::new(library),
@@ -50,7 +63,60 @@ impl TrackList {
     pub fn show(&self, library: &Arc<Library>, ids: Vec<u32>) {
         *self.library.borrow_mut() = library.clone();
         *self.ids.borrow_mut() = ids;
+        self.selected.borrow_mut().clear();
         self.notify.reset();
+    }
+
+    /// Draws again the rows of these tracks, whose rating or favorite state changed.
+    pub fn refresh(&self, tracks: &[u32]) {
+        for (row, id) in self.ids.borrow().iter().enumerate() {
+            if tracks.contains(id) {
+                self.notify.row_changed(row);
+            }
+        }
+    }
+
+    /// Returns how many rows are selected.
+    pub fn select(&self, row: usize, add: bool, up_to: bool) -> usize {
+        let before = self.selected.borrow().clone();
+        let mut selected = if add { before.clone() } else { HashSet::new() };
+        if up_to {
+            let anchor = self.anchor.get();
+            selected.extend(anchor.min(row)..=anchor.max(row));
+        } else {
+            self.anchor.set(row);
+            if !(add && selected.remove(&row)) {
+                selected.insert(row);
+            }
+        }
+        self.replace_selection(before, selected)
+    }
+
+    pub fn select_all(&self) -> usize {
+        self.replace_selection(self.selected.borrow().clone(), (0..self.row_count()).collect())
+    }
+
+    fn replace_selection(&self, before: HashSet<usize>, after: HashSet<usize>) -> usize {
+        let changed: Vec<usize> = before.symmetric_difference(&after).copied().collect();
+        let count = after.len();
+        *self.selected.borrow_mut() = after;
+        changed.into_iter().filter(|row| *row < self.row_count()).for_each(|row| self.notify.row_changed(row));
+        count
+    }
+
+    /// The rows an action on `row` is about: the selection when it is part of it.
+    pub fn concerned(&self, row: usize) -> Vec<usize> {
+        let selected = self.selected.borrow();
+        let mut rows: Vec<usize> =
+            if selected.contains(&row) { selected.iter().copied().collect() } else { vec![row] };
+        rows.sort_unstable();
+        rows.retain(|row| *row < self.ids.borrow().len());
+        rows
+    }
+
+    pub fn concerned_tracks(&self, row: usize) -> Vec<u32> {
+        let ids = self.ids.borrow();
+        self.concerned(row).into_iter().map(|row| ids[row]).collect()
     }
 
     pub fn ids(&self) -> Vec<u32> {
@@ -95,7 +161,15 @@ impl Model for TrackList {
                 this.notify.row_changed(row);
             }
         });
+        let collection = self.collection.borrow();
+        let plays = collection.plays.get(&track.path).map_or(0, |plays| plays.count);
         Some(TrackRow {
+            year: track.year.map(|year| year.to_string().into()).unwrap_or_default(),
+            plays: if plays > 0 { plays.to_string().into() } else { Default::default() },
+            added: local_time(track.added_at).format("%Y-%m-%d").to_string().into(),
+            rating: collection.ratings.get(&track.path).copied().unwrap_or(0.0),
+            favorite: collection.favorites.contains_key(&track.path),
+            selected: self.selected.borrow().contains(&row),
             title: track.title.as_str().into(),
             artist: track.artist.as_str().into(),
             album: track.album.as_str().into(),
@@ -115,7 +189,18 @@ impl Model for TrackList {
     }
 }
 
-/// Tracks that go together: an album, an artist, a genre or a folder.
+/// A list of the playlists tab.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum List {
+    Favorites,
+    RecentlyPlayed,
+    MostPlayed,
+    RecentlyAdded,
+    /// Made by the listener.
+    Own(u64),
+}
+
+/// Tracks that go together: an album, an artist, a genre, a folder or a playlist.
 #[derive(Clone)]
 pub struct Group {
     pub title: String,
@@ -123,6 +208,7 @@ pub struct Group {
     pub detail: String,
     pub artwork: Option<String>,
     pub tracks: Vec<u32>,
+    pub list: Option<(List, DetailKind)>,
 }
 
 impl Group {
@@ -217,7 +303,7 @@ fn matches(track: &Track, needle: &str) -> bool {
 }
 
 /// Tracks containing `search`, in the chosen order.
-pub fn sorted_tracks(library: &Library, search: &str, sort: Sort, descending: bool) -> Vec<u32> {
+pub fn sorted_tracks(library: &Library, collection: &Collection, search: &str, sort: Sort, descending: bool) -> Vec<u32> {
     let needle = search.trim().to_lowercase();
     let tracks = library.tracks();
     let mut ids: Vec<u32> = (0..tracks.len() as u32).filter(|id| matches(&tracks[*id as usize], &needle)).collect();
@@ -227,6 +313,12 @@ pub fn sorted_tracks(library: &Library, search: &str, sort: Sort, descending: bo
         Sort::Artist => {}
         Sort::Title => ids.sort_by_cached_key(|id| track(id).title.to_lowercase()),
         Sort::Album => ids.sort_by_cached_key(|id| track(id).album.to_lowercase()),
+        Sort::Year => ids.sort_by_key(|id| track(id).year),
+        Sort::Rating => ids.sort_by_cached_key(|id| {
+            collection.ratings.get(&track(id).path).map_or(0, |rating| (rating * 2.0) as u8)
+        }),
+        Sort::Plays => ids.sort_by_cached_key(|id| collection.plays.get(&track(id).path).map_or(0, |plays| plays.count)),
+        Sort::Added => ids.sort_by_key(|id| track(id).added_at),
         Sort::Format => ids.sort_by_key(|id| &track(id).format),
         Sort::Length => ids.sort_by(|a, b| track(a).duration.total_cmp(&track(b).duration)),
     }
@@ -236,12 +328,59 @@ pub fn sorted_tracks(library: &Library, search: &str, sort: Sort, descending: bo
     ids
 }
 
+/// Positions in the library of tracks known by their path.
+pub fn find<'a>(library: &Library, paths: impl Iterator<Item = &'a String>) -> Vec<u32> {
+    let places: std::collections::HashMap<&str, u32> =
+        library.tracks().iter().enumerate().map(|(id, track)| (track.path.as_str(), id as u32)).collect();
+    paths.filter_map(|path| places.get(path.as_str()).copied()).collect()
+}
+
+/// The lists every library has, then those the listener made.
+pub fn playlists(library: &Library, collection: &Collection, search: &str) -> Vec<Group> {
+    let tracks = library.tracks();
+    let ranked = |sort, limit| {
+        Rules { sort, descending: true, limit: Some(limit), ..Default::default() }.select(tracks, collection)
+    };
+    let played = |mut ids: Vec<u32>| {
+        ids.retain(|id| collection.plays.contains_key(&tracks[*id as usize].path));
+        ids
+    };
+    let mut favorites: Vec<(&String, &u64)> = collection.favorites.iter().collect();
+    favorites.sort_by_key(|(_, added)| std::cmp::Reverse(**added));
+    let mut lists = vec![
+        (List::Favorites, DetailKind::Plain, "Favorites", "Automatic", find(library, favorites.iter().map(|(path, _)| *path))),
+        (List::RecentlyPlayed, DetailKind::Plain, "Recently played", "Automatic", played(ranked(Field::LastPlayed, 200))),
+        (List::MostPlayed, DetailKind::Plain, "Most played", "Automatic", played(ranked(Field::PlayCount, 200))),
+        (List::RecentlyAdded, DetailKind::Plain, "Recently added", "Automatic", ranked(Field::Added, 200)),
+    ];
+    for playlist in &collection.playlists {
+        let (kind, about, ids) = match &playlist.rules {
+            Some(rules) => (DetailKind::Rules, "Smart playlist", rules.select(tracks, collection)),
+            None => (DetailKind::Playlist, "Playlist", find(library, playlist.tracks.iter())),
+        };
+        lists.push((List::Own(playlist.id), kind, &playlist.name, about, ids));
+    }
+    let needle = search.trim().to_lowercase();
+    lists
+        .into_iter()
+        .filter(|(_, _, name, _, _)| name.to_lowercase().contains(&needle))
+        .map(|(list, kind, name, about, ids)| Group {
+            title: name.into(),
+            subtitle: about.into(),
+            detail: summary(library, &ids),
+            artwork: ids.iter().find_map(|id| tracks[*id as usize].artwork_hash.clone()),
+            tracks: ids,
+            list: Some((list, kind)),
+        })
+        .collect()
+}
+
 fn count(number: usize, name: &str) -> String {
     format!("{number} {name}{}", if number == 1 { "" } else { "s" })
 }
 
 pub fn summary(library: &Library, ids: &[u32]) -> String {
-    let seconds: f64 = ids.iter().map(|id| library.tracks()[*id as usize].duration).sum();
+    let seconds = ids.iter().fold(0.0, |sum, id| sum + library.tracks()[*id as usize].duration);
     format!("{} · {}", count(ids.len(), "track"), if seconds >= 3600.0 {
         format!("{} h {:02}", seconds as u64 / 3600, seconds as u64 / 60 % 60)
     } else {
@@ -250,7 +389,7 @@ pub fn summary(library: &Library, ids: &[u32]) -> String {
 }
 
 /// The groups of a tab. A search keeps those whose own name matches, or with a matching track.
-pub fn groups(library: &Library, tab: Tab, search: &str) -> Vec<Group> {
+pub fn groups(library: &Library, tab: Tab, search: &str, sort: GroupSort) -> Vec<Group> {
     let needle = search.trim().to_lowercase();
     let tracks = library.tracks();
     let mut by_name: BTreeMap<(String, String), Vec<u32>> = BTreeMap::new();
@@ -258,12 +397,13 @@ pub fn groups(library: &Library, tab: Tab, search: &str) -> Vec<Group> {
         let name = match tab {
             Tab::Albums => track.album_identity_key.clone(),
             Tab::Artists => track.artist.clone(),
+            Tab::Years => track.year.map_or_else(|| "No year".into(), |year| year.to_string()),
             Tab::Genres => track.genre.clone().unwrap_or_else(|| "No genre".into()),
             _ => Path::new(&track.path).parent().unwrap_or(Path::new("")).to_string_lossy().into_owned(),
         };
         by_name.entry((name.to_lowercase(), name)).or_default().push(id as u32);
     }
-    by_name
+    let mut groups: Vec<Group> = by_name
         .into_iter()
         .filter(|((lower, _), ids)| lower.contains(&needle) || ids.iter().any(|id| matches(&tracks[*id as usize], &needle)))
         .map(|((_, name), ids)| {
@@ -272,14 +412,26 @@ pub fn groups(library: &Library, tab: Tab, search: &str) -> Vec<Group> {
             let albums = || ids.iter().map(|id| &tracks[*id as usize].album_identity_key).collect::<HashSet<_>>().len();
             let (title, subtitle) = match tab {
                 Tab::Albums => (first.album.clone(), first.album_artist.clone().unwrap_or_else(|| first.artist.clone())),
-                Tab::Artists | Tab::Genres => (name, count(albums(), "album")),
+                Tab::Artists | Tab::Genres | Tab::Years => (name, count(albums(), "album")),
                 _ => {
                     let folder = Path::new(&name);
                     (folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned(), name.clone())
                 }
             };
             let year = first.year.filter(|_| tab == Tab::Albums).map(|y| format!("{y} · ")).unwrap_or_default();
-            Group { title, subtitle, detail: format!("{year}{}", count(ids.len(), "track")), artwork, tracks: ids }
+            Group { title, subtitle, detail: format!("{year}{}", count(ids.len(), "track")), artwork, tracks: ids, list: None }
         })
-        .collect()
+        .collect();
+    let newest = |group: &Group| group.tracks.iter().filter_map(|id| tracks[*id as usize].year).max();
+    let added = |group: &Group| group.tracks.iter().map(|id| tracks[*id as usize].added_at).max();
+    match sort {
+        _ if tab == Tab::Years => groups.reverse(),
+        GroupSort::Name if tab == Tab::Albums => groups.sort_by_cached_key(|group| group.title.to_lowercase()),
+        GroupSort::Name => {}
+        GroupSort::Artist => groups.sort_by_cached_key(|group| tracks[group.tracks[0] as usize].artist.to_lowercase()),
+        GroupSort::Year => groups.sort_by_cached_key(|group| std::cmp::Reverse(newest(group))),
+        GroupSort::Added => groups.sort_by_cached_key(|group| std::cmp::Reverse(added(group))),
+        GroupSort::Size => groups.sort_by_key(|group| std::cmp::Reverse(group.tracks.len())),
+    }
+    groups
 }

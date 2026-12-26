@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
@@ -15,6 +15,8 @@ use serde_json::{json, Value};
 use crate::dsp::{Dsp, DspConfig};
 use crate::source::Source;
 
+/// Fade when playback starts and pauses, in seconds.
+const FADE: f32 = 0.15;
 const TICK: Duration = Duration::from_millis(100);
 
 pub enum Command {
@@ -28,6 +30,9 @@ pub enum Command {
     Seek(f64),
     SetDsp(DspConfig),
     SetGain(f32),
+    /// By name, or the system's choice.
+    SetDevice(Option<String>),
+    SetFade(bool),
     Snapshot,
 }
 
@@ -53,6 +58,14 @@ impl Engine {
     }
 }
 
+/// Names of the output devices.
+pub fn devices() -> Vec<String> {
+    let devices = cpal::default_host().output_devices().into_iter().flatten();
+    let mut names: Vec<String> = devices.filter_map(|device| device.name().ok()).collect();
+    names.dedup();
+    names
+}
+
 /// What the audio callback works on. Swapped as a whole on load and seek.
 struct Playhead {
     ring: Consumer<f32>,
@@ -65,10 +78,15 @@ struct Shared {
     /// Frames of the current ring that were sent to the device.
     played: AtomicU64,
     paused: AtomicBool,
+    /// The fade that follows a pause is over.
+    silent: AtomicBool,
+    fade: AtomicBool,
     failed: AtomicBool,
 }
 
 struct Output {
+    /// The device that was asked for, not always the one obtained.
+    wanted: Option<String>,
     _stream: cpal::Stream,
     rate: u32,
     device: String,
@@ -119,6 +137,7 @@ struct Worker<E> {
     state: State,
     config: DspConfig,
     last_sequence: u64,
+    wanted_device: Option<String>,
 }
 
 impl<E: Fn(Value)> Worker<E> {
@@ -139,6 +158,7 @@ impl<E: Fn(Value)> Worker<E> {
             state: State::Stopped,
             config: DspConfig::default(),
             last_sequence: 0,
+            wanted_device: None,
         }
     }
 
@@ -225,6 +245,10 @@ impl<E: Fn(Value)> Worker<E> {
                 if self.state == State::Playing {
                     self.state = State::Paused;
                     self.shared.paused.store(true, Relaxed);
+                    let limit = Instant::now() + Duration::from_secs_f32(FADE * 2.0);
+                    while !self.shared.silent.load(Relaxed) && Instant::now() < limit {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
                     // Not every backend can suspend; the flag above already gives silence.
                     if let Some(output) = &self.output {
                         output._stream.pause().ok();
@@ -259,6 +283,31 @@ impl<E: Fn(Value)> Worker<E> {
                 self.apply_dsp();
                 Ok(self.snapshot())
             }
+            Command::SetDevice(name) => {
+                self.wanted_device = name;
+                if self.current.is_some() {
+                    self.undo_boundary()?;
+                    let (state, position) = (self.state, self.position());
+                    let playing = self.current.take().unwrap();
+                    self.halt();
+                    self.open_output(playing.source.source_rate)?;
+                    self.start_track(playing.source, playing.gain_db, position)?;
+                    self.current.as_mut().unwrap().sequence = playing.sequence;
+                    if let Some(next) = &mut self.next {
+                        let rate = self.output.as_ref().unwrap().rate;
+                        next.source.set_output_rate(rate)?;
+                    }
+                    self.state = State::Paused;
+                    if state == State::Playing {
+                        return self.handle(Command::Play);
+                    }
+                }
+                Ok(self.snapshot())
+            }
+            Command::SetFade(on) => {
+                self.shared.fade.store(on, Relaxed);
+                Ok(Value::Null)
+            }
             Command::Snapshot => Ok(self.snapshot()),
         }
     }
@@ -271,17 +320,26 @@ impl<E: Fn(Value)> Worker<E> {
     /// Opens the default device, at the track's own rate when the device accepts it.
     fn open_output(&mut self, wanted_rate: u32) -> Result<(), String> {
         let failed = self.shared.failed.swap(false, Relaxed);
-        if !failed && self.output.as_ref().is_some_and(|output| output.rate == wanted_rate) {
+        let same = |output: &Output| output.rate == wanted_rate && output.wanted == self.wanted_device;
+        if !failed && self.output.as_ref().is_some_and(same) {
             return Ok(());
         }
         self.output = None;
-        let device = cpal::default_host().default_output_device().ok_or("No audio output device")?;
+        let host = cpal::default_host();
+        let chosen = self.wanted_device.as_ref().and_then(|name| {
+            host.output_devices().ok()?.find(|device| device.name().is_ok_and(|found| found == *name))
+        });
+        let device = chosen.or_else(|| host.default_output_device()).ok_or("No audio output device")?;
         let default = device.default_output_config().map_err(|e| e.to_string())?;
-        let config = device
-            .supported_output_configs()
-            .map_err(|e| e.to_string())?
-            .filter(|range| range.channels() == 2 && range.sample_format() == SampleFormat::F32)
-            .find_map(|range| range.try_with_sample_rate(cpal::SampleRate(wanted_rate)))
+        let ranges: Vec<_> = device.supported_output_configs().map_err(|e| e.to_string())?.collect();
+        let config = [SampleFormat::F32, SampleFormat::I32, SampleFormat::I16]
+            .into_iter()
+            .find_map(|format| {
+                ranges
+                    .iter()
+                    .filter(|range| range.channels() == 2 && range.sample_format() == format)
+                    .find_map(|range| range.try_with_sample_rate(cpal::SampleRate(wanted_rate)))
+            })
             .unwrap_or(default);
         let stream = match config.sample_format() {
             SampleFormat::F32 => self.build_stream::<f32>(&device, &config.config()),
@@ -290,6 +348,7 @@ impl<E: Fn(Value)> Worker<E> {
             other => Err(format!("Unsupported output format: {other}")),
         }?;
         self.output = Some(Output {
+            wanted: self.wanted_device.clone(),
             _stream: stream,
             rate: config.sample_rate().0,
             device: device.name().unwrap_or_else(|_| "Default output".into()),
@@ -305,14 +364,22 @@ impl<E: Fn(Value)> Worker<E> {
         let channels = config.channels as usize;
         let shared = self.shared.clone();
         let on_error = self.shared.clone();
+        let step = 1.0 / (FADE * config.sample_rate.0 as f32);
+        let mut level = 0f32;
         device
             .build_output_stream(
                 config,
                 move |data: &mut [T], _| {
                     data.fill(T::EQUILIBRIUM);
-                    if shared.paused.load(Relaxed) {
+                    let paused = shared.paused.load(Relaxed);
+                    if !shared.fade.load(Relaxed) {
+                        level = if paused { 0.0 } else { 1.0 };
+                    }
+                    if paused && level <= 0.0 {
+                        shared.silent.store(true, Relaxed);
                         return;
                     }
+                    shared.silent.store(false, Relaxed);
                     // The engine only holds this lock for a swap; if it does, one block is silent.
                     let Ok(mut guard) = shared.playhead.try_lock() else { return };
                     let Some(playhead) = guard.as_mut() else { return };
@@ -322,7 +389,8 @@ impl<E: Fn(Value)> Worker<E> {
                             break;
                         }
                         let frame = [playhead.ring.pop().unwrap_or(0.0), playhead.ring.pop().unwrap_or(0.0)];
-                        let [left, right] = playhead.dsp.run(frame);
+                        level = (level + if paused { -step } else { step }).clamp(0.0, 1.0);
+                        let [left, right] = playhead.dsp.run(frame).map(|x| x * level);
                         if let [mono] = out {
                             *mono = T::from_sample((left + right) * 0.5);
                         } else {

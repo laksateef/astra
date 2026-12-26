@@ -1,0 +1,128 @@
+import { ScrollView, ComboBox } from "std-widgets.slint";
+import { Theme, Label, Mono, IconButton, Button, Field } from "widgets.slint";
+import { Dialog, DialogKind } from "state.slint";
+
+component TagField inherits HorizontalLayout {
+    in property <string> name;
+    in property <int> place;
+    spacing: 12px;
+    Label { width: 90px; text: root.name; color: Theme.secondary; }
+    Field {
+        horizontal-stretch: 1;
+        placeholder: Dialog.hints[root.place];
+        text: Dialog.values[root.place];
+        edited(text) => { Dialog.values[root.place] = text; }
+        accepted => { Dialog.accept(); }
+    }
+}
+
+component TagsForm inherits VerticalLayout {
+    spacing: 8px;
+    for name[place] in ["Title", "Artist", "Album", "Album artist", "Genre", "Year", "Track", "Disc"]: TagField { name: name; place: place; }
+    HorizontalLayout {
+        spacing: 12px;
+        Label { width: 90px; text: "Cover"; color: Theme.secondary; }
+        Label { horizontal-stretch: 1; min-width: 0px; text: Dialog.cover == "" ? "Unchanged" : Dialog.cover; color: Theme.tertiary; }
+        Button { text: "Choose…"; clicked => { Dialog.choose-cover(); } }
+    }
+}
+
+component RulesForm inherits VerticalLayout {
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Label { text: "Keep the tracks that match"; }
+        Button { text: "All"; active: !Dialog.any; clicked => { Dialog.any = false; } }
+        Button { text: "Any"; active: Dialog.any; clicked => { Dialog.any = true; } }
+        Label { text: "of these rules."; }
+    }
+    ScrollView {
+        height: 190px;
+        VerticalLayout {
+            alignment: start;
+            spacing: 8px;
+            padding-right: 12px;
+            for rule[index] in Dialog.rules: HorizontalLayout {
+                spacing: 8px;
+                height: 34px;
+                ComboBox {
+                    width: 150px;
+                    model: Dialog.fields;
+                    current-index: rule.field;
+                    selected => { Dialog.set-rule-field(index, self.current-index); }
+                }
+                ComboBox {
+                    width: 150px;
+                    model: rule.operators;
+                    current-index: rule.operator;
+                    selected => { Dialog.set-rule-operator(index, self.current-index); }
+                }
+                if rule.valued: Field {
+                    horizontal-stretch: 1;
+                    text: rule.value;
+                    edited(text) => { Dialog.set-rule-value(index, text); }
+                }
+                if !rule.valued: Rectangle { horizontal-stretch: 1; }
+                IconButton { width: 30px; icon-size: 12px; icon: @image-url("icons/close.svg"); label: "Remove this rule"; clicked => { Dialog.remove-rule(index); } }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button { text: "Add a rule"; clicked => { Dialog.add-rule(); } }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        height: 34px;
+        Label { text: "Sort by"; }
+        ComboBox { width: 150px; model: Dialog.fields; current-index <=> Dialog.sort; }
+        Button { text: Dialog.descending ? "Descending" : "Ascending"; clicked => { Dialog.descending = !Dialog.descending; } }
+        Rectangle { horizontal-stretch: 1; }
+        Label { text: "At most"; }
+        Field { width: 70px; placeholder: "all"; text <=> Dialog.limit; }
+        Label { text: "tracks"; }
+    }
+}
+
+export component DialogLayer inherits Rectangle {
+    background: #000000a0;
+    // Keeps clicks from the page below.
+    TouchArea { scroll-event => { accept } }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { Dialog.kind = DialogKind.none; return accept; }
+            if event.text == Key.Return { Dialog.accept(); return accept; }
+            accept
+        }
+    }
+    init => { keys.focus(); }
+    Rectangle {
+        width: Dialog.kind == DialogKind.rules ? 640px : 460px;
+        height: content.preferred-height;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.panel;
+        content := VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            Label { text: Dialog.title; font-size: 17px; font-weight: 600; }
+            if Dialog.message != "": Label { text: Dialog.message; color: Theme.secondary; wrap: word-wrap; overflow: clip; }
+            if Dialog.kind == DialogKind.name || Dialog.kind == DialogKind.rules: Field {
+                placeholder: "Name";
+                text <=> Dialog.name;
+                accepted => { Dialog.accept(); }
+                init => { self.take-focus(); }
+            }
+            if Dialog.kind == DialogKind.tags: TagsForm { }
+            if Dialog.kind == DialogKind.rules: RulesForm { }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                Button { text: "Cancel"; clicked => { Dialog.kind = DialogKind.none; } }
+                Button { text: Dialog.action; active: true; clicked => { Dialog.accept(); } }
+            }
+        }
+    }
+}

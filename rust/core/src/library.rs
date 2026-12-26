@@ -18,7 +18,7 @@ const UNKNOWN_ARTIST: &str = "Unknown Artist";
 const UNKNOWN_ALBUM: &str = "Unknown Album";
 
 /// Field names match the DbTrack type of the React interface.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Track {
     pub id: usize,
     pub path: String,
@@ -223,6 +223,29 @@ impl Library {
         self.save()
     }
 
+    /// Reads again files whose tags changed.
+    pub fn reread(&mut self, paths: &[String]) -> Result<(), String> {
+        for place in 0..self.saved.tracks.len() {
+            let old = &self.saved.tracks[place];
+            if paths.contains(&old.path) {
+                let mut track = self.read_track(Path::new(&old.path))?;
+                track.added_at = old.added_at;
+                self.saved.tracks[place] = track;
+            }
+        }
+        self.arrange();
+        self.save()
+    }
+
+    fn arrange(&mut self) {
+        self.saved.tracks.sort_by_cached_key(|t| {
+            (t.artist.to_lowercase(), t.album.to_lowercase(), t.disc_number, t.track_number, t.path.clone())
+        });
+        for (index, track) in self.saved.tracks.iter_mut().enumerate() {
+            track.id = index + 1;
+        }
+    }
+
     pub fn rescan(&mut self) -> Result<Value, String> {
         let mut known: BTreeMap<String, Track> =
             std::mem::take(&mut self.saved.tracks).into_iter().map(|t| (t.path.clone(), t)).collect();
@@ -236,13 +259,15 @@ impl Library {
                     continue;
                 }
                 let previous = known.remove(&key);
+                let first_seen = previous.as_ref().map(|t| t.added_at);
                 let existed = previous.is_some();
                 if let Some(track) = previous.filter(|t| t.modified_at == mtime_ms(path)) {
                     tracks.push(track);
                     continue;
                 }
                 match self.read_track(path) {
-                    Ok(track) => {
+                    Ok(mut track) => {
+                        track.added_at = first_seen.unwrap_or(track.added_at);
                         if existed { updated += 1 } else { added += 1 }
                         tracks.push(track);
                     }
@@ -253,13 +278,8 @@ impl Library {
                 }
             }
         }
-        tracks.sort_by_cached_key(|t| {
-            (t.artist.to_lowercase(), t.album.to_lowercase(), t.disc_number, t.track_number, t.path.clone())
-        });
-        for (index, track) in tracks.iter_mut().enumerate() {
-            track.id = index + 1;
-        }
         self.saved.tracks = tracks;
+        self.arrange();
         self.save()?;
         Ok(json!({ "success": true, "added": added, "updated": updated, "errors": errors, "removed": known.len() }))
     }

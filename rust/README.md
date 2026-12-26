@@ -2,11 +2,13 @@
 
 Astra light entièrement en Rust, sans Electron ni vue web.
 
-- `core/` : lecture au fil de l'eau, égaliseur, bibliothèque, paroles, mesure de la mémoire.
+- `core/` : lecture au fil de l'eau, égaliseur, limiteur, bibliothèque, favoris et listes de lecture
+  (`collection.rs`), écriture des tags, paroles, mesure de la mémoire.
   Le prototype Tauri (`../tauri`) l'utilise aussi.
 - `app/` : l'interface, avec [Slint](https://slint.dev) (utilisé sous licence GPL-3.0).
   - `ui/*.slint` : ce qui est affiché. `state.slint` liste ce que Rust fournit et ce qu'on lui demande.
   - `src/app.rs` : relie l'interface à la lecture et à la bibliothèque.
+    `src/app/lists.rs` (listes, dialogues, tags), `look.rs` (thèmes) et `stats.rs` en font partie.
   - `src/shelf.rs`, `src/art.rs` : listes et pochettes, créées seulement quand elles sont à l'écran.
   - `src/queue.rs`, `src/settings.rs`, `src/media.rs` : file d'attente, réglages, touches multimédias.
 
@@ -23,15 +25,20 @@ La bibliothèque et les pochettes sont celles du prototype Tauri. Pour essayer u
 L'affichage est dessiné par le processeur, qui demande bien moins de mémoire que la carte
 graphique. `SLINT_BACKEND=winit-femtovg` utilise OpenGL.
 
-Raccourcis : espace (lecture), flèches gauche et droite (5 s), Ctrl+F (recherche).
+Les raccourcis clavier sont listés dans les réglages.
+
+Favoris, notes, compteurs et listes sont dans `collection.json`, l'historique d'écoute dans
+`history.jsonl`, à côté de la bibliothèque.
 
 ## Pas encore repris d'Astra light
 
-- Favoris, listes de lecture, notes, statistiques, édition des tags
-- Audio spatial, multicanal (le 5.1 est réduit en stéréo), limiteur, normalisation du volume, sortie exclusive
+- Audio spatial, multicanal (le 5.1 est réduit en stéréo), compensation de délai
 - Opus, IAMF, Atmos, Subsonic, Jellyfin
-- Thèmes, plein écran, fenêtre de paroles détachée, paroles mot à mot, XLRCDB, import de paroles
-- Icône de notification ; surveillance automatique des dossiers
+- Égaliseur paramétrique et import AutoEQ (dix bandes fixes ici)
+- Groupes de règles imbriqués et pochettes personnalisées des listes de lecture
+- Éditeur de paroles, paroles mot à mot, XLRCDB
+- Palette de recherche rapide, touches personnalisables, graphe de la bibliothèque, contrôle d'intégrité
+- Annulation des modifications de tags : elles sont écrites directement dans les fichiers
 - Windows et macOS : non testés
 
 ## Mesures du 26 décembre 2026

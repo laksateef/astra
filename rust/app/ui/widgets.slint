@@ -3,15 +3,19 @@ import "../fonts/Inter-Regular.ttf";
 import "../fonts/Inter-SemiBold.ttf";
 import "../fonts/JetBrainsMono-Regular.ttf";
 
+/// Set by Rust (src/theme.rs); these are the colors of the default theme.
 export global Theme {
-    out property <color> accent: #38bdf8;
-    out property <color> background: #000000;
-    out property <color> panel: #0a0a0a;
-    out property <color> raised: #141414;
-    out property <color> border: #ffffff1a;
-    out property <color> text: #fffffff2;
-    out property <color> secondary: #ffffff99;
-    out property <color> tertiary: #ffffff70;
+    in property <bool> light;
+    in property <color> accent: #38bdf8;
+    in property <color> background: #000000;
+    in property <color> panel: #0a0a0a;
+    in property <color> chrome: #050505;
+    in property <color> border: #ffffff1a;
+    in property <color> text: #fffffff2;
+    in property <color> secondary: #ffffff99;
+    in property <color> tertiary: #ffffff70;
+    /// What lightens a dark surface, or darkens a light one.
+    in property <color> tint: white;
     out property <string> mono: "JetBrains Mono";
 }
 
@@ -44,7 +48,7 @@ export component IconButton inherits Rectangle {
     width: 34px;
     height: 34px;
     border-radius: 8px;
-    background: touch.pressed ? #ffffff24 : touch.has-hover && root.enabled ? #ffffff14 : transparent;
+    background: touch.pressed ? Theme.tint.with-alpha(0.14) : touch.has-hover && root.enabled ? Theme.tint.with-alpha(0.08) : transparent;
     opacity: root.enabled ? 1 : 0.35;
 
     Image {
@@ -60,10 +64,11 @@ export component IconButton inherits Rectangle {
     }
 }
 
-/// The white play button, with a spinner-free paused/playing icon.
+/// The round play button.
 export component PlayButton inherits Rectangle {
+    out property <bool> hovered: touch.has-hover;
     in property <bool> playing;
-    in property <color> fill: white;
+    in property <color> fill: Theme.tint;
     in property <bool> enabled: true;
     callback clicked;
 
@@ -77,7 +82,7 @@ export component PlayButton inherits Rectangle {
         source: root.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
         width: root.width * 0.45;
         height: self.width;
-        colorize: #050505;
+        colorize: Theme.light ? white : #050505;
     }
     touch := TouchArea {
         enabled: root.enabled;
@@ -101,7 +106,7 @@ export component Button inherits Rectangle {
     border-radius: 7px;
     border-width: 1px;
     border-color: root.active ? Theme.accent.with-alpha(0.5) : Theme.border;
-    background: root.active ? Theme.accent.with-alpha(0.14) : touch.has-hover ? #ffffff12 : #ffffff08;
+    background: root.active ? Theme.accent.with-alpha(0.14) : touch.has-hover ? Theme.tint.with-alpha(0.07) : Theme.tint.with-alpha(0.03);
     opacity: root.enabled ? 1 : 0.4;
     caption := Text {
         text: root.text;
@@ -120,17 +125,19 @@ export component Button inherits Rectangle {
 export component Tab inherits Rectangle {
     in property <string> text;
     in property <bool> active;
+    /// Without the room around the name.
+    in property <bool> tight;
     callback clicked;
 
     accessible-role: tab;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
     height: 28px;
-    width: caption.preferred-width + 22px;
+    width: caption.preferred-width + (root.tight ? 10px : 22px);
     border-radius: 6px;
     border-width: root.active ? 1px : 0px;
     border-color: Theme.accent.with-alpha(0.35);
-    background: root.active ? Theme.accent.with-alpha(0.12) : touch.has-hover ? #ffffff0d : transparent;
+    background: root.active ? Theme.accent.with-alpha(0.12) : touch.has-hover ? Theme.tint.with-alpha(0.05) : transparent;
     caption := Mono {
         text: root.text;
         letter-spacing: 0.8px;
@@ -172,7 +179,7 @@ export component Slider inherits Rectangle {
         width: root.vertical ? 3px : root.width - 12px;
         height: root.vertical ? root.height - 12px : 3px;
         border-radius: 1.5px;
-        background: #ffffff2b;
+        background: Theme.tint.with-alpha(0.17);
     }
     Rectangle {
         x: root.vertical ? (root.width - self.width) / 2 : min(root.start, root.handle);
@@ -188,7 +195,7 @@ export component Slider inherits Rectangle {
         width: 11px;
         height: 11px;
         border-radius: 5.5px;
-        background: white;
+        background: Theme.tint;
         visible: touch.has-hover || touch.pressed || root.vertical;
     }
     touch := TouchArea {
@@ -245,13 +252,15 @@ export component SearchField inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> placeholder;
     callback edited(string);
+    /// Escape or Return: the keyboard may serve something else.
+    callback leave();
     public function take-focus() { input.focus(); }
 
     height: 34px;
     border-radius: 8px;
     border-width: 1px;
     border-color: input.has-focus ? Theme.accent.with-alpha(0.6) : Theme.border;
-    background: #ffffff08;
+    background: Theme.tint.with-alpha(0.03);
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 8px;
@@ -278,9 +287,10 @@ export component SearchField inherits Rectangle {
                     if event.text == Key.Escape {
                         self.text = "";
                         root.edited("");
-                        self.clear-focus();
+                        root.leave();
                         return accept;
                     }
+                    if event.text == Key.Return { root.leave(); return accept; }
                     reject
                 }
             }
@@ -297,7 +307,7 @@ export component SearchField inherits Rectangle {
 export component Cover inherits Rectangle {
     in property <image> art;
     border-radius: 6px;
-    background: root.art.width > 0 ? transparent : #ffffff0a;
+    background: root.art.width > 0 ? transparent : Theme.tint.with-alpha(0.04);
     if root.art.width > 0: Image {
         width: 100%;
         height: 100%;
@@ -308,6 +318,98 @@ export component Cover inherits Rectangle {
         width: root.width * 0.4;
         height: self.width;
         source: @image-url("icons/note.svg");
-        colorize: #ffffff50;
+        colorize: Theme.tint.with-alpha(0.31);
     }
+}
+
+/// Five stars that can be halves. Choosing the current rating again removes it.
+export component Stars inherits Rectangle {
+    in property <float> rating;
+    in property <length> star: 13px;
+    /// Shown even without a rating.
+    in property <bool> hinted: true;
+    callback rate(float);
+    width: 5 * root.star + 4 * 2px;
+    height: root.star + 6px;
+    accessible-role: slider;
+    accessible-label: "Rating";
+    accessible-value: root.rating;
+    property <float> aimed: touch.has-hover ? ceil(clamp(touch.mouse-x / root.width, 0.01, 1) * 10) / 2 : 0;
+    property <float> shown: touch.has-hover ? root.aimed : root.rating;
+    if root.hinted || root.shown > 0: Rectangle {
+        for index in 5: Rectangle {
+            x: index * (root.star + 2px);
+            y: 3px;
+            width: root.star;
+            height: root.star;
+            Image { width: 100%; height: 100%; source: @image-url("icons/star.svg"); colorize: Theme.tint.with-alpha(0.16); }
+            if root.shown > index: Rectangle {
+                x: 0;
+                width: root.shown >= index + 1 ? root.star : root.star / 2;
+                clip: true;
+                Image {
+                    x: 0;
+                    width: root.star;
+                    height: root.star;
+                    source: @image-url("icons/star.svg");
+                    colorize: Theme.accent;
+                }
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.rate(root.aimed == root.rating ? 0 : root.aimed); }
+    }
+}
+
+export component Heart inherits Rectangle {
+    in property <bool> active;
+    in property <bool> hinted: true;
+    in property <length> size: 15px;
+    callback clicked;
+    width: 26px;
+    height: 26px;
+    accessible-role: button;
+    accessible-label: root.active ? "Remove from favorites" : "Add to favorites";
+    accessible-action-default => { root.clicked(); }
+    if root.active || root.hinted || touch.has-hover: Image {
+        width: root.size;
+        height: root.size;
+        source: root.active ? @image-url("icons/heart-full.svg") : @image-url("icons/heart.svg");
+        colorize: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.tertiary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A line of text to fill in.
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback accepted();
+    callback edited(string);
+    public function take-focus() { input.focus(); input.select-all(); }
+    height: 34px;
+    min-width: 60px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent.with-alpha(0.6) : Theme.border;
+    background: Theme.tint.with-alpha(0.03);
+    clip: true;
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: 100%;
+        color: Theme.text;
+        font-size: 13px;
+        single-line: true;
+        vertical-alignment: center;
+        accessible-label: root.placeholder;
+        accepted => { root.accepted(); }
+        edited => { root.edited(self.text); }
+    }
+    if input.text == "": Label { x: 10px; width: parent.width - 20px; text: root.placeholder; color: Theme.tertiary; }
 }

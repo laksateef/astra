@@ -8,6 +8,14 @@ use crate::queue::Repeat;
 
 pub const BANDS: [f32; 10] = [31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Normalization {
+    #[default]
+    Off,
+    Track,
+    Album,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -20,6 +28,21 @@ pub struct Settings {
     pub eq_gains: [f32; BANDS.len()],
     pub online_lyrics: bool,
     pub mini_pinned: bool,
+    pub eq_saved: Vec<(String, [f32; BANDS.len()])>,
+    pub device: Option<String>,
+    pub normalization: Normalization,
+    /// In LUFS.
+    pub loudness_target: f32,
+    pub limiter: bool,
+    pub fade: bool,
+    pub theme: String,
+    /// As #rrggbb; the color of the theme without it.
+    pub accent: Option<String>,
+    pub accent_from_cover: bool,
+    pub show_year: bool,
+    pub show_rating: bool,
+    pub show_plays: bool,
+    pub show_added: bool,
     /// Paths of the queue, the place in it and the position in that track.
     pub queue: Vec<String>,
     pub queue_at: usize,
@@ -40,6 +63,19 @@ impl Default for Settings {
             eq_gains: [0.0; BANDS.len()],
             online_lyrics: false,
             mini_pinned: true,
+            eq_saved: Vec::new(),
+            device: None,
+            normalization: Normalization::Off,
+            loudness_target: -14.0,
+            limiter: true,
+            fade: true,
+            theme: String::new(),
+            accent: None,
+            accent_from_cover: false,
+            show_year: false,
+            show_rating: true,
+            show_plays: false,
+            show_added: false,
             queue: Vec::new(),
             queue_at: 0,
             position: 0.0,

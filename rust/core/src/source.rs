@@ -4,7 +4,9 @@
 use std::fs::File;
 use std::path::Path;
 
+use ebur128::{EbuR128, Mode};
 use rubato::{FftFixedIn, Resampler};
+use serde::{Deserialize, Serialize};
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymphoniaError;
@@ -209,32 +211,54 @@ impl Source {
 
 pub const WAVEFORM_BINS: usize = 512;
 
-/// Loudness outline of a whole file: the RMS level of 512 equal slices, scaled so the loudest is 1.
-pub fn waveform(path: &str) -> Result<Vec<f32>, String> {
+/// Integrated loudness (EBU R128) and highest sample of a file.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Loudness {
+    pub lufs: f32,
+    pub peak: f32,
+}
+
+pub struct Analysis {
+    /// The RMS level of 512 equal slices, scaled so the loudest is 1.
+    pub waveform: Vec<f32>,
+    /// None for silence.
+    pub loudness: Option<Loudness>,
+}
+
+/// Reads a whole file once for all that has to be known about its sound.
+pub fn analyze(path: &str) -> Result<Analysis, String> {
     const BLOCK: usize = 256 * 2;
     let mut source = Source::open(path)?;
+    let mut meter = EbuR128::new(2, source.source_rate, Mode::I | Mode::SAMPLE_PEAK).map_err(|e| e.to_string())?;
     let (mut samples, mut blocks) = (Vec::new(), Vec::new());
     // Energy per small block first: the exact length is only known at the end.
     while source.read(&mut samples)? {
         let whole = samples.len() - samples.len() % BLOCK;
+        meter.add_frames_f32(&samples[..whole]).map_err(|e| e.to_string())?;
         blocks.extend(samples[..whole].chunks_exact(BLOCK).map(|block| block.iter().map(|s| s * s).sum::<f32>()));
         samples.drain(..whole);
     }
     if blocks.is_empty() {
-        return Err("Track too short for a waveform".into());
+        return Err("Track too short to be analyzed".into());
     }
-    let mut levels: Vec<f32> = (0..WAVEFORM_BINS)
+    let mut waveform: Vec<f32> = (0..WAVEFORM_BINS)
         .map(|bin| {
             let start = bin * blocks.len() / WAVEFORM_BINS;
             let end = ((bin + 1) * blocks.len() / WAVEFORM_BINS).max(start + 1);
             (blocks[start..end].iter().sum::<f32>() / (end - start) as f32).sqrt()
         })
         .collect();
-    let loudest = levels.iter().copied().fold(0.0, f32::max);
+    let loudest = waveform.iter().copied().fold(0.0, f32::max);
     if loudest > 0.0 {
-        levels.iter_mut().for_each(|level| *level /= loudest);
+        waveform.iter_mut().for_each(|level| *level /= loudest);
     }
-    Ok(levels)
+    let peak = |channel| meter.sample_peak(channel).unwrap_or(1.0) as f32;
+    let loudness = meter.loudness_global().ok().filter(|lufs| lufs.is_finite());
+    Ok(Analysis { waveform, loudness: loudness.map(|lufs| Loudness { lufs: lufs as f32, peak: peak(0).max(peak(1)) }) })
+}
+
+pub fn waveform(path: &str) -> Result<Vec<f32>, String> {
+    analyze(path).map(|analysis| analysis.waveform)
 }
 
 /// Mono is doubled; 5.1 and 7.1 (WAVE order, LFE dropped) are folded down and scaled so
@@ -255,11 +279,11 @@ fn to_stereo(frame: &[f32]) -> [f32; 2] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// 16-bit stereo WAV holding a sine wave.
-    fn write_sine(name: &str, rate: u32, frames: u32) -> String {
+    pub(crate) fn write_sine(name: &str, rate: u32, frames: u32) -> String {
         write_wav(name, rate, frames, |i| sine(i, rate))
     }
 
@@ -339,6 +363,14 @@ mod tests {
         assert_eq!(levels.len(), WAVEFORM_BINS);
         assert!(levels[20..230].iter().all(|l| (0.8..=1.0).contains(l)));
         assert!(levels[280..490].iter().all(|l| (0.18..0.27).contains(l)));
+    }
+
+    #[test]
+    fn measures_loudness() {
+        // A stereo sine with a peak of 0.5 (-6 dBFS): each channel is at about -9 LUFS, the sum 3 above.
+        let found = analyze(&write_sine("loudness", 48_000, 240_000)).unwrap().loudness.unwrap();
+        assert!((found.lufs + 6.7).abs() < 0.5, "{found:?}");
+        assert!((found.peak - 0.5).abs() < 0.01);
     }
 
     #[test]

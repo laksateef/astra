@@ -1,10 +1,11 @@
 import { Palette } from "std-widgets.slint";
-import { Theme, Label, Mono, IconButton, PlayButton, Slider, ScrollingText, Cover } from "widgets.slint";
-import { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band } from "state.slint";
+import { Theme, Label, Mono, IconButton, PlayButton, Slider, ScrollingText, Cover, Stars, Heart } from "widgets.slint";
+import { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule } from "state.slint";
 import { LibraryPage } from "library.slint";
-import { LyricsPage, QueuePanel, EqualizerPage, SettingsPage } from "pages.slint";
+import { LyricsPage, LyricsView, QueuePanel, InfoPanel, EqualizerPage, StatsPage, FullscreenPage, SettingsPage } from "pages.slint";
+import { DialogLayer } from "dialogs.slint";
 
-export { Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band }
+export { Theme, Player, Shelf, Words, Sound, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, LyricLine, Band, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule }
 
 component Meter inherits HorizontalLayout {
     in property <string> name;
@@ -50,15 +51,41 @@ component TitleBar inherits Rectangle {
 
 component SideBar inherits Rectangle {
     width: 56px;
-    background: #050505;
+    background: Theme.chrome;
     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
     VerticalLayout {
         padding: 10px;
         spacing: 8px;
+        IconButton {
+            width: 36px;
+            height: 36px;
+            icon: @image-url("icons/library.svg");
+            label: "Library";
+            active: Shelf.page == Page.library && Shelf.tab != Tab.playlists;
+            clicked => {
+                if Shelf.page == Page.library && Shelf.tab == Tab.playlists { Shelf.open-tab(Tab.tracks); }
+                Shelf.page = Page.library;
+            }
+        }
+        IconButton {
+            width: 36px;
+            height: 36px;
+            icon: @image-url("icons/playlist.svg");
+            label: "Playlists";
+            active: Shelf.page == Page.library && Shelf.tab == Tab.playlists;
+            clicked => { Shelf.page = Page.library; Shelf.open-tab(Tab.playlists); }
+        }
+        IconButton {
+            width: 36px;
+            height: 36px;
+            icon: @image-url("icons/heart.svg");
+            label: "Favorites";
+            clicked => { Shelf.page = Page.library; Shelf.open-favorites(); }
+        }
         for item in [
-            { icon: @image-url("icons/library.svg"), label: "Library", page: Page.library },
             { icon: @image-url("icons/lyrics.svg"), label: "Lyrics", page: Page.lyrics },
             { icon: @image-url("icons/equalizer.svg"), label: "Equalizer", page: Page.equalizer },
+            { icon: @image-url("icons/stats.svg"), label: "Listening stats", page: Page.stats },
         ]: IconButton {
             width: 36px;
             height: 36px;
@@ -98,7 +125,7 @@ component Waveform inherits Rectangle {
             height: 100%;
             source: Player.waveform;
             image-fit: fill;
-            colorize: #ffffff3a;
+            colorize: Theme.tint.with-alpha(0.23);
         }
         if Player.waveform.width > 0: Rectangle {
             x: 0;
@@ -117,13 +144,13 @@ component Waveform inherits Rectangle {
         if Player.waveform.width == 0: Rectangle {
             height: 3px;
             border-radius: 1.5px;
-            background: #ffffff2b;
+            background: Theme.tint.with-alpha(0.17);
             Rectangle { x: 0; width: root.shown * root.width; border-radius: 1.5px; background: Theme.accent; }
         }
         if Player.has-track: Rectangle {
             x: clamp(root.shown * root.width, 0px, root.width - 2px);
             width: 2px;
-            background: white;
+            background: Theme.tint;
         }
     }
     seek := TouchArea {
@@ -135,7 +162,7 @@ component Waveform inherits Rectangle {
 
 component Transport inherits Rectangle {
     height: 104px;
-    background: #080808;
+    background: Theme.chrome;
     Rectangle { y: 0; height: 1px; background: Theme.border; }
     HorizontalLayout {
         padding: 14px;
@@ -148,16 +175,23 @@ component Transport inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
-                spacing: 5px;
+                spacing: 3px;
                 info := TouchArea {
                     height: names.preferred-height;
                     names := VerticalLayout {
                         spacing: 5px;
                         ScrollingText { text: Player.has-track ? Player.title : "Nothing playing"; tint: Theme.text; font-size: 14px; font-weight: 600; scrolling: info.has-hover; }
                         ScrollingText { text: Player.artist; scrolling: info.has-hover; }
-                        Mono { text: Player.quality; font-size: 10px; }
                     }
                 }
+                HorizontalLayout {
+                    height: 20px;
+                    spacing: 6px;
+                    if Player.has-track: Heart { width: 16px; y: -3px; active: Player.favorite; clicked => { Player.toggle-favorite(); } }
+                    if Player.has-track: Stars { y: 1px; star: 12px; rating: Player.rating; rate(value) => { Player.rate(value); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Mono { text: Player.quality; font-size: 10px; }
             }
         }
         HorizontalLayout {
@@ -185,6 +219,19 @@ component Transport inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 2px;
+            sleep := ContextMenuArea {
+                y: 21px;
+                width: Player.sleep == "" ? 34px : 78px;
+                height: 34px;
+                Menu {
+                    for minutes in [15, 30, 45, 60, 90]: MenuItem { title: "Pause in " + minutes + " minutes"; activated => { Player.sleep-in(minutes); } }
+                    if Player.sleep != "": MenuItem { title: "Turn the timer off"; activated => { Player.sleep-in(0); } }
+                }
+                IconButton { x: 0; icon-size: 17px; icon: @image-url("icons/moon.svg"); label: "Sleep timer"; active: Player.sleep != ""; clicked => { sleep.show({ x: 0px, y: -170px }); } }
+                if Player.sleep != "": Mono { x: 34px; width: 44px; text: Player.sleep; color: Theme.accent; }
+            }
+            IconButton { y: 21px; icon-size: 17px; icon: @image-url("icons/info.svg"); label: "Track information"; active: Shelf.info-open; clicked => { Shelf.info-open = !Shelf.info-open; } }
+            IconButton { y: 21px; icon-size: 17px; icon: @image-url("icons/fullscreen.svg"); label: "Full screen"; clicked => { Player.toggle-fullscreen(); } }
             IconButton { y: 21px; icon: @image-url("icons/mini.svg"); label: "Mini player"; active: Player.mini-open; clicked => { Player.toggle-mini(); } }
             IconButton { y: 21px; icon: @image-url("icons/lyrics.svg"); label: "Lyrics"; active: Shelf.page == Page.lyrics; clicked => { Shelf.page = Shelf.page == Page.lyrics ? Page.library : Page.lyrics; } }
             IconButton { y: 21px; icon: @image-url("icons/queue.svg"); label: "Queue"; active: Shelf.queue-open; clicked => { Shelf.queue-open = !Shelf.queue-open; } }
@@ -204,11 +251,36 @@ export component MainWindow inherits Window {
     background: Theme.background;
     default-font-family: "Inter";
     default-font-size: 13px;
-    init => { Palette.color-scheme = ColorScheme.dark; keys.focus(); }
+    init => { keys.focus(); }
+    property <ColorScheme> scheme: Theme.light ? ColorScheme.light : ColorScheme.dark;
+    changed scheme => { Palette.color-scheme = root.scheme; }
+    // The keyboard goes back to the window when a dialog closes.
+    property <bool> dialog: Dialog.kind != DialogKind.none;
+    changed dialog => { if !root.dialog { keys.focus(); } }
+
 
     keys := FocusScope {
         key-pressed(event) => {
             if event.text == " " { Player.toggle-play(); return accept; }
+            if event.modifiers.control {
+                if event.text == Key.RightArrow { Player.next(); return accept; }
+                if event.text == Key.LeftArrow { Player.previous(); return accept; }
+                if event.text == "a" { Shelf.select-all(); return accept; }
+                if event.text == "j" { Shelf.locate(); return accept; }
+            }
+            if event.text == Key.UpArrow { Player.set-volume(min(1, Player.volume + 0.05)); return accept; }
+            if event.text == Key.DownArrow { Player.set-volume(max(0, Player.volume - 0.05)); return accept; }
+            if event.text == Key.Escape && Player.fullscreen { Player.toggle-fullscreen(); return accept; }
+            if event.text == Key.F11 { Player.toggle-fullscreen(); return accept; }
+            if !event.modifiers.control && !event.modifiers.alt {
+                if event.text == "f" { Player.toggle-fullscreen(); return accept; }
+                if event.text == "m" { Player.toggle-mute(); return accept; }
+                if event.text == "s" { Player.toggle-shuffle(); return accept; }
+                if event.text == "r" { Player.cycle-repeat(); return accept; }
+                if event.text == "l" { Shelf.page = Shelf.page == Page.lyrics ? Page.library : Page.lyrics; return accept; }
+                if event.text == "q" { Shelf.queue-open = !Shelf.queue-open; return accept; }
+                if event.text == "i" { Shelf.info-open = !Shelf.info-open; return accept; }
+            }
             if event.text == Key.RightArrow { Player.seek-to(Player.position + 5); return accept; }
             if event.text == Key.LeftArrow { Player.seek-to(Player.position - 5); return accept; }
             if event.modifiers.control && event.text == "f" {
@@ -231,15 +303,19 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     clip: true;
                     // Kept while hidden, so that its scroll position is too.
-                    page := LibraryPage { x: 0; y: 0; width: 100%; height: 100%; visible: Shelf.page == Page.library; }
+                    page := LibraryPage { x: 0; y: 0; width: 100%; height: 100%; visible: Shelf.page == Page.library; leave => { keys.focus(); } }
                     if Shelf.page == Page.lyrics: LyricsPage { x: 0; y: 0; width: 100%; height: 100%; }
                     if Shelf.page == Page.equalizer: EqualizerPage { x: 0; y: 0; width: 100%; height: 100%; }
+                    if Shelf.page == Page.stats: StatsPage { x: 0; y: 0; width: 100%; height: 100%; }
                     if Shelf.page == Page.settings: SettingsPage { x: 0; y: 0; width: 100%; height: 100%; }
                 }
                 if Shelf.queue-open: QueuePanel { width: 300px; }
+                if Shelf.info-open && (!Shelf.queue-open || root.width >= 1260px): InfoPanel { width: 300px; }
             }
             Transport { }
         }
+        if Player.fullscreen: FullscreenPage { x: 0; y: 0; width: 100%; height: 100%; }
+        if root.dialog: DialogLayer { x: 0; y: 0; width: 100%; height: 100%; }
     }
 }
 
@@ -255,7 +331,7 @@ export component MiniWindow inherits Window {
     min-height: 116px;
     max-width: 800px;
     max-height: 200px;
-    background: #0b0b0d;
+    background: Theme.panel;
     default-font-family: "Inter";
 
     TouchArea {
@@ -308,4 +384,17 @@ export component MiniWindow inherits Window {
             moved(value) => { Player.seek(value); }
         }
     }
+}
+
+/// Only the lyrics, to keep beside other windows.
+export component LyricsWindow inherits Window {
+    title: "Astra Lyrics";
+    icon: @image-url("icons/logo.svg");
+    preferred-width: 520px;
+    preferred-height: 640px;
+    min-width: 280px;
+    min-height: 160px;
+    background: Theme.background;
+    default-font-family: "Inter";
+    LyricsView { x: 0; y: 0; width: 100%; height: 100%; font-size: clamp(root.width / 22, 15px, 40px); }
 }
