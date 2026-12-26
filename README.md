@@ -1,6 +1,6 @@
-# Astra
+# Astra Light
 
-A desktop music player for people who still have a music library. <a href="https://repology.org/project/astra-music/versions">
+A desktop music player for people who still have a music library. This is a trimmed-down fork of [Astra](https://github.com/Boof2015/astra) focused on local playback. <a href="https://repology.org/project/astra-music/versions">
     <img src="https://repology.org/badge/vertical-allrepos/astra-music.svg" alt="Packaging status" align="right">
 </a>
 
@@ -12,9 +12,9 @@ A desktop music player for people who still have a music library. <a href="https
 ![WinGet Package Version](https://img.shields.io/winget/v/Boof2015.Astra)
 
 
-![Astra home screen](assets/Homescreen.png)
+Astra plays your local music - FLACs, MP3s, whatever your collection looks like. It has a native C++ DSP engine, a parametric EQ, Dolby Atmos decoding, and a UI that adapts to your music. No telemetry, no accounts, no streaming.
 
-Astra plays your local music - FLACs, MP3s, whatever your collection looks like. It has a native C++ DSP engine, real-time visualizers, a parametric EQ, Dolby Atmos decoding, synchronized multi-room playback, scrobbling, and a UI that adapts to your music. No telemetry, no accounts, no streaming.
+Compared with the original, this version leaves out Parallax multi-room playback, the phone remote and companion API, the visualizers and their pop-out windows, the home page, scrobbling, Discord Rich Presence, track share images, controller support, settings transfer between machines, and the macOS notch player.
 
 ## Playback
 
@@ -33,16 +33,6 @@ Decoding and rendering are performed locally through the Astra Spatial Engine. C
 Dolby Atmos multichannel decoding is also supported without Atmos-compatible hardware.
 
 Astra provides per-channel inspection and remapping, output delay calibration, and a Virtual Speaker Room for placing virtual speakers in 3D space. Drag them around the listener, add height/elevation, and hear the binaural render update live as you move them.
-
-## Parallax
-
-Play the same music in perfect sync across multiple machines on your local network. One machine hosts and controls playback; any number of others join as speakers and stay locked to it. A guided setup walks each machine through its role, speakers are paired with a PIN over the LAN, and per-speaker delay tuning corrects anything that sounds early or late. Playback stays gapless across track boundaries on every speaker. Local network only, no accounts, no cloud.
-
-Parallax is opt-in and still experimental (though stable) enable it from the Experimental section of Settings to reveal its controls.
-
-## Visualizers
-
-Seven real-time visualizers powered by a native C++ module - oscilloscope, spectrum analyzer, vectorscope, and more. The entire scope rack is customizable: pick your scopes, drag and resize them into any layout, and save presets. The analysis path runs independently from output routing, so scopes always reflect the source material.
 
 ## Equalizer
 
@@ -68,47 +58,32 @@ Output device selection, loudness normalization with ReplayGain support, per-cha
 
 ## Interface
 
-The seek bar renders the actual waveform of the current track. Fullscreen mode shows album art with an ambient spectrum backdrop.
-
-![Astra fullscreen mode](assets/Fullscreen.png)
+The seek bar renders the actual waveform of the current track. Fullscreen mode puts the album art front and center.
 
 The mini player keeps controls accessible when you want Astra out of the way.
-
-![Astra mini player](assets/Miniplayer.png)
 
 There's also synced lyrics with auto-scroll, pulled automatically from embedded lyrics, an .lrc file, or from LRCLIB. The lyrics panel pops out into its own window if you want it somewhere else.
 
 ![Astra lyrics](assets/Lyrics.png)
 
-## Scrobbling
-
-Built-in support for Last.fm, AudioScrobbler, and ListenBrainz, plus a custom scrobbler profile system if you're running your own endpoint. Built in multiscrobble lets you submit to as many services as you want at once.
-
 ## Integrations
 
 Everything that touches the network is optional and off by default.
 
-- **Discord Rich Presence** - show what you're listening to with cover art, with options for how the presence is laid out
 - **Self-hosted media servers** - Jellyfin, plus any Subsonic-compatible server (Navidrome, Airsonic, Gonic, Funkwhale, etc.)
-
-## Astra API
-
-An optional companion API lets external tools observe and control playback, perform bounded library search, act on opaque track/album/artist/playlist references, edit the upcoming queue, and maintain favorites or local normal playlists. It is disabled by default, uses bearer authentication, and deliberately exposes no filesystem paths, audio streams, or unrestricted catalog browsing.
-
-Existing `/v1` widgets and remotes remain supported. The richer `/v2` contract works over loopback or user-approved paired HTTPS credentials with per-client scopes. See the [Companion API guide](docs/api/README.md), [OpenAPI 3.1 contract](docs/api/openapi-v2.json), and [runnable examples](docs/api/examples/).
 
 ## Experimental
 
 Opt-in experimental features that may get changed or removed based on feedback:
 
-- **PWA phone controller** - control playback from your phone over local network, with system media controls and a QR code pairing wizard - now supports Astra mobile
 - **Library integrity scanner** - find broken files, missing metadata, and quality issues across your library
-- **Graph visualization** - additional visualizer mode to see connections between artists in your library
+- **Graph visualization** - see connections between artists in your library
 - **Ambient stereo-to-multichannel upmix** - fills the rear channels on multichannel setups when you're playing stereo files
 - **5×5 grid activity indicator** - shows what Astra is doing in the background
-- **Controller support** - navigate Astra with an Xbox or PlayStation controller: D-pad/stick to move, A/Cross to select, bumpers for tabs, stick-clicks to jump to the sidebar or now playing
 
 ## Download
+
+The packages below are the original, full version of Astra. To get the light version, build it from source (see below).
 
 Prebuilt binaries for Windows, macOS, and Linux are available on the [Releases](https://github.com/Boof2015/astra/releases) page.
 
@@ -120,7 +95,7 @@ Windows users can also `winget install Boof2015.Astra`
 
 These packages are maintained by third parties and are not built, audited, or officially supported by the Astra project. Packaging, signing, updates, and distribution are handled by their respective maintainers.
 
-> Packaging Astra? See [Native visualizer module — packaging & troubleshooting](docs/native-module.md) for how `visualizer_dsp.node` must be built and placed. If it's missing, the spectrum/oscilloscope/spectrogram/LUFS scopes render a "Native DSP unavailable" notice.
+> Packaging Astra? See [Native audio module — packaging & troubleshooting](docs/native-module.md) for how `visualizer_dsp.node` must be built and placed. If it's missing, bit-perfect output is unavailable.
 
 - [AUR](https://aur.archlinux.org/packages/astra-music-git) - community maintained AUR source package
 - [TerraPKG](https://terrapkg.com/) - community maintained Fedora/RPM package
@@ -136,12 +111,12 @@ These packages are maintained by third parties and are not built, audited, or of
 | Linux | `build-essential`, `python3`, `libasound2-dev` |
 
 ```bash
-git clone https://github.com/Boof2015/astra.git
+git clone https://github.com/laksateef/astra.git
 cd astra
 npm install
 ```
 
-The `postinstall` script compiles the native C++ visualizer module for your platform. For details on how this module is built, bundled, and troubleshot (including for packaging Astra yourself), see [docs/native-module.md](docs/native-module.md).
+The `postinstall` script compiles the native C++ audio module for your platform. For details on how this module is built, bundled, and troubleshot (including for packaging Astra yourself), see [docs/native-module.md](docs/native-module.md).
 
 ```bash
 npm run dev              # Development

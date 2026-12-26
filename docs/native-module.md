@@ -1,42 +1,26 @@
-# Native visualizer module — packaging & troubleshooting
+# Native audio module — packaging & troubleshooting
 
-Astra ships a native C++ addon, **`visualizer_dsp.node`**, that powers the high‑performance
-audio visualizers. If it fails to load, several scopes go blank. This guide is for anyone
-**packaging Astra from source** (distro maintainers, third‑party repackagers) and for triaging
-"my scope stopped working" reports.
+Astra ships a native C++ addon, **`visualizer_dsp.node`** (the file name is historical), that
+powers bit-perfect output. This guide is for anyone **packaging Astra from source** and for
+triaging "exclusive output is unavailable" reports.
 
 ## What depends on the native module
 
-`visualizer_dsp.node` is required by the **native‑only** scopes — without it they render nothing
-usable and Astra now shows a *"Native DSP unavailable"* notice in their place:
+- Bit-perfect / exclusive output (WASAPI Exclusive, CoreAudio HAL, ALSA hw)
+- Process memory figures in the developer diagnostics
 
-- Spectrum
-- Oscilloscope
-- Spectrogram
-- LUFS meter
-
-The remaining scopes have JavaScript fallbacks and keep working (at reduced quality) even when the
-addon is missing:
-
-- Vectorscope
-- Waveform
-- VU meter
-
-> **Quick triage:** *spectrum/oscilloscope blank but the vectorscope still animates* ⇒ the native
-> DSP addon did not load. This is almost always a packaging or environment problem, not an Astra
-> rendering bug — the fallbacks and blank scopes are exactly what a missing addon produces.
+Regular playback goes through Web Audio and keeps working when the addon is missing.
 
 ## How the module is loaded at runtime
 
-The addon is `require`d once in the preload and exposed to the renderer as `window.visualizerAPI`
+The addon is `require`d in the preload and backs `window.nativeAudioAPI`
 ([`src/preload/index.ts`](../src/preload/index.ts)):
 
 - **Development:** `native/build/Release/visualizer_dsp.node` (relative to the preload output).
 - **Packaged:** **`<app>/resources/native/visualizer_dsp.node`** (`process.resourcesPath/native/…`).
 
-If that `require` throws, it is caught: `window.visualizerAPI` becomes `null` and the app keeps
-running with the fallbacks/notice above. The failure reason is logged to the DevTools console and
-surfaced in the in‑app notice.
+If that `require` throws, it is caught and native output is reported as unavailable. The failure
+reason is logged to the DevTools console.
 
 ## Building & bundling the addon (for packagers)
 
@@ -78,7 +62,7 @@ surfaced in the in‑app notice.
 Open DevTools (**Ctrl+Shift+I** / **F12** → Console) and look for:
 
 ```
-Failed to load native visualizer DSP module: <error>
+Failed to load native addon: <error>
 ```
 
 The `<error>` tells you which class of problem it is:
@@ -91,5 +75,4 @@ The `<error>` tells you which class of problem it is:
 
 Note that a binary which **worked before and then stopped after a system update** points to the
 shared‑library / ABI cases above (the distro moved underneath a dynamically‑linked build), not a
-missing file. The same reason string is shown in the in‑app *"Native DSP unavailable"* notice, so
-users can report it without opening DevTools.
+missing file.
