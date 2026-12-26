@@ -72,7 +72,7 @@ function resolveStageGuidance(stage: string | null): string {
     case 'verification':
       return 'The device, rate, ownership, or complete wire format changed during start, so verification failed closed.'
     case 'source':
-      return 'This source cannot use Astra’s local native decode path. Remote, progressive, IAMF, and Parallax playback remain Standard-only.'
+      return 'This source cannot use Astra’s local native decode path. Remote, progressive, and IAMF playback remain Standard-only.'
     default:
       return 'Exclusive playback could not be verified. Copy the diagnostics for the complete native attempt history.'
   }

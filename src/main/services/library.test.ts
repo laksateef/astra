@@ -11,7 +11,6 @@ import type { StatsTransferTrackTuple } from '../../shared/stats/statsTransfer.t
 import {
   createDefaultDynamicPlaylistRules,
   normalizeDynamicPlaylistRules,
-  serializeDynamicPlaylistRules,
   type DynamicPlaylistRulesV2,
   type DynamicPlaylistCondition,
   type DynamicPlaylistRulesV1,
@@ -1705,8 +1704,6 @@ test('subsonic sync helpers import starred tracks and server playlists', async (
   const playlist = library.getPlaylists().find((entry) => entry.name === 'Server Mix')
   assert.ok(playlist)
   assert.equal(playlist.track_count, 3)
-  assert.equal(library.getCompanionApiPlaylistTarget(playlist.id)?.remote_source_id, source.id)
-  assert.equal(library.isCompanionApiPlaylistWritable(playlist.id), false)
   assert.deepEqual(library.getPlaylistTracks(playlist.id).map((track) => track.path), [firstPath, secondPath, firstPath])
 
   const updatedSummary = await library.syncSubsonicRemotePlaylists(source.id, [
@@ -1729,56 +1726,6 @@ test('subsonic sync helpers import starred tracks and server playlists', async (
   const removedSummary = await library.syncSubsonicRemotePlaylists(source.id, [], { persist: false })
   assert.deepEqual(removedSummary, { created: 0, updated: 0, removed: 1 })
   assert.equal(library.getPlaylists().some((entry) => entry.id === playlist.id), false)
-})
-
-test('desktop-mobile playlist replacement preserves repeated synced occurrences', async (t) => {
-  await setupSeededLibrary(t)
-  const track = library.getAllTracks()[0]
-  assert.ok(track)
-
-  const result = library.replaceSyncedPlaylist({
-    syncUid: 'duplicate-sync-playlist',
-    name: 'Synced Repeats',
-    kind: 'normal',
-    dynamicRules: null,
-    createdAt: 1_000,
-    updatedAt: 2_000,
-    entries: [0, 1].map((position) => ({
-      title: track.title,
-      artist: track.artist,
-      album: track.album,
-      durationSeconds: track.duration,
-      position,
-      addedAt: 1_000 + position,
-      sourcePath: track.path
-    }))
-  }, library.createTrackMetadataMatcher())
-
-  assert.deepEqual(result, { status: 'created', entriesMatched: 2, entriesFallback: 0 })
-  const synced = library.getSyncPlaylistsState().playlists.find((playlist) => playlist.syncUid === 'duplicate-sync-playlist')
-  assert.ok(synced)
-  assert.deepEqual(synced.entries?.map((entry) => entry.sourcePath), [track.path, track.path])
-  assert.deepEqual(synced.entries?.map((entry) => entry.position), [0, 1])
-})
-
-test('companion API writes accept only locally owned normal playlists', async (t) => {
-  await setupSeededLibrary(t)
-  const trackPaths = library.getAllTracks().slice(0, 2).map((track) => track.path)
-  assert.equal(trackPaths.length, 2)
-
-  const normal = await library.createPlaylist('Companion Normal')
-  await library.addToPlaylist(normal.id, trackPaths)
-  assert.equal(library.isCompanionApiPlaylistWritable(normal.id), true)
-  assert.equal(await library.moveCompanionApiPlaylistTrack(normal.id, trackPaths[1], 0), true)
-  assert.deepEqual(library.getPlaylistTracks(normal.id).map((track) => track.path), [trackPaths[1], trackPaths[0]])
-
-  const dynamic = await library.createDynamicPlaylist(
-    'Companion Dynamic',
-    createDefaultDynamicPlaylistRules()
-  )
-  assert.equal(library.getCompanionApiPlaylistTarget(dynamic.id)?.kind, 'dynamic')
-  assert.equal(library.isCompanionApiPlaylistWritable(dynamic.id), false)
-  assert.equal(await library.moveCompanionApiPlaylistTrack(dynamic.id, trackPaths[0], 0), false)
 })
 
 test('local scans and subfolder counts ignore AppleDouble audio sidecars', async (t) => {
@@ -4464,11 +4411,10 @@ test('imported ratings apply only when newer than the local rating', async (t) =
 })
 
 test('imported favorites union with the earliest added_at and clear stale tombstones', async (t) => {
-  await setupSeededLibrary(t)
+  const dir = await setupSeededLibrary(t)
 
   await library.addFavoritePaths(['subsonic://1/split-a'])
-  // Unfavoriting writes a sync tombstone. Re-importing the favorite must clear it, or the
-  // next LAN sync would replay the tombstone and delete it again.
+  // Unfavoriting writes a sync tombstone. Re-importing the favorite must clear it.
   await library.removeFavorite('subsonic://1/split-a')
 
   const encoded = JSON.stringify({
@@ -4485,7 +4431,9 @@ test('imported favorites union with the earliest added_at and clear stale tombst
   assert.deepEqual(library.getFavorites().map((track) => track.path), ['subsonic://1/split-a'])
   assert.equal(result.favoritesAdded, 1)
   assert.equal(result.favoriteTombstonesCleared, 1)
-  assert.equal(library.getSyncFavoritesState().tombstones.length, 0)
+  const directDb = new TestSqliteDatabase(join(dir, 'library.db'))
+  t.after(() => directDb.close())
+  assert.deepEqual(directDb.prepare('SELECT COUNT(*) AS count FROM favorite_tombstones').get(), { count: 0 })
 
   // A second import keeps the earliest added_at rather than overwriting it.
   const laterEncoded = JSON.stringify({
@@ -4497,8 +4445,7 @@ test('imported favorites union with the earliest added_at and clear stale tombst
     favorites: [[0, 9_000_000]]
   })
   await library.applyListeningStatsTransfer({ counts: laterEncoded })
-  const favorite = library.getSyncFavoritesState().favorites[0]
-  assert.equal(favorite.addedAt, 1000)
+  assert.deepEqual(directDb.prepare('SELECT added_at FROM favorites').all(), [{ added_at: 1000 }])
 })
 
 test('imported history lands under the local generation without touching play counts', async (t) => {
@@ -5289,38 +5236,7 @@ test('an external listen can be recorded without counting as a play', async (t) 
   assert.equal(dashboard.summary.qualifiedPlays, 0, 'but it is not a play')
 })
 
-test('companion playlist pages use signed cursors, stable order, and no library paths', async (t) => {
-  await setupSeededLibrary(t)
-  const { CompanionApiLibrary } = await import('./companionApiLibrary.ts')
-  const { CompanionApiReferenceSigner } = await import('./companionApiRefs.ts')
-  const signer = new CompanionApiReferenceSigner(Buffer.alloc(32, 7))
-  const api = new CompanionApiLibrary({ getSigner: () => signer,
-    resolveArtworkByHash: async () => null, onLibraryEvent: () => {}, onRendererLibraryMutation: () => {} })
-  // Start at a marker to keep this independent of seed fixture playlists.
-  const marker = await library.createPlaylist('Marker')
-  const normal = await library.createPlaylist('Night drive')
-  await library.addToPlaylist(normal.id, library.getAllTracks().slice(0, 2).map((track) => track.path))
-  const dynamic = await library.createDynamicPlaylist('Fresh finds', createDefaultDynamicPlaylistRules())
-  const last = await library.createPlaylist('Quiet mornings')
-  const first = api.listPlaylists(signer.create('playlist', marker.id), 2)!
-  assert.deepEqual(first.items.map((item) => item.title), ['Night drive', 'Fresh finds'])
-  assert.equal(first.items[0].trackCount, 2)
-  assert.equal(first.items[1].trackCount, null)
-  assert.equal(first.items[1].kind, 'dynamic')
-  assert.equal(first.nextCursor, signer.create('playlist', dynamic.id))
-  assert.equal(JSON.stringify(first).includes('track_path'), false)
-  assert.equal(JSON.stringify(first).includes('/music/'), false)
-  // Removing the cursor's playlist does not invalidate the next page.
-  await library.deletePlaylist(dynamic.id)
-  const second = api.listPlaylists(first.nextCursor, 2)!
-  assert.deepEqual(second.items.map((item) => item.ref), [signer.create('playlist', last.id)])
-  assert.equal(second.nextCursor, null)
-  assert.equal(api.listPlaylists('forged', 2), null)
-  assert.equal(api.listPlaylists(signer.create('track', normal.id), 2), null)
-  assert.throws(() => library.getCompanionApiPlaylistPage(0, 500), /Invalid/)
-})
-
-test('nested dynamic groups keep favorites outside artist ORs through preview, storage, sync, and reopening', async (t) => {
+test('nested dynamic groups keep favorites outside artist ORs through preview, storage, and reopening', async (t) => {
   const sourceId = await setupDynamicPlaylistTextLibrary(t, [
     createRemoteTrack({ album: 'Group test', path: 'subsonic://groups/a', title: 'A favorite', artist: 'Artist A' }),
     createRemoteTrack({ album: 'Group test', path: 'subsonic://groups/b', title: 'B favorite', artist: 'Artist B' }),
@@ -5349,15 +5265,6 @@ test('nested dynamic groups keep favorites outside artist ORs through preview, s
   const rootAny: DynamicPlaylistRulesV2 = { ...rules, filter: { kind: 'group', match: 'any', children: [artist('Artist A'), artist('Artist B')] } }
   assert.equal(library.previewDynamicPlaylist(rootAny).track_count, 4)
 
-  const result = library.replaceSyncedPlaylist({
-    syncUid: 'grouped-mobile', name: 'From mobile', kind: 'dynamic',
-    dynamicRules: serializeDynamicPlaylistRules(rules), createdAt: 1000, updatedAt: 2000, entries: null
-  }, library.createTrackMetadataMatcher())
-  assert.equal(result.status, 'created')
-  const synced = library.getSyncPlaylistsState().playlists.find((entry) => entry.syncUid === 'grouped-mobile')!
-  assert.deepEqual(normalizeDynamicPlaylistRules(JSON.parse(synced.dynamicRules!)), rules)
-  const syncedId = library.getPlaylists().find((entry) => entry.name === 'From mobile')!.id
-  assert.deepEqual(library.getPlaylistTracks(syncedId).map((track) => track.path), expected)
   library.closeDatabase()
   await library.initDatabase()
   assert.deepEqual(library.getDynamicPlaylistRules(playlist.id), rules)
@@ -5396,21 +5303,6 @@ test('invalid saved dynamic rules remain listed with zero tracks and throw when 
   assert.ok(summaries.some((entry) => entry.id === other.id))
   assert.throws(() => library.getPlaylistTracks(playlist.id), /Group match/)
   assert.throws(() => library.getDynamicPlaylistRules(playlist.id), /Group match/)
-})
-
-test('dynamic sync preflight reads grouped playlists without assigning missing sync identities', async (t) => {
-  const dir = await setupSeededLibrary(t)
-  const rules: DynamicPlaylistRulesV2 = {
-    ...createDefaultDynamicPlaylistRules(),
-    filter: { kind: 'group', match: 'any', children: [{ kind: 'exact', field: 'favorite', operator: 'is', value: true }] }
-  }
-  const playlist = await library.createDynamicPlaylist('Not synced yet', rules)
-  const directDb = new TestSqliteDatabase(join(dir, 'library.db'))
-  try {
-    directDb.prepare('UPDATE playlists SET sync_uid = NULL WHERE id = ?').run(playlist.id)
-    assert.deepEqual(library.getDynamicPlaylistSyncRules(), [{ kind: 'dynamic', dynamicRules: serializeDynamicPlaylistRules(rules) }])
-    assert.deepEqual(directDb.prepare('SELECT sync_uid FROM playlists WHERE id = ?').get(playlist.id), { sync_uid: null })
-  } finally { directDb.close() }
 })
 
 // Jump back in remembers the authored playback source, independently of track recents.

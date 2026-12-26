@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { AudioEngine } from './AudioEngine.ts'
-import type { ParallaxTimelineState } from '../../types/parallax.ts'
 
 type GainEvent = { kind: 'set' | 'ramp' | 'cancel'; value: number; time: number }
 
@@ -79,14 +78,6 @@ function preparedEngine(enabled = true) {
   return { engine, internals, context, gain, sources, buffer }
 }
 
-function timeline(): ParallaxTimelineState {
-  return {
-    streamId: 'fade-test',
-    startFrame: 48_000,
-    startHostTimeMs: performance.timeOrigin + performance.now() + 1_000,
-    playbackState: 'playing',
-  } as ParallaxTimelineState
-}
 
 for (const enabled of [true, false]) {
   test(`play and pause use ${enabled ? '150 ms fades' : 'immediate transitions'}`, async (t) => {
@@ -144,53 +135,6 @@ for (const enabled of [true, false]) {
     assert.equal(sources.at(-1)?.stops.length, 0)
   })
 
-  test(`Parallax host, sink, and trim tone restore gain at their scheduled onset (fades ${enabled})`, async () => {
-    for (const path of ['host', 'sink', 'tone'] as const) {
-      const { engine, internals, gain, sources, buffer } = preparedEngine(enabled)
-      gain.value = 0
-      let onset: number
-      if (path === 'sink') {
-        const messages: Array<{ startAtContextTime: number }> = []
-        internals.parallaxSinkState = { streamId: 'fade-test' }
-        internals.parallaxSinkNode = { port: { postMessage: (message: { startAtContextTime: number }) => messages.push(message) } }
-        engine.applyParallaxTimeline(timeline(), { startAtContextTime: 11 })
-        onset = messages[0].startAtContextTime
-        assert.equal(onset, 11)
-      } else {
-        if (path === 'tone') {
-          internals.testToneBuffer = buffer
-          await engine.playTestToneOnParallaxTimeline(timeline())
-        } else {
-          await engine.playCurrentBufferOnParallaxTimeline(timeline())
-        }
-        onset = sources[0].starts[0].when
-        assert.ok(onset > 10.5 && onset <= 11)
-      }
-      assert.deepEqual(gain.events.at(-1), {
-        kind: enabled ? 'ramp' : 'set', value: 1, time: onset + (enabled ? 0.15 : 0),
-      }, path)
-      assert.equal(gain.value, 0, 'scheduled playback must not restore gain before onset')
-      if (enabled) assert.deepEqual(gain.events, [
-        { kind: 'cancel', value: 0, time: 10 },
-        ...(path === 'host' ? [] : [{ kind: 'set', value: 0, time: 10 }]),
-        { kind: 'set', value: 0, time: onset },
-        { kind: 'ramp', value: 1, time: onset + 0.15 },
-      ], `${path} must retain its original gain schedule`)
-    }
-  })
-
-  test(`releasing a pending Parallax start honors fades ${enabled}`, async () => {
-    const { engine, internals, gain, sources } = preparedEngine(enabled)
-    await engine.play()
-    internals.startTime = 15
-    gain.events = []
-    assert.equal(engine.releasePendingParallaxHostStartDelay(), true)
-    assert.deepEqual(sources[1].starts, [{ when: 10, offset: 0 }])
-    assert.deepEqual(gain.events.at(-1), {
-      kind: enabled ? 'ramp' : 'set', value: 1, time: enabled ? 10.15 : 10,
-    })
-  })
-
   test(`natural gapless handoff and skip click suppression survive fades ${enabled}`, async () => {
     const { engine, internals, context, gain, buffer, sources } = preparedEngine(enabled)
     await engine.play()
@@ -236,20 +180,6 @@ for (const enabled of [true, false]) {
     ])
   })
 }
-
-test('Parallax host and sink leave unity gain untouched on timeline updates', async () => {
-  for (const path of ['host', 'sink'] as const) {
-    const { engine, internals, gain } = preparedEngine()
-    if (path === 'host') {
-      await engine.playCurrentBufferOnParallaxTimeline(timeline())
-    } else {
-      internals.parallaxSinkState = { streamId: 'fade-test' }
-      internals.parallaxSinkNode = { port: { postMessage() {} } }
-      engine.applyParallaxTimeline(timeline(), { startAtContextTime: 11 })
-    }
-    assert.equal(gain.events.length, 0, `${path} must preserve its existing gain guard`)
-  }
-})
 
 test('disabling a pause fade stops its source before restoring gain and cancels teardown', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })

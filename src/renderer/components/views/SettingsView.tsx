@@ -6,15 +6,12 @@ import DelayCompensationPanel from '../settings/DelayCompensationPanel'
 import ConfirmActionModal from '../settings/ConfirmActionModal'
 import BitPerfectModeWarningModal from '../settings/BitPerfectModeWarningModal'
 import NativeDeviceFormatsNote from '../settings/NativeDeviceFormatsNote'
-import HardwareCompanionsPanel from '../settings/HardwareCompanionsPanel'
-import LocalApiPairingModal from '../settings/LocalApiPairingModal'
 import KeybindSettings from '../settings/KeybindSettings'
 import SettingsTransferWizard from '../settings/SettingsTransferWizard'
 import ImportedListeningDataCard from '../settings/ImportedListeningDataCard'
 import SettingsSegmentedControl, { type SettingsSegmentedOption } from '../settings/SettingsSegmentedControl'
 import HomeHeaderControls from '../home/HomeHeaderControls'
 import HomeSkyControls from '../home/HomeSkyControls'
-import { renderPairingQrSvg } from '../../utils/pairingQr'
 import { usePresence } from '../../hooks/usePresence'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -42,9 +39,6 @@ import {
   type DiscordRpcExpandedInfoMode,
   type DiscordRpcLinkDestination,
 } from '../../stores/discordSettingsStore'
-import { useLocalApiSettingsStore } from '../../stores/localApiSettingsStore'
-import { usePhoneRemoteSettingsStore } from '../../stores/phoneRemoteSettingsStore'
-import { useParallaxStore } from '../../stores/parallaxStore'
 import { useLastFmSettingsStore } from '../../stores/lastFmSettingsStore'
 import { useLyricsStore } from '../../stores/lyricsStore'
 import { useLyricsDisplaySettingsStore } from '../../stores/lyricsDisplaySettingsStore'
@@ -83,22 +77,10 @@ import {
   resetTrackRatings,
 } from '../settings/resetActions'
 import type { MiniPlayerVisualizerMode } from '../../../types/miniPlayer'
-import {
-  LOCAL_API_DEFAULT_PORT,
-  LOCAL_API_MAX_PORT,
-  LOCAL_API_MIN_PORT
-} from '../../../types/localApi'
-import {
-  PHONE_REMOTE_DEFAULT_PORT,
-  PHONE_REMOTE_MAX_PORT,
-  PHONE_REMOTE_MIN_PORT
-} from '../../../types/phoneRemote'
 import type { LastFmProfileStatus, LastFmScrobbleProtocol } from '../../../types/lastFm'
 import { LRCLIB_OFFICIAL_BASE_URL } from '../../../types/lyrics'
 import type { AppBuildInfo } from '../../../types/appBuildInfo'
-import type { CompanionApiScope } from '../../../types/companionApi'
 import type { DesktopIntegrationPrefs } from '../../../types/desktopIntegration'
-import ParallaxSettingsPanel from '../parallax/ParallaxSettingsPanel'
 
 type ResetActionId =
   | 'reset-theme'
@@ -362,14 +344,10 @@ export default function SettingsView() {
   const [appBuildLabel, setAppBuildLabel] = useState('')
   const [appBuildTooltip, setAppBuildTooltip] = useState('')
   const [appBuildCopyValue, setAppBuildCopyValue] = useState('')
-  const [localApiSelectedPairingBaseUrl, setLocalApiSelectedPairingBaseUrl] = useState('')
-  const [localApiPairingModalOpen, setLocalApiPairingModalOpen] = useState(false)
   const [settingsTransferWizardOpen, setSettingsTransferWizardOpen] = useState(false)
   const [desktopIntegrationPrefs, setDesktopIntegrationPrefs] = useState<DesktopIntegrationPrefs | null>(null)
   const [desktopIntegrationBusy, setDesktopIntegrationBusy] = useState(false)
   const [desktopIntegrationError, setDesktopIntegrationError] = useState('')
-  const [showInlinePhoneQr, setShowInlinePhoneQr] = useState(false)
-  const [showApiKey, setShowApiKey] = useState(false)
   const [resetStatuses, setResetStatuses] = useState<Record<ResetActionId, ResetActionStatus>>(
     () => buildInitialResetStatusMap()
   )
@@ -442,36 +420,6 @@ export default function SettingsView() {
     setPauseClearMinutes: setDiscordPauseClearMinutes,
   } = useDiscordSettingsStore()
   const {
-    status: localApiStatus,
-    errorMessage: localApiErrorMessage,
-    init: initLocalApi,
-    setEnabled: setLocalApiEnabled,
-    setControlsEnabled: setLocalApiControlsEnabled,
-    setLibrarySearchEnabled: setLocalApiLibrarySearchEnabled,
-    setLibraryWriteEnabled: setLocalApiLibraryWriteEnabled,
-    setPort: setLocalApiPort,
-    rotateToken: rotateLocalApiToken,
-  } = useLocalApiSettingsStore()
-  const {
-    status: phoneRemoteStatus,
-    pairedDevices: phoneRemotePairedDevices,
-    pendingPairingRequests: phoneRemotePendingPairingRequests,
-    activePairingTicket: phoneRemoteActivePairingTicket,
-    errorMessage: phoneRemoteErrorMessage,
-    init: initPhoneRemote,
-    setEnabled: setPhoneRemoteEnabled,
-    setPort: setPhoneRemotePort,
-    setSyncEnabled: setPhoneRemoteSyncEnabled,
-    requestSync: requestPhoneRemoteSync,
-    openSyncConflictResolver: openPhoneSyncConflictResolver,
-    createPairingTicket: createPhoneRemotePairingTicket,
-    clearActivePairingTicket: clearPhoneRemoteActivePairingTicket,
-    approvePairingRequest: approvePhoneRemotePairingRequest,
-    rejectPairingRequest: rejectPhoneRemotePairingRequest,
-    revokePairedDevice: revokePhoneRemotePairedDevice,
-    revokeAllPairedDevices: revokeAllPhoneRemotePairedDevices
-  } = usePhoneRemoteSettingsStore()
-  const {
     status: lastFmStatus,
     isAuthorizing: lastFmIsAuthorizing,
     errorMessage: lastFmErrorMessage,
@@ -535,8 +483,6 @@ export default function SettingsView() {
   } = useLibraryDiagnosticsStore()
   const [accentInputValue, setAccentInputValue] = useState(resolvedTokens.accent)
   const [miniPlayerVisualizerMode, setMiniPlayerVisualizerMode] = useState<MiniPlayerVisualizerMode>('off')
-  const [localApiPortInput, setLocalApiPortInput] = useState(String(LOCAL_API_DEFAULT_PORT))
-  const [phoneRemotePortInput, setPhoneRemotePortInput] = useState(String(PHONE_REMOTE_DEFAULT_PORT))
   const [lastFmProfileModalMode, setLastFmProfileModalMode] = useState<'create' | 'edit' | null>(null)
   const [lastFmEditingProfileId, setLastFmEditingProfileId] = useState<string | null>(null)
   const [lastFmProfileProtocolInput, setLastFmProfileProtocolInput] = useState<LastFmScrobbleProtocol>('lastfm2')
@@ -544,8 +490,6 @@ export default function SettingsView() {
   const [lastFmProfileUrlInput, setLastFmProfileUrlInput] = useState('')
   const [lastFmProfileUsernameInput, setLastFmProfileUsernameInput] = useState('')
   const [lastFmProfileSessionKeyInput, setLastFmProfileSessionKeyInput] = useState('')
-  const [localApiFeedback, setLocalApiFeedback] = useState('')
-  const [phoneRemoteFeedback, setPhoneRemoteFeedback] = useState('')
   const [lastFmProfileFeedback, setLastFmProfileFeedback] = useState('')
   const [infoFeedback, setInfoFeedback] = useState('')
   const [infoFeedbackTone, setInfoFeedbackTone] = useState<'success' | 'error'>('success')
@@ -581,8 +525,6 @@ export default function SettingsView() {
   const setControllerSupportEnabled = useUIStore((state) => state.setControllerSupportEnabled)
   const jumpToPlayingDestination = useUIStore((state) => state.jumpToPlayingDestination)
   const setJumpToPlayingDestination = useUIStore((state) => state.setJumpToPlayingDestination)
-  const parallaxExperimentEnabled = useUIStore((state) => state.parallaxExperimentEnabled)
-  const setParallaxExperimentEnabled = useUIStore((state) => state.setParallaxExperimentEnabled)
   const setActiveView = useUIStore((state) => state.setActiveView)
   const pendingSettingsSection = useUIStore((state) => state.pendingSettingsSection)
   const consumePendingSettingsSection = useUIStore((state) => state.consumePendingSettingsSection)
@@ -729,36 +671,14 @@ export default function SettingsView() {
   const visibleSettingsSections = useMemo(
     () => SETTINGS_SECTIONS.filter((section) => {
       if (!('hidden' in section && section.hidden)) return true
-      // Parallax is revealed by its own Experimental master toggle; other hidden sections
-      // (Developer) stay gated behind the developer visibility preference.
-      if (section.id === 'parallax') return parallaxExperimentEnabled
       return developerSectionVisible
     }),
-    [developerSectionVisible, parallaxExperimentEnabled]
+    [developerSectionVisible]
   )
-
-  // Master on/off for the experimental Parallax feature. Enabling reveals + jumps to the dedicated
-  // section; disabling fully stops host/sink networking before the section disappears (it is an
-  // experimental feature — "off" means off, not just hidden).
-  const handleToggleParallaxExperiment = (enabled: boolean) => {
-    setParallaxExperimentEnabled(enabled)
-    if (enabled) {
-      setActiveSectionId('parallax')
-    } else {
-      const parallax = useParallaxStore.getState()
-      void parallax.setHostEnabled(false)
-      void parallax.setSinkEnabled(false)
-    }
-  }
 
   useEffect(() => {
     setAccentInputValue(fallbackAccent)
   }, [fallbackAccent])
-
-  useEffect(() => {
-    void initLocalApi()
-    void initPhoneRemote()
-  }, [initLocalApi, initPhoneRemote])
 
   useEffect(() => {
     let active = true
@@ -781,44 +701,6 @@ export default function SettingsView() {
   useEffect(() => {
     void initLibraryDiagnostics()
   }, [initLibraryDiagnostics])
-
-  useEffect(() => {
-    if (!localApiStatus) return
-    setLocalApiPortInput(String(localApiStatus.port))
-  }, [localApiStatus?.port])
-
-  useEffect(() => {
-    if (!phoneRemoteStatus) return
-    setPhoneRemotePortInput(String(phoneRemoteStatus.port))
-  }, [phoneRemoteStatus?.port])
-
-  useEffect(() => {
-    const lanUrls = phoneRemoteStatus?.lanUrls ?? []
-    if (lanUrls.length === 0) {
-      setLocalApiSelectedPairingBaseUrl('')
-      return
-    }
-    if (localApiSelectedPairingBaseUrl && lanUrls.includes(localApiSelectedPairingBaseUrl)) {
-      return
-    }
-    setLocalApiSelectedPairingBaseUrl(lanUrls[0])
-  }, [phoneRemoteStatus?.lanUrls, localApiSelectedPairingBaseUrl])
-
-  useEffect(() => {
-    if (!localApiFeedback) return
-    const timeoutId = window.setTimeout(() => {
-      setLocalApiFeedback('')
-    }, 2600)
-    return () => window.clearTimeout(timeoutId)
-  }, [localApiFeedback])
-
-  useEffect(() => {
-    if (!phoneRemoteFeedback) return
-    const timeoutId = window.setTimeout(() => {
-      setPhoneRemoteFeedback('')
-    }, 2600)
-    return () => window.clearTimeout(timeoutId)
-  }, [phoneRemoteFeedback])
 
   useEffect(() => {
     if (!lastFmProfileFeedback) return
@@ -1075,54 +957,6 @@ export default function SettingsView() {
   const lastCheckedLabel = lastCheckedAt
     ? new Date(lastCheckedAt).toLocaleString()
     : 'No update checks have run yet.'
-  const localApiEnabled = localApiStatus?.enabled ?? false
-  const localApiControlsEnabled = localApiStatus?.controlsEnabled ?? false
-  const localApiLibrarySearchEnabled = localApiStatus?.librarySearchEnabled ?? false
-  const localApiLibraryWriteEnabled = localApiStatus?.libraryWriteEnabled ?? false
-  const localApiBaseUrl = localApiStatus?.baseUrl ?? `http://127.0.0.1:${LOCAL_API_DEFAULT_PORT}`
-  const localApiToken = localApiStatus?.token ?? ''
-  const phoneRemoteEnabled = phoneRemoteStatus?.enabled ?? false
-  const phoneRemoteControlsEnabled = phoneRemoteStatus?.controlsEnabled ?? localApiControlsEnabled
-  const phoneRemoteSync = phoneRemoteStatus?.sync ?? null
-  const phoneRemoteSyncEnabled = phoneRemoteSync?.enabled ?? true
-  const phoneRemoteSyncConflictCount = phoneRemoteSync?.conflicts.length ?? 0
-  const phoneRemoteSyncPendingCount = phoneRemoteSync?.pendingResolutions.length ?? 0
-  const phoneRemoteLanUrls = phoneRemoteStatus?.lanUrls ?? []
-  const phoneRemoteControllerUrls = phoneRemoteLanUrls.map((url) => `${url}/remote/`)
-  const localApiSelectedPairingUrl = localApiSelectedPairingBaseUrl
-    ? `${localApiSelectedPairingBaseUrl}/remote/`
-    : phoneRemoteControllerUrls[0] ?? ''
-  const phoneRemotePairedDeviceCount = phoneRemoteStatus?.pairedDeviceCount ?? phoneRemotePairedDevices.length
-  const phoneRemotePendingPairingCount = phoneRemoteStatus?.pendingPairingCount ?? phoneRemotePendingPairingRequests.length
-  const localApiPhoneRemoteSummary = !phoneRemoteEnabled
-    ? 'Phone remote is off. Turn it on when you want Astra to expose `/remote/` on your LAN.'
-    : phoneRemoteLanUrls.length === 0
-      ? 'Phone remote is enabled, but Astra has not found a usable `192.168.*` LAN address yet.'
-      : phoneRemotePendingPairingCount > 0
-        ? `${phoneRemotePendingPairingCount} phone${phoneRemotePendingPairingCount === 1 ? '' : 's'} waiting for approval.`
-        : phoneRemotePairedDeviceCount > 0
-          ? `${phoneRemotePairedDeviceCount} phone${phoneRemotePairedDeviceCount === 1 ? '' : 's'} paired.`
-          : phoneRemoteControlsEnabled
-            ? 'Phone remote is ready for full control.'
-            : 'Phone remote is ready in read-only mode until playback controls are enabled.'
-  const localApiStatusLabel = !localApiStatus
-    ? 'Loading local API status...'
-    : localApiStatus.active
-      ? `Local integration API active on ${localApiStatus.baseUrl}.`
-      : localApiStatus.enabled
-        ? `Local integration API enabled but not active${localApiStatus.lastError ? `: ${localApiStatus.lastError}` : '.'}`
-        : 'Local integration API is disabled.'
-  const localApiActiveDevices = useMemo(
-    () => phoneRemotePairedDevices.filter((d) => d.revokedAt == null && d.clientKind !== 'hardware'),
-    [phoneRemotePairedDevices]
-  )
-  const localApiControllerUrl = phoneRemoteControllerUrls[0] ?? ''
-  const localApiInlineQrSvg = useMemo(() => {
-    if (!localApiControllerUrl) return ''
-    try { return renderPairingQrSvg(localApiControllerUrl) } catch { return '' }
-  }, [localApiControllerUrl])
-  // §20 Commit 4 — Codex round 1 finding (medium): the Parallax host QR was for the legacy
-  // sink-types-PIN flow which is gone. Removed.
   const lastFmEnabled = lastFmStatus?.enabled ?? false
   const lastFmAuthPending = lastFmStatus?.authPending ?? false
   const lastFmAuthPendingProfileId = lastFmStatus?.authPendingProfileId ?? null
@@ -1332,24 +1166,6 @@ export default function SettingsView() {
     })
   }
 
-  const copyToClipboard = async (value: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setLocalApiFeedback(`${label} copied.`)
-    } catch {
-      setLocalApiFeedback(`Failed to copy ${label.toLowerCase()}.`)
-    }
-  }
-
-  const copyPhoneRemoteToClipboard = async (value: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setPhoneRemoteFeedback(`${label} copied.`)
-    } catch {
-      setPhoneRemoteFeedback(`Failed to copy ${label.toLowerCase()}.`)
-    }
-  }
-
   const copyInfoToClipboard = async (value: string, label: string) => {
     try {
       await navigator.clipboard.writeText(value)
@@ -1359,39 +1175,6 @@ export default function SettingsView() {
       setInfoFeedbackTone('error')
       setInfoFeedback(`Failed to copy ${label.toLowerCase()}.`)
     }
-  }
-
-  const handleSaveLocalApiPort = () => {
-    const parsedPort = Number(localApiPortInput)
-    if (!Number.isInteger(parsedPort) || parsedPort < LOCAL_API_MIN_PORT || parsedPort > LOCAL_API_MAX_PORT) {
-      setLocalApiFeedback(`Port must be an integer between ${LOCAL_API_MIN_PORT} and ${LOCAL_API_MAX_PORT}.`)
-      return
-    }
-
-    void setLocalApiPort(parsedPort).then((status) => {
-      if (!status) return
-      setLocalApiFeedback(`API port set to ${status.port}.`)
-    })
-  }
-
-  const handleRotateLocalApiToken = () => {
-    void rotateLocalApiToken().then((status) => {
-      if (!status) return
-      setLocalApiFeedback('API key regenerated.')
-    })
-  }
-
-  const handleSavePhoneRemotePort = () => {
-    const parsedPort = Number(phoneRemotePortInput)
-    if (!Number.isInteger(parsedPort) || parsedPort < PHONE_REMOTE_MIN_PORT || parsedPort > PHONE_REMOTE_MAX_PORT) {
-      setPhoneRemoteFeedback(`Port must be an integer between ${PHONE_REMOTE_MIN_PORT} and ${PHONE_REMOTE_MAX_PORT}.`)
-      return
-    }
-
-    void setPhoneRemotePort(parsedPort).then((status) => {
-      if (!status) return
-      setPhoneRemoteFeedback(`Phone remote port set to ${status.port}.`)
-    })
   }
 
   const openLastFmCreateProfileModal = () => {
@@ -1471,83 +1254,6 @@ export default function SettingsView() {
     void setLastFmProfileEnabled(profile.id, !profile.enabled).then((status) => {
       if (!status || status.lastError) return
       setLastFmProfileFeedback(`${profile.name} ${profile.enabled ? 'disabled' : 'enabled'}.`)
-    })
-  }
-
-  const handleEnablePhoneRemoteControl = () => {
-    void (async () => {
-      if (!phoneRemoteEnabled) {
-        const status = await setPhoneRemoteEnabled(true)
-        if (!status) return
-      }
-
-      if (!localApiControlsEnabled) {
-        const status = await setLocalApiControlsEnabled(true)
-        if (!status) return
-      }
-
-      setPhoneRemoteFeedback('Phone remote control enabled.')
-    })()
-  }
-
-  const handleOpenPhoneRemotePairingModal = () => {
-    setLocalApiPairingModalOpen(true)
-  }
-
-  const handleClosePhoneRemotePairingModal = () => {
-    setLocalApiPairingModalOpen(false)
-    clearPhoneRemoteActivePairingTicket()
-  }
-
-  const handleCreatePhoneRemotePairingTicket = () => {
-    void createPhoneRemotePairingTicket(localApiSelectedPairingBaseUrl || undefined).then((ticket) => {
-      if (!ticket) return
-      setPhoneRemoteFeedback('Pairing ticket generated.')
-    })
-  }
-
-  const handleRefreshPhoneRemotePairingTicket = () => {
-    void createPhoneRemotePairingTicket(
-      localApiSelectedPairingBaseUrl || undefined,
-      phoneRemoteActivePairingTicket?.clientKind ?? 'native'
-    ).then((ticket) => {
-      if (!ticket) return
-      setPhoneRemoteFeedback('Pairing ticket refreshed.')
-    })
-  }
-
-  const handleCreatePhoneRemoteWebPairingTicket = () => {
-    void createPhoneRemotePairingTicket(localApiSelectedPairingBaseUrl || undefined, 'web').then((ticket) => {
-      if (!ticket) return
-      setPhoneRemoteFeedback('Control-only browser pairing ticket generated.')
-    })
-  }
-
-  const handleApprovePhoneRemotePairingRequest = (id: string, scopes: CompanionApiScope[]) => {
-    void approvePhoneRemotePairingRequest(id, scopes).then(() => {
-      setPhoneRemoteFeedback('Pairing request approved.')
-    })
-  }
-
-  const handleRejectPhoneRemotePairingRequest = (id: string) => {
-    void rejectPhoneRemotePairingRequest(id).then(() => {
-      setPhoneRemoteFeedback('Pairing request rejected.')
-    })
-  }
-
-  const handleRevokePhoneRemotePairedDevice = (id: string) => {
-    void revokePhoneRemotePairedDevice(id).then(() => {
-      setPhoneRemoteFeedback('Paired phone revoked.')
-    })
-  }
-
-  const handleRevokeAllPhoneRemoteDevices = () => {
-    void revokeAllPhoneRemotePairedDevices().then((revokedCount) => {
-      if (revokedCount > 0) {
-        setPhoneRemoteFeedback(`${revokedCount} paired phone${revokedCount === 1 ? '' : 's'} revoked.`)
-        return
-      }
-      setPhoneRemoteFeedback('No paired phones to revoke.')
     })
   }
 
@@ -1759,7 +1465,6 @@ export default function SettingsView() {
           </nav>
 
           <div className="settings-content">
-            {activeSectionId === 'devices' && <HardwareCompanionsPanel />}
             {activeSectionId === 'appearance' && (
             <section className="settings-section settings-section-panel">
             <div className="settings-section-head">
@@ -2853,118 +2558,6 @@ export default function SettingsView() {
                 <p className="settings-note">{discordStatusMessage}</p>
               </div>
 
-              <div className="settings-integration-card">
-                <div className="settings-integration-card-head">
-                  <h4>Local API</h4>
-                  <p>Companion API for local automations, launchers, widgets, and creative tools.</p>
-                </div>
-                <div className="settings-grid">
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Local Integration API</span>
-                    <button
-                      className={`settings-toggle ${localApiEnabled ? 'active' : ''}`}
-                      onClick={() => void setLocalApiEnabled(!localApiEnabled)}
-                    >
-                      {localApiEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">External Playback Controls</span>
-                    <button
-                      className={`settings-toggle ${localApiControlsEnabled ? 'active' : ''}`}
-                      onClick={() => void setLocalApiControlsEnabled(!localApiControlsEnabled)}
-                    >
-                      {localApiControlsEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Library Search</span>
-                    <button
-                      className={`settings-toggle ${localApiLibrarySearchEnabled ? 'active' : ''}`}
-                      onClick={() => void setLocalApiLibrarySearchEnabled(!localApiLibrarySearchEnabled)}
-                    >
-                      {localApiLibrarySearchEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Favorites & Playlist Changes</span>
-                    <button
-                      className={`settings-toggle ${localApiLibraryWriteEnabled ? 'active' : ''}`}
-                      onClick={() => void setLocalApiLibraryWriteEnabled(!localApiLibraryWriteEnabled)}
-                    >
-                      {localApiLibraryWriteEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-
-                  <div className="settings-field">
-                    <span className="settings-field-label">Local API Port</span>
-                    <div className="settings-inline-row">
-                      <input
-                        className="settings-select settings-inline-input settings-inline-input-compact"
-                        type="number"
-                        min={LOCAL_API_MIN_PORT}
-                        max={LOCAL_API_MAX_PORT}
-                        step={1}
-                        value={localApiPortInput}
-                        onChange={(event) => setLocalApiPortInput(event.target.value)}
-                        onBlur={handleSaveLocalApiPort}
-                      />
-                      <button className="settings-btn" onClick={handleSaveLocalApiPort}>
-                        Save
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="settings-field">
-                    <span className="settings-field-label">Local API Endpoint</span>
-                    <div className="settings-inline-row">
-                      <span className="settings-chip settings-chip-mono settings-chip-grow">
-                        {localApiBaseUrl}
-                      </span>
-                      <button
-                        className="settings-btn"
-                        onClick={() => void copyToClipboard(`${localApiBaseUrl}/v2/capabilities`, 'Endpoint')}
-                      >
-                        Copy
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="settings-field">
-                    <span className="settings-field-label">Local API Key</span>
-                    <div className="settings-inline-row">
-                      <span className="settings-chip settings-chip-mono settings-chip-grow">
-                        {localApiToken
-                          ? (showApiKey ? localApiToken : '•'.repeat(Math.min(localApiToken.length, 24)))
-                          : 'Unavailable'}
-                      </span>
-                      <button
-                        className="settings-btn"
-                        onClick={() => setShowApiKey((v) => !v)}
-                        disabled={!localApiToken}
-                      >
-                        {showApiKey ? 'Hide' : 'Show'}
-                      </button>
-                      <button
-                        className="settings-btn"
-                        onClick={() => void copyToClipboard(localApiToken, 'API key')}
-                        disabled={!localApiToken}
-                      >
-                        Copy
-                      </button>
-                      <button className="settings-btn settings-btn-primary" onClick={handleRotateLocalApiToken}>
-                        Regenerate
-                      </button>
-                    </div>
-                  </div>
-                </div>
-                <p className="settings-note">{localApiStatusLabel}</p>
-                {localApiFeedback && <p className="settings-note settings-note-success">{localApiFeedback}</p>}
-                {localApiErrorMessage && <p className="settings-note settings-note-error">{localApiErrorMessage}</p>}
-              </div>
             </div>
           </section>
             )}
@@ -3007,7 +2600,7 @@ export default function SettingsView() {
                     </button>
                   </div>
                   <p className="settings-note">
-                    Replaces the scope editor rail dot with an adaptive 5x5 activity indicator for playback, Parallax connections, scans, syncs, and transient background work.
+                    Replaces the scope editor rail dot with an adaptive 5x5 activity indicator for playback, scans, syncs, and transient background work.
                   </p>
                 </div>
               </div>
@@ -3092,194 +2685,6 @@ export default function SettingsView() {
                   </p>
                 </div>
               </div>
-              <div className="settings-integration-card">
-                <div className="settings-integration-card-head">
-                  <h4>Phone Remote</h4>
-                  <p>Opt-in LAN controller surface for the phone PWA.</p>
-                </div>
-                <div className="settings-grid">
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Phone Remote</span>
-                    <button
-                      className={`settings-toggle ${phoneRemoteEnabled ? 'active' : ''}`}
-                      onClick={() => void setPhoneRemoteEnabled(!phoneRemoteEnabled)}
-                    >
-                      {phoneRemoteEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-                  <div className="settings-field">
-                    <span className="settings-field-label">Phone Remote Port</span>
-                    <div className="settings-inline-row">
-                      <input
-                        className="settings-select settings-inline-input settings-inline-input-compact"
-                        type="number"
-                        min={PHONE_REMOTE_MIN_PORT}
-                        max={PHONE_REMOTE_MAX_PORT}
-                        step={1}
-                        value={phoneRemotePortInput}
-                        onChange={(event) => setPhoneRemotePortInput(event.target.value)}
-                        onBlur={handleSavePhoneRemotePort}
-                      />
-                      <button className="settings-btn" onClick={handleSavePhoneRemotePort}>
-                        Save
-                      </button>
-                    </div>
-                  </div>
-                  <div className="settings-field">
-                    <span className="settings-field-label">Status</span>
-                    <span className="settings-info-value">{localApiPhoneRemoteSummary}</span>
-                  </div>
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Pair a New Phone</span>
-                    <button
-                      className="settings-btn settings-btn-primary"
-                      onClick={handleOpenPhoneRemotePairingModal}
-                    >
-                      Pair Phone
-                    </button>
-                  </div>
-                </div>
-                {phoneRemoteFeedback && <p className="settings-note settings-note-success">{phoneRemoteFeedback}</p>}
-                {phoneRemoteErrorMessage && <p className="settings-note settings-note-error">{phoneRemoteErrorMessage}</p>}
-
-                {/* Inline paired devices */}
-                {localApiActiveDevices.length > 0 && (
-                  <div className="local-api-inline-devices">
-                    <div className="local-api-inline-devices-header">
-                      <span className="local-api-inline-devices-count">
-                        {localApiActiveDevices.length} paired phone{localApiActiveDevices.length !== 1 ? 's' : ''}
-                      </span>
-                      {localApiControllerUrl && localApiInlineQrSvg && (
-                        <button
-                          className={`settings-btn${showInlinePhoneQr ? ' settings-btn-primary' : ''}`}
-                          onClick={() => setShowInlinePhoneQr((prev) => !prev)}
-                        >
-                          {showInlinePhoneQr ? 'Hide QR' : 'Open on Phone'}
-                        </button>
-                      )}
-                    </div>
-
-                    {showInlinePhoneQr && localApiControllerUrl && localApiInlineQrSvg && (
-                      <div className="local-api-inline-qr">
-                        <div className="local-api-pairing-qr" dangerouslySetInnerHTML={{ __html: localApiInlineQrSvg }} />
-                        <p className="settings-note" style={{ textAlign: 'center', margin: 0 }}>Scan to open the remote — no new pairing needed</p>
-                        <button
-                          className="settings-btn settings-btn-primary"
-                          onClick={() => { void navigator.clipboard.writeText(localApiControllerUrl) }}
-                        >
-                          Copy Link
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="local-api-inline-devices-list">
-                      {localApiActiveDevices.map((device) => (
-                        <div key={device.id} className="local-api-inline-device">
-                          <div className="local-api-inline-device-info">
-                            <span className="local-api-inline-device-name">{device.name}</span>
-                            <span className="local-api-inline-device-detail">
-                              Last seen {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : 'Never'}
-                            </span>
-                          </div>
-                          <button
-                            className="settings-btn settings-btn-danger"
-                            onClick={() => handleRevokePhoneRemotePairedDevice(device.id)}
-                          >
-                            Revoke
-                          </button>
-                        </div>
-                      ))}
-                      {localApiActiveDevices.length >= 2 && (
-                        <button className="settings-btn settings-btn-danger" onClick={handleRevokeAllPhoneRemoteDevices}>
-                          Revoke All
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-              <div className="settings-integration-card">
-                <div className="settings-integration-card-head">
-                  <h4>Library Sync</h4>
-                  <p>Two-way favorites and playlist sync with paired phones. Independent of playback controls.</p>
-                </div>
-                <div className="settings-grid">
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Library Sync</span>
-                    <button
-                      className={`settings-toggle ${phoneRemoteSyncEnabled ? 'active' : ''}`}
-                      onClick={() => void setPhoneRemoteSyncEnabled(!phoneRemoteSyncEnabled)}
-                    >
-                      {phoneRemoteSyncEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Sync Now</span>
-                    <button
-                      className="settings-btn settings-btn-primary"
-                      disabled={!phoneRemoteEnabled || !phoneRemoteSyncEnabled || phoneRemotePairedDeviceCount === 0}
-                      onClick={() => void requestPhoneRemoteSync()}
-                    >
-                      {phoneRemoteSync?.requestedAt ? 'Waiting for phone…' : 'Sync Now'}
-                    </button>
-                  </div>
-                  <div className="settings-field">
-                    <span className="settings-field-label">Last Synced</span>
-                    <span className="settings-info-value">
-                      {phoneRemoteSync?.lastSyncedAt
-                        ? new Date(phoneRemoteSync.lastSyncedAt).toLocaleString()
-                        : 'Never (the phone runs the sync — it picks requests up when it can reach this desktop)'}
-                    </span>
-                  </div>
-                </div>
-                {phoneRemoteSyncConflictCount > 0 && (
-                  <div className="local-api-inline-devices">
-                    <div className="local-api-inline-devices-header">
-                      <span className="local-api-inline-devices-count">
-                        {phoneRemoteSyncConflictCount} sync conflict{phoneRemoteSyncConflictCount !== 1 ? 's' : ''} need attention
-                      </span>
-                      <button className="settings-btn settings-btn-primary" onClick={openPhoneSyncConflictResolver}>
-                        Review conflicts
-                      </button>
-                    </div>
-                    <p className="settings-note">
-                      {phoneRemoteSyncPendingCount > 0
-                        ? `${phoneRemoteSyncPendingCount} choice${phoneRemoteSyncPendingCount === 1 ? '' : 's'} waiting for the phone to pick up.`
-                        : 'Open the resolver to compare both playlists and preview the result before choosing.'}
-                    </p>
-                  </div>
-                )}
-              </div>
-              <div className="settings-card">
-                <div className="settings-card-label">Parallax</div>
-                <div className="settings-grid">
-                  <div className="settings-field settings-field-inline">
-                    <span className="settings-field-label">Enable Parallax</span>
-                    <button
-                      className={`settings-toggle ${parallaxExperimentEnabled ? 'active' : ''}`}
-                      onClick={() => handleToggleParallaxExperiment(!parallaxExperimentEnabled)}
-                    >
-                      {parallaxExperimentEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                  </div>
-                  <p className="settings-note">
-                    Experimental LAN multi-room sync. Reveals a dedicated <strong>Parallax</strong> section where
-                    you choose whether this machine plays music or acts as a speaker. Turning this off stops all
-                    Parallax networking on this machine and hides the section.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
-            )}
-
-            {activeSectionId === 'parallax' && (
-            <section className="settings-section settings-section-panel">
-            <div className="settings-section-head">
-              <h3>Parallax</h3>
-            </div>
-            <div className="settings-cards">
-              <ParallaxSettingsPanel />
             </div>
           </section>
             )}
@@ -3812,34 +3217,6 @@ export default function SettingsView() {
         isOpen={settingsTransferWizardOpen}
         onClose={() => setSettingsTransferWizardOpen(false)}
       />
-      <LocalApiPairingModal
-          isOpen={localApiPairingModalOpen}
-          ticket={phoneRemoteActivePairingTicket}
-          pairedDevices={phoneRemotePairedDevices.filter(device => device.clientKind !== 'hardware')}
-          pendingRequests={phoneRemotePendingPairingRequests.filter((request) => request.pairingMode !== 'code')}
-          apiEnabled={phoneRemoteEnabled}
-          remoteWebEnabled={phoneRemoteEnabled}
-          controlsEnabled={localApiControlsEnabled}
-          lanUrls={phoneRemoteLanUrls}
-          selectedBaseUrl={localApiSelectedPairingBaseUrl}
-          selectedControllerUrl={localApiSelectedPairingUrl}
-          feedbackMessage={phoneRemoteFeedback}
-          errorMessage={phoneRemoteErrorMessage}
-          onClose={handleClosePhoneRemotePairingModal}
-          onEnableRemoteControl={handleEnablePhoneRemoteControl}
-          onSelectBaseUrl={setLocalApiSelectedPairingBaseUrl}
-          onGenerateTicket={handleCreatePhoneRemotePairingTicket}
-          onGenerateWebTicket={handleCreatePhoneRemoteWebPairingTicket}
-          onRefreshTicket={handleRefreshPhoneRemotePairingTicket}
-          onCopyPairingUrl={() => {
-            if (!phoneRemoteActivePairingTicket) return
-            void copyPhoneRemoteToClipboard(phoneRemoteActivePairingTicket.pairingUrl, 'Pairing link')
-          }}
-          onApproveRequest={handleApprovePhoneRemotePairingRequest}
-          onRejectRequest={handleRejectPhoneRemotePairingRequest}
-          onRevokeDevice={handleRevokePhoneRemotePairedDevice}
-          onRevokeAllDevices={handleRevokeAllPhoneRemoteDevices}
-        />
     </div>
   )
 }

@@ -1,6 +1,5 @@
 import type { TrayRendererState } from '../../types/desktopIntegration'
 import type { MiniPlayerSnapshot } from '../../types/miniPlayer'
-import type { PhoneRemoteStatus } from '../../types/phoneRemote'
 
 const MAX_NOW_PLAYING_LABEL_LENGTH = 72
 
@@ -9,7 +8,6 @@ export interface TrayMenuState {
   miniPlayerOpen: boolean
   rendererReady: boolean
   snapshot: MiniPlayerSnapshot | null
-  phoneRemoteStatus: PhoneRemoteStatus
   rendererState: TrayRendererState
   nowMs: number
 }
@@ -30,12 +28,6 @@ export interface TrayMenuModel {
   sleepTimerCanStart: boolean
   miniPlayerOpen: boolean
   miniPlayerEnabled: boolean
-  phoneRemoteLabel: string
-  phoneRemoteStatusLabel: string
-  phoneRemoteEnabled: boolean
-  phoneRemoteSyncEnabled: boolean
-  phoneRemoteCanSyncNow: boolean
-  phoneRemoteConflictCount: number
   hotkeysPaused: boolean
   hotkeysCanPause: boolean
 }
@@ -80,23 +72,6 @@ function formatSleepTimer(expiresAtMs: number | null, nowMs: number): {
   return { label: `Sleep Timer: ${minutes} min`, active: true }
 }
 
-function formatPhoneRemoteLabel(status: PhoneRemoteStatus): string {
-  if (status.lastError) return 'Phone Remote · Error'
-  if (!status.enabled) return 'Phone Remote · Off'
-  if (status.connectedClients > 0) {
-    return `Phone Remote · ${status.connectedClients} connected`
-  }
-  return 'Phone Remote · On'
-}
-
-function formatPhoneRemoteStatus(status: PhoneRemoteStatus): string {
-  if (status.lastError) return truncateLabel(`Error: ${status.lastError}`)
-  if (!status.enabled) return 'Remote hosting is off'
-  const paired = `${status.pairedDeviceCount} paired`
-  const connected = `${status.connectedClients} connected`
-  return `${connected} · ${paired}`
-}
-
 export function buildTrayMenuModel(state: TrayMenuState): TrayMenuModel {
   const nowPlaying = formatNowPlaying(state.snapshot)
   const sleepTimer = formatSleepTimer(state.rendererState.sleepTimerExpiresAtMs, state.nowMs)
@@ -119,14 +94,6 @@ export function buildTrayMenuModel(state: TrayMenuState): TrayMenuModel {
     sleepTimerCanStart: playbackEnabled && (playbackState === 'playing' || playbackState === 'paused'),
     miniPlayerOpen: state.miniPlayerOpen,
     miniPlayerEnabled: state.rendererReady,
-    phoneRemoteLabel: formatPhoneRemoteLabel(state.phoneRemoteStatus),
-    phoneRemoteStatusLabel: formatPhoneRemoteStatus(state.phoneRemoteStatus),
-    phoneRemoteEnabled: state.phoneRemoteStatus.enabled,
-    phoneRemoteSyncEnabled: state.phoneRemoteStatus.sync.enabled,
-    phoneRemoteCanSyncNow: state.phoneRemoteStatus.active
-      && state.phoneRemoteStatus.sync.enabled
-      && state.phoneRemoteStatus.pairedDeviceCount > 0,
-    phoneRemoteConflictCount: state.phoneRemoteStatus.sync.conflicts.length,
     hotkeysPaused: state.rendererState.globalHotkeysSuspended,
     hotkeysCanPause: state.rendererReady && state.rendererState.configuredGlobalHotkeyCount > 0,
   }

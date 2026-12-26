@@ -65,20 +65,10 @@ export const SETTINGS_SECTIONS = [
     keywords: ['keyboard', 'shortcut', 'shortcuts', 'keybind', 'binding', 'mouse', 'back', 'forward', 'controls']
   },
   {
-    id: 'devices',
-    label: 'Devices',
-    keywords: ['hardware', 'astra thing', 'car thing', 'connect', 'pair', 'pairing', 'controller', 'usb', 'companion']
-  },
-  {
     id: 'integrations',
     label: 'Integrations',
     keywords: [
       'discord',
-      'local api',
-      'api key',
-      'port',
-      'controls',
-      'webhook',
       'last.fm',
       'lastfm',
       'scrobble',
@@ -93,14 +83,6 @@ export const SETTINGS_SECTIONS = [
     id: 'experimental',
     label: 'Experimental',
     keywords: ['experimental', 'beta', 'preview', 'graph', 'relationships', 'artists', 'visualization', 'network', 'integrity', 'scan', 'flac', 'quality', 'activity', 'indicator', 'scope rail', 'controller', 'gamepad', 'xbox', 'playstation', 'stats', 'listening history', 'play count']
-  },
-  {
-    id: 'parallax',
-    label: 'Parallax',
-    keywords: ['parallax', 'zone', 'speaker', 'speakers', 'sink', 'host', 'multi-room', 'multiroom', 'sync', 'pair', 'pairing', 'lan'],
-    // Experimental feature: hidden until revealed by the "Enable Parallax" master toggle in the
-    // Experimental section (mirrors the Developer-section reveal pattern).
-    hidden: true
   },
   {
     id: 'info',

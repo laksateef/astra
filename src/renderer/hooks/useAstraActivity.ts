@@ -5,17 +5,13 @@ import { useJellyfinSettingsStore } from '../stores/jellyfinSettingsStore'
 import { useLastFmSettingsStore } from '../stores/lastFmSettingsStore'
 import { useLibraryIntegrityStore } from '../stores/libraryIntegrityStore'
 import { useLibraryStore } from '../stores/libraryStore'
-import { useLocalApiSettingsStore } from '../stores/localApiSettingsStore'
 import { useLyricsStore } from '../stores/lyricsStore'
 import { useMetadataEditorStore } from '../stores/metadataEditorStore'
-import { usePhoneRemoteSettingsStore } from '../stores/phoneRemoteSettingsStore'
-import { useParallaxStore } from '../stores/parallaxStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { useSubsonicSettingsStore } from '../stores/subsonicSettingsStore'
 import { useUpdateStore } from '../stores/updateStore'
 import {
   ASTRA_ACTIVITY_STATE_NOTES,
-  isParallaxConnectionActive,
   resolveAstraActivityEvent,
   resolveAstraActivityState,
   type AstraActivityEventFlags,
@@ -30,7 +26,6 @@ export interface AstraActivitySnapshot {
 
 const EMPTY_EVENT_FLAGS: AstraActivityEventFlags = {
   metadataSaving: false,
-  externalConnected: false,
   attention: false,
 }
 
@@ -61,11 +56,6 @@ export function useAstraActivity(): AstraActivitySnapshot {
     || Boolean(state.status?.sources.some((source) => source.status === 'error' || Boolean(source.error)))
   ))
 
-  const localApiConnected = useLocalApiSettingsStore((state) => (state.status?.connectedClients ?? 0) > 0)
-  const localApiError = useLocalApiSettingsStore((state) => Boolean(state.errorMessage || state.status?.lastError))
-  const phoneRemoteConnected = usePhoneRemoteSettingsStore((state) => (state.status?.connectedClients ?? 0) > 0)
-  const phoneRemoteError = usePhoneRemoteSettingsStore((state) => Boolean(state.errorMessage || state.status?.lastError))
-  const isParallaxConnected = useParallaxStore((state) => isParallaxConnectionActive(state.status))
   const lastFmError = useLastFmSettingsStore((state) => Boolean(state.errorMessage || state.status?.lastError))
   const updateError = useUpdateStore((state) => state.checkState === 'error')
 
@@ -94,20 +84,16 @@ export function useAstraActivity(): AstraActivitySnapshot {
     isRemoteSyncing: subsonicSyncing || jellyfinSyncing,
     isRemoteStreaming,
     isInternetLookup: isLyricsLookup || discordCoverArtLookupActive,
-    isParallaxConnected,
   })
 
   const eventFlags = useMemo<AstraActivityEventFlags>(() => ({
     metadataSaving,
-    externalConnected: localApiConnected || phoneRemoteConnected,
     attention: (
       integrityError
       || lyricsError
       || metadataFailed
       || subsonicError
       || jellyfinError
-      || localApiError
-      || phoneRemoteError
       || lastFmError
       || updateError
     ),
@@ -115,13 +101,9 @@ export function useAstraActivity(): AstraActivitySnapshot {
     integrityError,
     jellyfinError,
     lastFmError,
-    localApiConnected,
-    localApiError,
     lyricsError,
     metadataFailed,
     metadataSaving,
-    phoneRemoteConnected,
-    phoneRemoteError,
     subsonicError,
     updateError,
   ])

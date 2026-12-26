@@ -1,10 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { AppBuildInfo } from '../../../types/appBuildInfo'
 import { useUpdateStore } from '../../stores/updateStore'
-import { useLocalApiSettingsStore } from '../../stores/localApiSettingsStore'
-import ParallaxPresencePill from './ParallaxPresencePill'
-import PhoneSyncPresencePill from './PhoneSyncPresencePill'
-import { usePhoneRemoteSettingsStore } from '../../stores/phoneRemoteSettingsStore'
 import { useUIStore } from '../../stores/uiStore'
 import { useAstraActivity } from '../../hooks/useAstraActivity'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
@@ -87,10 +83,6 @@ export default function TitleBar() {
   const [fps, setFps] = useState(0)
   const updateAvailable = useUpdateStore((s) => s.updateAvailable)
   const openReleasesPage = useUpdateStore((s) => s.openReleasesPage)
-  const localApiStatus = useLocalApiSettingsStore((s) => s.status)
-  const phoneRemoteStatus = usePhoneRemoteSettingsStore((s) => s.status)
-  const initLocalApi = useLocalApiSettingsStore((s) => s.init)
-  const initPhoneRemote = usePhoneRemoteSettingsStore((s) => s.init)
   const activityIndicatorExperimentEnabled = useUIStore((s) => s.activityIndicatorExperimentEnabled)
   const isAnalyzerRackVisible = useUIStore((s) => s.isAnalyzerRackVisible)
   const analyzerRailCollapsed = useMediaQuery(ANALYZER_RAIL_COLLAPSE_QUERY)
@@ -98,11 +90,6 @@ export default function TitleBar() {
   const isMac = platform === 'darwin'
   const showTitlebarActivityIndicator = activityIndicatorExperimentEnabled
     && (!isAnalyzerRackVisible || analyzerRailCollapsed)
-
-  useEffect(() => {
-    void initLocalApi()
-    void initPhoneRemote()
-  }, [initLocalApi, initPhoneRemote])
 
   useEffect(() => {
     let isMounted = true
@@ -281,22 +268,6 @@ export default function TitleBar() {
   const appBuildTooltip = appBuildInfo?.commitHash
     ? `Astra ${appVersionLabel}\nCommit: ${appBuildInfo.commitHash}${appBuildInfo.isDirty ? '\nWorking tree was dirty when this build started.' : ''}`
     : undefined
-  const apiIndicatorLabel = localApiStatus?.active
-    ? localApiStatus.controlsEnabled ? 'API+CTL' : 'API'
-    : null
-  const apiIndicatorTitle = localApiStatus
-    ? localApiStatus.controlsEnabled
-      ? `Local API active with controls on ${localApiStatus.baseUrl}`
-      : `Local API active on ${localApiStatus.baseUrl}`
-    : 'Local API status unavailable'
-  const pwaIndicatorLabel = phoneRemoteStatus?.active ? 'PWA' : null
-  const pwaIndicatorTitle = phoneRemoteStatus
-    ? phoneRemoteStatus.controllerUrl
-      ? phoneRemoteStatus.controlsEnabled
-        ? `Phone remote active with controls on ${phoneRemoteStatus.controllerUrl}`
-        : `Phone remote active in read-only mode on ${phoneRemoteStatus.controllerUrl}`
-      : `Phone remote active on port ${phoneRemoteStatus.port}`
-    : 'Phone remote status unavailable'
   const rendererTitle = `Interface process private memory (includes JS heap and decoded audio): ${formattedRendererPrivateMemory}.`
   const rendererJsTitle = `JS heap used by Astra's code in the interface process: ${formattedRendererJsMemory}.`
   const bufferMemoryTitle = `Decoded audio held for playback. Current track: ${formattedCurrentBufferMemory}. Next track (gapless): ${formattedNextBufferMemory}.`
@@ -366,30 +337,6 @@ export default function TitleBar() {
       <div className="titlebar-spacer" />
 
       <div className="titlebar-right">
-        {/* §18 — Parallax presence pill. Mounted unconditionally; renders null when neither host
-            nor sink mode is active. Sibling to the API/PWA pills per share §18.1. */}
-        <ParallaxPresencePill />
-        {/* Library-sync events (conflicts, completions) — same presence-pill language. */}
-        <PhoneSyncPresencePill />
-        {apiIndicatorLabel && (
-          <span className="titlebar-api-pill" title={apiIndicatorTitle}>
-            <span className="titlebar-api-pill-dot" aria-hidden="true" />
-            <span>{apiIndicatorLabel}</span>
-          </span>
-        )}
-        {pwaIndicatorLabel && (
-          <span className="titlebar-api-pill" title={pwaIndicatorTitle}>
-            <span className="titlebar-api-pill-dot" aria-hidden="true" />
-            <span>{pwaIndicatorLabel}</span>
-          </span>
-        )}
-        {phoneRemoteStatus?.hardwareActive && (
-          <span className="titlebar-api-pill" title="Astra hardware connections active">
-            <span className="titlebar-api-pill-dot" aria-hidden="true" />
-            <span>HDWR</span>
-          </span>
-        )}
-
         <div
           className="titlebar-stats-shell"
           tabIndex={0}

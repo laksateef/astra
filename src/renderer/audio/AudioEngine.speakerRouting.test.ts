@@ -168,7 +168,6 @@ type SpeakerRoutingInternals = {
   multichannelEnabled: boolean
   rebuildHardwareOutputRouting: () => void
   rebuildRemoteStreamRoutingIfActive: () => boolean
-  rebuildParallaxSinkRoutingIfActive: () => boolean
   initContext: () => Promise<void>
 }
 
@@ -296,7 +295,6 @@ test('hardware-only edits rebuild the final mapper without rebuilding source rou
     sourceRebuilds += 1
     return true
   }
-  internals.rebuildParallaxSinkRoutingIfActive = () => false
 
   await engine.setSpeakerOutputConfiguration(normalizeDeviceSpeakerProfile({
     layoutId: 'quad',

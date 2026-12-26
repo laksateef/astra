@@ -14,7 +14,6 @@ export type TraySettingsSection = 'appearance' | 'integrations'
 export type TrayRendererCommand =
   | { type: 'reveal-current-track' }
   | { type: 'open-settings'; section: TraySettingsSection }
-  | { type: 'open-phone-sync-conflicts' }
   | { type: 'start-sleep-timer'; minutes: 15 | 30 | 45 | 60 }
   | { type: 'cancel-sleep-timer' }
   | { type: 'set-global-hotkeys-suspended'; suspended: boolean }

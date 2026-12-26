@@ -227,33 +227,6 @@ type LocalAudioPcmDecodeResponse = LocalAudioPcmDecodeResult | LocalPcmDecodeLim
 
 declare global {
     interface Window {
-        // §22 Commit 1 — Parallax loopback (Windows-only WASAPI). See preload/index.ts for
-        // shape; null when the native module didn't load or platform isn't supported.
-        parallaxLoopbackAPI: {
-            isSupported(): { supported: boolean; reason?: string }
-            wallNowMs(): number
-            start(): {
-                ok: boolean
-                endpoint?: {
-                    deviceId: string
-                    deviceName: string
-                    sampleRate: number
-                    channelCount: number
-                    mixFormat: string
-                    bitsPerSample: number
-                }
-                error?: string
-            }
-            stop(): void
-            drain(): Array<{
-                firstFrameIndex: number
-                captureWallMs: number
-                frameCount: number
-                channelCount: number
-                pcm: Float32Array
-            }>
-            isRunning(): boolean
-        } | null
         visualizerAPI: VisualizerDSP | null
         visualizerAddonStatus: { available: boolean; reason: string | null }
         nativeAudioAPI: {
@@ -314,9 +287,6 @@ declare global {
                 onCommand: (callback: (command: MiniPlayerCommand) => void) => () => void
                 onWindowState: (callback: (state: MiniPlayerWindowState) => void) => () => void
                 onVisualizerChunk: (callback: (chunk: MiniPlayerVisualizerStreamChunk) => void) => () => void
-            }
-            companionApi: {
-                onCommand: (callback: (command: CompanionApiRendererCommand) => void) => () => void
             }
             lyricsPopout: {
                 open: () => Promise<void>
@@ -425,104 +395,6 @@ declare global {
                     | { status: 'not_found' }
                     | { status: 'transient_error'; code?: string }
                 >
-            }
-            localApi: {
-                getStatus: () => Promise<LocalApiStatus>
-                setEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-                setControlsEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-                setLibrarySearchEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-                setLibraryWriteEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-                setPort: (port: number) => Promise<LocalApiStatus>
-                rotateToken: () => Promise<LocalApiStatus>
-                resetToDefaults: () => Promise<LocalApiStatus>
-                onStatus: (callback: (status: LocalApiStatus) => void) => () => void
-            }
-            phoneRemote: {
-                getStatus: () => Promise<PhoneRemoteStatus>
-                createPairingTicket: (baseUrl?: string, clientKind?: PhoneRemoteClientKind) => Promise<PhoneRemotePairingTicket>
-                listPairedDevices: () => Promise<PhoneRemotePairedDevice[]>
-                listPendingPairingRequests: () => Promise<PhoneRemotePendingPairingRequest[]>
-                approvePairingRequest: (id: string, grantedScopes?: CompanionApiScope[]) => Promise<PhoneRemotePendingPairingRequest | null>
-                rejectPairingRequest: (id: string) => Promise<PhoneRemotePendingPairingRequest | null>
-                revokePairedDevice: (id: string) => Promise<PhoneRemotePairedDevice | null>
-                revokeAllPairedDevices: () => Promise<number>
-                setEnabled: (enabled: boolean) => Promise<PhoneRemoteStatus>
-                setPort: (port: number) => Promise<PhoneRemoteStatus>
-                setSyncEnabled: (enabled: boolean) => Promise<PhoneRemoteStatus>
-                requestSync: () => Promise<PhoneRemoteStatus>
-                resolveSyncConflict: (syncUid: string, resolution: PhoneSyncConflictResolution) => Promise<PhoneRemoteStatus>
-                resetToDefaults: () => Promise<PhoneRemoteStatus>
-                onStatus: (callback: (status: PhoneRemoteStatus) => void) => () => void
-            }
-            parallax: {
-                useHostPredictor: boolean
-                launchInZoneMode: boolean
-                getStatus: () => Promise<ParallaxStatus>
-                getEndpointIdentity: () => Promise<{ hostname: string; lanIps: string[] }>
-                fetchSinkArtwork: (streamId: string) => Promise<string | null>
-                requestSinkTrimUpdate: (
-                    outputDeviceId: string,
-                    outputDeviceLabel: string | null,
-                    advanceMs: number
-                ) => Promise<boolean>
-                listPairedSinks: () => Promise<ParallaxPairedSink[]>
-                setHostEnabled: (enabled: boolean) => Promise<ParallaxStatus>
-                setSinkEnabled: (enabled: boolean) => Promise<ParallaxStatus>
-                startDiscoveryBrowse: () => Promise<{ ok: true }>
-                stopDiscoveryBrowse: () => Promise<{ ok: true }>
-                onDiscoveryEvent: (callback: (event: ParallaxDiscoveryEvent) => void) => () => void
-                initiatePair: (sinkBaseUrl: string) => Promise<{
-                    pairingId: string
-                    sinkParallaxEndpointUuid: string | null
-                    sinkName: string
-                    expiresInSeconds: number
-                }>
-                submitPairPin: (
-                    pairingId: string,
-                    pin: string,
-                    sinkName?: string
-                ) => Promise<{ sinkId: string; sinkName: string; sinkParallaxEndpointUuid: string | null }>
-                cancelPair: (pairingId: string) => Promise<{ ok: boolean }>
-                cancelIncomingPair: () => Promise<{ ok: true }>
-                approveIncomingPair: () => Promise<{ ok: boolean }>
-                setHostPort: (port: number) => Promise<ParallaxStatus>
-                disconnectSink: () => Promise<ParallaxStatus>
-                publishHostStreamStart: (
-                    info: Omit<ParallaxStreamInfo, 'chunkFrames' | 'groupLatencyMs' | 'createdAt'>,
-                    options?: ParallaxHostStreamStartOptions
-                ) => Promise<ParallaxTimelineState>
-                publishHostNextStreamStart: (
-                    info: Omit<ParallaxStreamInfo, 'chunkFrames' | 'groupLatencyMs' | 'createdAt'>,
-                    options: ParallaxHostNextStreamStartOptions
-                ) => Promise<ParallaxTimelineState>
-                publishHostNextStreamCancel: () => Promise<void>
-                publishHostPromoteNextStream: () => Promise<ParallaxTimelineState | null>
-                publishHostAudioChunk: (chunk: ParallaxAudioChunk) => Promise<void>
-                publishHostTimeline: (timeline: ParallaxTimelineState, options?: ParallaxHostTimelinePublishOptions) => Promise<void>
-                publishHostEmitAnchor: (anchor: Omit<Extract<ParallaxTimelineEvent, { type: 'host-emit-anchor' }>, 'emittedAtHostTimeMs'>) => Promise<void>
-                stopHostStream: (streamId?: string) => Promise<void>
-                publishSinkTelemetry: (telemetry: ParallaxSinkTelemetry) => Promise<void>
-                reportHostLatency: (metrics: ParallaxOutputLatencyMetrics) => Promise<void>
-                revokePairedSink: (id: string) => Promise<ParallaxPairedSink | null>
-                renamePairedSink: (id: string, name: string) => Promise<ParallaxPairedSink | null>
-                setSinkPlaybackEnabled: (id: string, enabled: boolean) => Promise<ParallaxStatus>
-                setAllSinksPlaybackEnabled: (enabled: boolean) => Promise<ParallaxStatus>
-                revokeAllPairedSinks: () => Promise<number>
-                clearHostPresenceCache: (sinkId?: string) => Promise<ParallaxStatus>
-                resetToDefaults: () => Promise<ParallaxStatus>
-                setSinkTrim: (
-                    sinkId: string,
-                    outputDeviceId: string,
-                    outputDeviceLabel: string | null,
-                    advanceMs: number
-                ) => Promise<ParallaxStatus>
-                forgetSinkConnection: () => Promise<ParallaxStatus>
-                reconnectFromPersisted: () => Promise<ParallaxStatus>
-                startAutoReconnect: () => Promise<{ scheduled: boolean; reason?: 'no-persisted-connection' | 'host-mode-active' }>
-                onSinkPaired: (callback: () => void) => () => void
-                onStatus: (callback: (status: ParallaxStatus) => void) => () => void
-                onEvent: (callback: (event: ParallaxTimelineEvent) => void) => () => void
-                onAudioChunk: (callback: (chunk: ParallaxAudioChunk) => void) => () => void
             }
             lastFm: {
                 getStatus: () => Promise<LastFmStatus>

@@ -14,8 +14,6 @@ import {
   WAVEFORM_MULTIBAND_STORAGE_KEY,
   useVisualizerSettingsStore
 } from '../../stores/visualizerSettingsStore'
-import { useLocalApiSettingsStore } from '../../stores/localApiSettingsStore'
-import { usePhoneRemoteSettingsStore } from '../../stores/phoneRemoteSettingsStore'
 import { useLastFmSettingsStore } from '../../stores/lastFmSettingsStore'
 import { useLyricsStore } from '../../stores/lyricsStore'
 import {
@@ -155,15 +153,7 @@ export async function resetIntegrationSettings(): Promise<string> {
     throw new Error('Failed to reset lyrics settings.')
   }
   useLyricsDisplaySettingsStore.getState().resetToDefaults()
-  const status = await useLocalApiSettingsStore.getState().resetToDefaults()
-  if (!status) {
-    throw new Error('Failed to reset local API settings.')
-  }
-  const phoneRemoteStatus = await usePhoneRemoteSettingsStore.getState().resetToDefaults()
-  if (!phoneRemoteStatus) {
-    throw new Error('Failed to reset phone remote settings.')
-  }
-  return 'Integrations reset (Discord, Scrobbling, Lyrics, Local API, and Phone Remote).'
+  return 'Integrations reset (Discord, Scrobbling, and Lyrics).'
 }
 
 export async function resetDiscordCoverArtCache(): Promise<string> {

@@ -4,7 +4,6 @@ import {
   countConfiguredGlobalInputBindings,
   useInputBindingStore,
 } from '../stores/inputBindingStore'
-import { usePhoneRemoteSettingsStore } from '../stores/phoneRemoteSettingsStore'
 import { useSleepTimerStore } from '../stores/sleepTimerStore'
 import { useUIStore } from '../stores/uiStore'
 import { useJumpToNowPlaying } from './useJumpToNowPlaying'
@@ -30,13 +29,6 @@ export function useTrayControlsBridge(): void {
           const ui = useUIStore.getState()
           ui.setPendingSettingsSection(command.section)
           ui.setActiveView('settings')
-          return
-        }
-        case 'open-phone-sync-conflicts': {
-          const ui = useUIStore.getState()
-          ui.setPendingSettingsSection('integrations')
-          ui.setActiveView('settings')
-          usePhoneRemoteSettingsStore.getState().openSyncConflictResolver()
           return
         }
         case 'start-sleep-timer':
