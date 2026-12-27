@@ -19,6 +19,9 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 async-channel = "2"
 futures-lite = "2"
 mpris-server = "0.9"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
 [build-dependencies]
 slint-build = "1.19"

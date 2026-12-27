@@ -30,7 +30,7 @@ fn find(library: &Library, collection: &Collection, search: &str) -> Vec<Choice>
     // One track stands for its artist or album.
     let mut artists: HashMap<&str, u32> = HashMap::new();
     let mut albums: HashMap<&str, u32> = HashMap::new();
-    for (id, track) in library.tracks().iter().enumerate() {
+    for (id, track) in library.listed().iter().enumerate() {
         artists.entry(&track.artist).or_insert(id as u32);
         albums.entry(&track.album_identity_key).or_insert(id as u32);
     }
@@ -49,7 +49,7 @@ fn find(library: &Library, collection: &Collection, search: &str) -> Vec<Choice>
     ];
     let own = collection.playlists.iter().map(|playlist| (playlist.name.to_lowercase(), List::Own(playlist.id)));
     let lists = best(given.into_iter().map(|(name, list)| (name.to_string(), list)).chain(own), &search, 2);
-    let titles = library.tracks().iter().enumerate().map(|(id, t)| (format!("{} {}", t.title, t.artist).to_lowercase(), id as u32));
+    let titles = library.listed().iter().enumerate().map(|(id, t)| (format!("{} {}", t.title, t.artist).to_lowercase(), id as u32));
     let tracks = best(titles, &search, 5);
     artists
         .into_iter()

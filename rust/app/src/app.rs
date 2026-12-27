@@ -110,7 +110,7 @@ pub struct App {
 thread_local!(static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) });
 
 /// Runs `action` on the window thread, from any thread.
-fn on_ui(action: impl FnOnce(&Rc<App>) + Send + 'static) {
+pub fn on_ui(action: impl FnOnce(&Rc<App>) + Send + 'static) {
     slint::invoke_from_event_loop(move || {
         if let Some(app) = APP.with_borrow(Clone::clone) {
             action(&app);
@@ -642,7 +642,9 @@ impl App {
         });
     }
 
-    fn replace_library(self: &Rc<Self>, library: Library) {
+    fn replace_library(self: &Rc<Self>, mut library: Library) {
+        let guests = self.library.borrow().guests().to_vec();
+        library.welcome(guests);
         let library = Arc::new(library);
         let old = self.library.replace(library.clone());
         let places: HashMap<&str, u32> =
@@ -1396,8 +1398,8 @@ impl App {
         heap::release();
     }
 
-    /// Folders given on the command line join the library; audio files of the library are played.
-    fn open_arguments(self: &Rc<Self>, arguments: Vec<PathBuf>) {
+    /// Folders given on the command line join the library; audio files are played.
+    pub fn open_arguments(self: &Rc<Self>, arguments: Vec<PathBuf>) {
         let folders: Vec<PathBuf> = arguments.iter().filter(|path| path.is_dir()).cloned().collect();
         *self.opening.borrow_mut() =
             arguments.into_iter().filter(|path| path.is_file() && library::is_audio(path)).collect();
@@ -1416,12 +1418,61 @@ impl App {
             return;
         }
         let library = self.library.borrow().clone();
-        let place = |file: &PathBuf| library.tracks().iter().position(|track| std::path::Path::new(&track.path) == file);
-        let ids: Vec<u32> = files.iter().filter_map(place).map(|id| id as u32).collect();
-        if ids.is_empty() {
-            self.notice("This file is not in the library: add its folder in the settings.");
+        let paths: Vec<String> = files.iter().map(|file| file.to_string_lossy().into_owned()).collect();
+        if shelf::find(&library, paths.iter()).len() == paths.len() {
+            return self.play_paths(&paths);
         }
-        self.play_list(ids, Some(0));
+        std::thread::spawn(move || {
+            let known: std::collections::HashSet<&str> = library.tracks().iter().map(|track| track.path.as_str()).collect();
+            let unknown = files.iter().zip(&paths).filter(|(_, path)| !known.contains(path.as_str()));
+            let (mut guests, mut failed) = (Vec::new(), None);
+            for (file, path) in unknown {
+                match library.read_track(file) {
+                    Ok(track) => guests.push(track),
+                    Err(error) => failed = Some(format!("Cannot open {path}: {error}")),
+                }
+            }
+            drop(known);
+            drop(library);
+            on_ui(move |app| {
+                if !guests.is_empty() {
+                    let mut library = Library::clone(&app.library.borrow());
+                    library.welcome(guests);
+                    app.replace_library(library);
+                }
+                if let Some(error) = failed {
+                    app.notice(&error);
+                }
+                app.play_paths(&paths);
+            });
+        });
+    }
+
+    /// Plays these at once, then goes on with the queue.
+    fn play_paths(self: &Rc<Self>, paths: &[String]) {
+        let ids = shelf::find(&self.library.borrow(), paths.iter());
+        if ids.is_empty() {
+            return;
+        }
+        let at = {
+            let mut queue = self.queue.borrow_mut();
+            ids.iter().rev().for_each(|track| queue.insert_next(*track));
+            if queue.tracks.len() == ids.len() { 0 } else { queue.at + 1 }
+        };
+        self.show_queue();
+        self.play_at(at, 0.0, true);
+    }
+
+    /// Brings the window to the front. `token` is the right to do so, given by the desktop.
+    #[cfg(target_os = "linux")]
+    pub fn come_forward(&self, token: Option<&str>) {
+        self.window.window().with_winit_window(|window| {
+            window.set_minimized(false);
+            window.focus_window();
+            if let Some(Err(error)) = token.map(|token| crate::instance::activate(window, token)) {
+                eprintln!("[window] {error}");
+            }
+        });
     }
 
     fn save_collection(&self) {

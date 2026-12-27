@@ -31,6 +31,9 @@ Une infobulle explique chaque bouton quand le pointeur y reste 0,6 seconde.
 
 Au lancement, Astra écrit son entrée de menu dans `~/.local/share/applications/io.github.laksateef.astra.desktop` :
 sous Wayland, la barre des tâches y prend l'icône.
+Cette entrée annonce aussi les fichiers audio qu'Astra sait ouvrir, pour en faire le lecteur par défaut.
+Un fichier ouvert depuis le bureau est joué tout de suite, même hors de la bibliothèque, puis la file continue.
+Si Astra est déjà ouvert, c'est lui qui le joue (`src/instance.rs`).
 
 Favoris, notes, compteurs et listes sont dans `collection.json`, l'historique d'écoute dans
 `history.jsonl`, à côté de la bibliothèque.

@@ -68,16 +68,27 @@ pub struct Track {
     pub modified_at: u64,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 struct Saved {
     folders: Vec<String>,
     tracks: Vec<Track>,
 }
 
+/// The same without the guests.
+#[derive(Serialize)]
+struct Kept<'a> {
+    folders: &'a [String],
+    tracks: &'a [Track],
+}
+
+#[derive(Clone)]
 pub struct Library {
     file: PathBuf,
     art_dir: PathBuf,
     saved: Saved,
+    /// How many of the last tracks were opened from elsewhere: they can be played until Astra
+    /// closes, without joining the library.
+    guests: usize,
 }
 
 fn gain_db(text: Option<&str>) -> Option<f64> {
@@ -193,11 +204,11 @@ impl Library {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        Self { file, art_dir: cache_dir.join("artwork"), saved }
+        Self { file, art_dir: cache_dir.join("artwork"), saved, guests: 0 }
     }
 
     fn save(&self) -> Result<(), String> {
-        let bytes = serde_json::to_vec(&self.saved).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec(&Kept { folders: &self.saved.folders, tracks: self.listed() }).map_err(|e| e.to_string())?;
         fs::create_dir_all(self.file.parent().unwrap()).map_err(|e| e.to_string())?;
         // Write beside the file, then swap: an interrupted save keeps the old library.
         let partial = self.file.with_extension("json.tmp");
@@ -365,8 +376,28 @@ impl Library {
         Ok(json!({ "success": true, "added": added, "updated": updated, "errors": errors, "removed": known.len() }))
     }
 
+    /// The tracks of the library, then the guests.
     pub fn tracks(&self) -> &[Track] {
         &self.saved.tracks
+    }
+
+    /// The tracks of the library alone.
+    pub fn listed(&self) -> &[Track] {
+        &self.saved.tracks[..self.saved.tracks.len() - self.guests]
+    }
+
+    pub fn guests(&self) -> &[Track] {
+        &self.saved.tracks[self.saved.tracks.len() - self.guests..]
+    }
+
+    /// Adds tracks that are not saved. The places of the others stay the same.
+    pub fn welcome(&mut self, tracks: impl IntoIterator<Item = Track>) {
+        for track in tracks {
+            if !self.saved.tracks.iter().any(|known| known.path == track.path) {
+                self.saved.tracks.push(track);
+                self.guests += 1;
+            }
+        }
     }
 
     pub fn folder_paths(&self) -> impl Iterator<Item = &str> {
@@ -384,7 +415,7 @@ impl Library {
 
     fn grouped<'a>(&'a self, key: impl Fn(&'a Track) -> Option<&'a str>) -> BTreeMap<&'a str, Vec<&'a Track>> {
         let mut groups: BTreeMap<&str, Vec<&Track>> = BTreeMap::new();
-        for track in self.tracks() {
+        for track in self.listed() {
             if let Some(name) = key(track) {
                 groups.entry(name).or_default().push(track);
             }
@@ -489,6 +520,20 @@ mod tests {
         let track = track.unwrap();
         assert_eq!((track.title.as_str(), track.artist.as_str(), track.year), ("Good title", UNKNOWN_ARTIST, None));
         assert!((track.duration - 1.04).abs() < 0.1);
+    }
+
+    #[test]
+    fn guests_are_not_saved() {
+        let file = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/test.wma"));
+        let data = std::env::temp_dir().join(format!("astra-guests-{}", std::process::id()));
+        let mut library = Library::open(&data, &data);
+        let guest = library.read_track(file).unwrap();
+        library.welcome([guest.clone(), guest]);
+        assert_eq!((library.tracks().len(), library.listed().len(), library.guests().len()), (1, 0, 1));
+        library.save().unwrap();
+        let saved = Library::open(&data, &data).tracks().len();
+        fs::remove_dir_all(&data).unwrap();
+        assert_eq!(saved, 0);
     }
 
     #[test]

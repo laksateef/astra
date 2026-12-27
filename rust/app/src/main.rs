@@ -3,6 +3,8 @@
 mod app;
 mod art;
 #[cfg(target_os = "linux")]
+mod instance;
+#[cfg(target_os = "linux")]
 mod launcher;
 #[cfg(target_os = "linux")]
 mod media;
@@ -25,6 +27,12 @@ fn user_dir(variable: &str, below_home: &str) -> PathBuf {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     astra_core::heap::limit();
+    let arguments: Vec<PathBuf> = std::env::args_os().skip(1).filter_map(|argument| std::fs::canonicalize(argument).ok()).collect();
+    // Two at once would write over each other's lists and settings.
+    #[cfg(target_os = "linux")]
+    if instance::hand_over(&arguments) {
+        return Ok(());
+    }
     // Drawn on the processor: OpenGL took 147 MB where this takes 37, on a server without a
     // graphics card. SLINT_BACKEND=winit-femtovg brings OpenGL back.
     if std::env::var_os("SLINT_BACKEND").is_none() {
@@ -34,8 +42,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cache_dir = user_dir("XDG_CACHE_HOME", ".cache");
     std::fs::create_dir_all(&data_dir)?;
     #[cfg(target_os = "linux")]
-    launcher::install(&data_dir);
-    let arguments = std::env::args_os().skip(1).filter_map(|argument| std::fs::canonicalize(argument).ok()).collect();
-    app::App::start(data_dir, cache_dir, arguments)?.run()?;
+    let listener = {
+        launcher::install(&data_dir);
+        instance::listen()
+    };
+    let app = app::App::start(data_dir, cache_dir, arguments)?;
+    #[cfg(target_os = "linux")]
+    if let Some(listener) = listener {
+        instance::answer(listener);
+    }
+    app.run()?;
     Ok(())
 }

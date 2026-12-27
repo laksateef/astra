@@ -7,6 +7,11 @@ use std::path::Path;
 pub const ID: &str = "io.github.laksateef.astra";
 const ICON: &[u8] = include_bytes!("../ui/icons/astra.png");
 
+/// The files Astra can open, by the names of the shared list of types and their older ones.
+const TYPES: &str = "audio/flac;audio/x-flac;audio/mpeg;audio/mp3;audio/mp4;audio/x-m4a;audio/aac;audio/ogg;\
+    audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/vnd.wave;audio/x-wav;audio/wav;audio/x-aiff;audio/aiff;\
+    audio/x-ms-wma;audio/x-ape;audio/x-wavpack;";
+
 /// Quotes a path for an `Exec` line. The backslashes are read twice there: as a string of the
 /// file, then as an argument.
 fn quoted(path: &str) -> String {
@@ -24,8 +29,8 @@ fn quoted(path: &str) -> String {
 
 fn entry(program: &str, icon: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Astra\nComment=Music player\nExec={}\nIcon={}\n\
-         Categories=AudioVideo;Audio;Player;\nStartupWMClass={ID}\nTerminal=false\n",
+        "[Desktop Entry]\nType=Application\nName=Astra\nComment=Music player\nExec={} %F\nIcon={}\n\
+         Categories=AudioVideo;Audio;Player;\nStartupWMClass={ID}\nStartupNotify=true\nMimeType={TYPES}\nTerminal=false\n",
         quoted(program),
         icon.replace('\\', "\\\\"),
     )
@@ -63,6 +68,6 @@ mod tests {
     fn quotes_the_path_of_the_program() {
         assert_eq!(quoted("/home/a b/astra"), "\"/home/a b/astra\"");
         assert_eq!(quoted("/100%/$x"), "\"/100%%/\\\\$x\"");
-        assert!(entry("/opt/astra", "/i.png").contains("\nExec=\"/opt/astra\"\nIcon=/i.png\n"));
+        assert!(entry("/opt/astra", "/i.png").contains("\nExec=\"/opt/astra\" %F\nIcon=/i.png\n"));
     }
 }

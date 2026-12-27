@@ -317,7 +317,7 @@ fn matches(track: &Track, needle: &str) -> bool {
 /// Tracks containing `search`, in the chosen order.
 pub fn sorted_tracks(library: &Library, collection: &Collection, search: &str, sort: Sort, descending: bool) -> Vec<u32> {
     let needle = search.trim().to_lowercase();
-    let tracks = library.tracks();
+    let tracks = library.listed();
     let mut ids: Vec<u32> = (0..tracks.len() as u32).filter(|id| matches(&tracks[*id as usize], &needle)).collect();
     let track = |id: &u32| &tracks[*id as usize];
     // Ties keep the order of the library: artist, album, disc, track.
@@ -350,8 +350,9 @@ pub fn find<'a>(library: &Library, paths: impl Iterator<Item = &'a String>) -> V
 /// The lists every library has, then those the listener made.
 pub fn playlists(library: &Library, collection: &Collection, search: &str) -> Vec<Group> {
     let tracks = library.tracks();
+    let listed = library.listed();
     let ranked = |sort, limit| {
-        Rules { sort, descending: true, limit: Some(limit), ..Default::default() }.select(tracks, collection)
+        Rules { sort, descending: true, limit: Some(limit), ..Default::default() }.select(listed, collection)
     };
     let played = |mut ids: Vec<u32>| {
         ids.retain(|id| collection.plays.contains_key(&tracks[*id as usize].path));
@@ -367,7 +368,7 @@ pub fn playlists(library: &Library, collection: &Collection, search: &str) -> Ve
     ];
     for playlist in &collection.playlists {
         let (kind, about, ids) = match &playlist.rules {
-            Some(rules) => (DetailKind::Rules, "Smart playlist", rules.select(tracks, collection)),
+            Some(rules) => (DetailKind::Rules, "Smart playlist", rules.select(listed, collection)),
             None => (DetailKind::Playlist, "Playlist", find(library, playlist.tracks.iter())),
         };
         lists.push((List::Own(playlist.id), kind, &playlist.name, about, ids));
@@ -456,7 +457,7 @@ impl Folder {
 pub fn folder_tree(library: &Library, search: &str, is_open: &dyn Fn(&str) -> bool) -> Vec<Group> {
     let needle = search.trim().to_lowercase();
     let mut roots: Vec<(&str, Folder)> = library.folder_paths().map(|path| (path, Folder::default())).collect();
-    for (id, track) in library.tracks().iter().enumerate() {
+    for (id, track) in library.listed().iter().enumerate() {
         let path = Path::new(&track.path);
         let Some((root, folder)) = roots.iter_mut().find(|(root, _)| path.starts_with(root)) else { continue };
         let inside = path.strip_prefix(&*root).unwrap_or(path).parent().unwrap_or(Path::new(""));
@@ -482,7 +483,7 @@ pub fn folder_tree(library: &Library, search: &str, is_open: &dyn Fn(&str) -> bo
 /// The groups of a tab. A search keeps those whose own name matches, or with a matching track.
 pub fn groups(library: &Library, tab: Tab, search: &str, sort: GroupSort) -> Vec<Group> {
     let needle = search.trim().to_lowercase();
-    let tracks = library.tracks();
+    let tracks = library.listed();
     let mut by_name: BTreeMap<(String, String), Vec<u32>> = BTreeMap::new();
     for (id, track) in tracks.iter().enumerate() {
         let name = match tab {
