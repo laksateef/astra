@@ -15,6 +15,10 @@ const TYPES: &str = "audio/flac;audio/x-flac;audio/mpeg;audio/mp3;audio/mp4;audi
 /// Quotes a path for an `Exec` line. The backslashes are read twice there: as a string of the
 /// file, then as an argument.
 fn quoted(path: &str) -> String {
+    // xdg-mime takes the quotes for a part of the name, and then does not find Astra.
+    if path.chars().all(|letter| letter.is_alphanumeric() || "/._-+".contains(letter)) {
+        return path.into();
+    }
     let mut quoted = String::from("\"");
     for letter in path.chars() {
         match letter {
@@ -66,8 +70,9 @@ mod tests {
 
     #[test]
     fn quotes_the_path_of_the_program() {
+        assert_eq!(quoted("/home/a/astra-native"), "/home/a/astra-native");
         assert_eq!(quoted("/home/a b/astra"), "\"/home/a b/astra\"");
         assert_eq!(quoted("/100%/$x"), "\"/100%%/\\\\$x\"");
-        assert!(entry("/opt/astra", "/i.png").contains("\nExec=\"/opt/astra\" %F\nIcon=/i.png\n"));
+        assert!(entry("/opt/astra", "/i.png").contains("\nExec=/opt/astra %F\nIcon=/i.png\n"));
     }
 }
