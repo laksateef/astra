@@ -122,6 +122,8 @@ export global Shelf {
 
     in property <[TrackRow]> queue;
     in property <int> queue-length;
+    /// The place of the playing track in the queue.
+    in property <int> queue-at;
     in-out property <bool> queue-open;
     in-out property <bool> info-open;
     in property <[string]> playlists;

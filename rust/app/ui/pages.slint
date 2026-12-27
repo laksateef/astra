@@ -134,11 +134,20 @@ export component QueuePanel inherits Rectangle {
             padding-left: 16px;
             spacing: 8px;
             Mono { horizontal-stretch: 1; text: "QUEUE · " + Shelf.queue-length; color: Theme.text; }
+            IconButton {
+                y: 9px;
+                icon: @image-url("icons/locate.svg");
+                label: "Show the playing track in the queue";
+                enabled: Shelf.queue-length > 0;
+                clicked => {
+                    list.content-y = clamp(list.visible-height / 2 - (Shelf.queue-at + 0.5) * 48px, min(0px, list.visible-height - Shelf.queue-length * 48px), 0px);
+                }
+            }
             Button { y: 10px; text: "Save"; hint: "Save the queue as a playlist"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-save(); } }
             Button { y: 10px; text: "Clear"; hint: "Empty the queue"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-clear(); } }
         }
         Rectangle { height: 1px; background: Theme.border; }
-        ListView {
+        list := ListView {
             vertical-stretch: 1;
             for track[index] in Shelf.queue: TrackLine {
                 compact: true;

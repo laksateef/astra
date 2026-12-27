@@ -670,6 +670,7 @@ impl App {
         let queue = self.queue.borrow();
         self.queue_list.show(&self.library.borrow(), queue.tracks.clone());
         self.queue_list.set_playing_place((!queue.tracks.is_empty()).then_some(queue.at));
+        self.window.global::<Shelf>().set_queue_at(queue.at as i32);
         self.tracks.set_playing(queue.current());
         self.window.global::<Shelf>().set_queue_length(queue.tracks.len() as i32);
         self.changed.set(true);
@@ -1163,6 +1164,7 @@ impl App {
         self.show_look();
         self.tracks.set_playing(current);
         self.queue_list.set_playing_place(current.map(|_| self.queue.borrow().at));
+        self.window.global::<Shelf>().set_queue_at(self.queue.borrow().at as i32);
         self.changed.set(true);
 
         #[cfg(target_os = "linux")]
