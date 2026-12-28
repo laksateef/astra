@@ -46,7 +46,7 @@ sous Linux (KDE Wayland), le 28 décembre 2026.
 
 </details>
 
-<sub>Captures de la version 0.2.0. Les albums et les artistes sont inventés.</sub>
+<sub>Captures de la version 0.2.1. Les albums et les artistes sont inventés.</sub>
 
 ## Fonctions
 
