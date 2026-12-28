@@ -46,7 +46,7 @@ on Linux (KDE Wayland), on December 28, 2026.
 
 </details>
 
-<sub>Screenshots of version 0.2.0. The albums and artists are made up.</sub>
+<sub>Screenshots of version 0.2.1. The albums and artists are made up.</sub>
 
 ## Features
 
