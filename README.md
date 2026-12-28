@@ -1,152 +1,123 @@
-# Astra Light
+<div align="center">
 
-A desktop music player for people who still have a music library. This is a trimmed-down fork of [Astra](https://github.com/Boof2015/astra) focused on local playback. <a href="https://repology.org/project/astra-music/versions">
-    <img src="https://repology.org/badge/vertical-allrepos/astra-music.svg" alt="Packaging status" align="right">
-</a>
+<img src="resources/icon.png" width="112" alt="Logo d'Astra light">
 
-![code size](https://img.shields.io/github/languages/code-size/Boof2015/astra)
-![GitHub Release](https://img.shields.io/github/v/release/Boof2015/astra?include_prereleases)
-![GitHub License](https://img.shields.io/github/license/Boof2015/astra)
-![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/Boof2015/astra/main.yml)
-![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/boof2015/astra/total)
-![WinGet Package Version](https://img.shields.io/winget/v/Boof2015.Astra)
+# Astra light
 
+**Un lecteur de musique léger pour ceux qui ont encore leurs fichiers.**
 
-Astra plays your local music - FLACs, MP3s, whatever your collection looks like. It has a native C++ DSP engine, a parametric EQ, Dolby Atmos decoding, and a UI that adapts to your music. No telemetry, no accounts, no streaming.
+Écrit en Rust, sans navigateur embarqué. Pas de compte, pas de publicité, pas de télémétrie.
 
-Compared with the original, this version leaves out Parallax multi-room playback, the phone remote and companion API, the visualizers and their pop-out windows, the home page, scrobbling, Discord Rich Presence, track share images, controller support, settings transfer between machines, the update alert, and the macOS notch player.
+![Rust](https://img.shields.io/badge/Rust-natif-38bdf8?logo=rust&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-Wayland%20et%20X11-38bdf8?logo=linux&logoColor=white)
+![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-38bdf8)
 
-## Playback
+[Fonctions](#fonctions) · [Installation](#installation) · [Limites](#limites-actuelles) · [Origine](#origine)
 
-Gapless playback with pre-buffering so albums flow the way they were intended. Supports MP3, FLAC, WAV, OGG, AAC, M4A, OPUS, WMA, AIFF, ALAC, APE, and WavPack natively, with an FFmpeg fallback for anything else.
+</div>
 
-Bit-perfect output bypasses the OS mixer for direct hardware delivery — WASAPI Exclusive on Windows, CoreAudio HAL on macOS, and ALSA hw on Linux.
+![Les albums de la bibliothèque et la file d'attente](assets/captures/albums.png)
 
-## Spatial Audio
+Astra light est une version allégée d'[Astra](https://github.com/Boof2015/astra), refaite en natif.
+Tu lui donnes un dossier de musique, il s'occupe du reste.
 
-Astra is the first general purpose desktop music library player with native IAMF/Eclipsa Audio playback.
+**Environ 65 Mo de mémoire en lecture**, avec une bibliothèque de 13 000 morceaux, et autour de 1 % d'un cœur
+de processeur (mesuré sous Linux, KDE Wayland, le 26 décembre 2026).
 
-Astra treats Eclipsa Audio and IAMF as first-class local music formats. IAMF tracks are identified in the library, expose their rendered channel layout, and can be browsed, searched, queued, and played like any other track.
+## Aperçu
 
-Decoding and rendering are performed locally through the Astra Spatial Engine. Channel-based and scene-based content can be rendered binaurally for headphones, delivered directly to multichannel hardware, or adapted to the available output layout. No Eclipsa-certified playback hardware is required.
+| Plein écran et paroles synchronisées | Liste des morceaux |
+|:---:|:---:|
+| ![Plein écran avec la pochette, la forme d'onde et les paroles](assets/captures/plein-ecran.png) | ![Liste des morceaux avec notes et favoris](assets/captures/morceaux.png) |
 
-Dolby Atmos multichannel decoding is also supported without Atmos-compatible hardware.
+<details>
+<summary>Statistiques d'écoute</summary>
 
-Astra provides per-channel inspection and remapping, output delay calibration, and a Virtual Speaker Room for placing virtual speakers in 3D space. Drag them around the listener, add height/elevation, and hear the binaural render update live as you move them.
+![Statistiques d'écoute sur 30 jours](assets/captures/statistiques.png)
 
-## Equalizer
+</details>
 
-Up to 20 fully parametric bands, a live frequency response graph with spectrum overlay, and built-in presets. Save your own, or import AutoEQ headphone calibration profiles directly.
+<sub>Les albums et les artistes des captures sont inventés.</sub>
 
-![Astra equalizer](assets/EQ.png)
+## Fonctions
 
-## Library
+**Lecture**
+- FLAC, MP3, AAC, M4A, OGG, Opus, WAV, AIFF, WMA, APE et WavPack
+- Enchaînement des morceaux sans blanc
+- Volume égalisé par morceau ou par album (ReplayGain ou mesure du fichier) et limiteur
+- Audio spatial au casque
 
-Point Astra at your music folders and it handles metadata extraction, album artwork, and a searchable library you can browse by artist, album, or track. Reads ID3v2.4 and Vorbis Comments, parses multiartist tags properly, supports custom artist images, and scans `.lrc` files by filename. Favorites and recently played are tracked automatically, and the built-in metadata editor lets you fix tags without leaving the player. A Quick Launch palette and full keyboard shortcuts get you anywhere without touching the mouse.
+**Bibliothèque**
+- Vues par morceaux, albums, artistes, genres, années et dossiers
+- Favoris, notes sur 5 étoiles et statistiques d'écoute
+- Listes de lecture, listes intelligentes à règles, import et export M3U
+- Modification des tags et des pochettes
+- Recherche de n'importe quoi avec <kbd>Ctrl</kbd>+<kbd>K</kbd>
 
-### Astra Resolve
+**Interface**
+- Forme d'onde du morceau à la place de la barre de lecture
+- Plein écran, mini-lecteur et paroles synchronisées, dans la fenêtre ou à part
+- Sept thèmes, avec une couleur au choix ou tirée de la pochette
+- Raccourcis clavier modifiables
 
-Many music files store every performer in one plain-text Artist field. Splitting that field on commas or ampersands makes collaborations clickable, but it also breaks names like `Tyler, the Creator` and `Earth, Wind & Fire`. Treating the whole field as one name avoids that problem, but turns every collaboration into a single fake artist.
+**Bureau Linux**
+- Touches multimédias et contrôle depuis le bureau (MPRIS)
+- Peut devenir le lecteur audio par défaut
 
-Astra Resolve uses the rest of the library to tell the difference. Clear single-artist credits, such as `Ado` or `Sheeno Mirin`, structured multi-artist tags, and repeated naming patterns help it decide where one artist ends and another begins. Collaborators get separate artist links while established names stay intact.
+La recherche de paroles en ligne (XLRCDB et LRCLIB) est désactivée au départ. Sans elle, Astra light ne se connecte à rien.
 
-Resolve also uses artwork, dates, and track numbering to keep albums together when their Album Artist tags are incomplete. Everything happens locally: Astra doesn't rewrite music files or query external metadata, and uncertain album matches stay separate.
+L'interface est en anglais.
 
-## Audio Settings
+## Installation
 
-Output device selection, loudness normalization with ReplayGain support, per-channel remapping for multichannel setups, and delay calibration for wireless or Bluetooth speakers.
-
-## Interface
-
-The seek bar renders the actual waveform of the current track. Fullscreen mode puts the album art front and center.
-
-The mini player keeps controls accessible when you want Astra out of the way.
-
-There's also synced lyrics with auto-scroll, pulled automatically from embedded lyrics, an .lrc file, or from LRCLIB. The lyrics panel pops out into its own window if you want it somewhere else.
-
-![Astra lyrics](assets/Lyrics.png)
-
-## Integrations
-
-Everything that touches the network is optional and off by default.
-
-- **Self-hosted media servers** - Jellyfin, plus any Subsonic-compatible server (Navidrome, Airsonic, Gonic, Funkwhale, etc.)
-
-## Experimental
-
-Opt-in experimental features that may get changed or removed based on feedback:
-
-- **Library integrity scanner** - find broken files, missing metadata, and quality issues across your library
-- **Graph visualization** - see connections between artists in your library
-- **Ambient stereo-to-multichannel upmix** - fills the rear channels on multichannel setups when you're playing stereo files
-- **5×5 grid activity indicator** - shows what Astra is doing in the background
-
-## Download
-
-The packages below are the original, full version of Astra. To get the light version, build it from source (see below).
-
-Prebuilt binaries for Windows, macOS, and Linux are available on the [Releases](https://github.com/Boof2015/astra/releases) page.
-
-Officially available on the [AUR](https://aur.archlinux.org/packages/astra-music-bin) (`astra-music-bin`).
-
-Windows users can also `winget install Boof2015.Astra`
-
-### Community maintained packages
-
-These packages are maintained by third parties and are not built, audited, or officially supported by the Astra project. Packaging, signing, updates, and distribution are handled by their respective maintainers.
-
-> Packaging Astra? See [Native audio module — packaging & troubleshooting](docs/native-module.md) for how `visualizer_dsp.node` must be built and placed. If it's missing, bit-perfect output is unavailable.
-
-- [AUR](https://aur.archlinux.org/packages/astra-music-git) - community maintained AUR source package
-- [TerraPKG](https://terrapkg.com/) - community maintained Fedora/RPM package
-
-## Building from Source
-
-**Prerequisites:** Node.js 18+, npm, and a C++ compiler toolchain.
-
-| Platform | Toolchain |
-|----------|-----------|
-| macOS | Xcode Command Line Tools |
-| Windows | Visual Studio Build Tools |
-| Linux | `build-essential`, `python3`, `libasound2-dev` |
+Il n'y a pas encore de paquet prêt à installer : il faut compiler, avec [Rust](https://rustup.rs) et quelques bibliothèques.
 
 ```bash
-git clone https://github.com/laksateef/astra.git
-cd astra
-npm install
-```
+# Arch, CachyOS
+sudo pacman -S --needed base-devel alsa-lib fontconfig
 
-The `postinstall` script compiles the native C++ audio module for your platform. For details on how this module is built, bundled, and troubleshot (including for packaging Astra yourself), see [docs/native-module.md](docs/native-module.md).
+# Debian, Ubuntu
+sudo apt install build-essential pkg-config libasound2-dev libfontconfig-dev
+```
 
 ```bash
-npm run dev              # Development
-npm run build            # Build application assets
-npm run dist             # Package for current platform
-npm run dist:mac         # macOS (DMG + ZIP)
-npm run dist:win         # Windows (NSIS + Portable)
-npm run dist:linux       # Linux (AppImage + DEB + RPM + tarball)
+git clone https://github.com/laksateef/astra-light.git
+cd astra-light/rust
+cargo build --release -p astra-native
+target/release/astra-native ~/Musique
 ```
 
-## Documentation
+Le dossier indiqué rejoint la bibliothèque. Au premier lancement, Astra light s'ajoute aussi au menu des applications :
+garde donc le programme au même endroit ensuite.
 
-For detailed technical documentation, see the [Wiki](https://github.com/Boof2015/astra/wiki).
+## Limites actuelles
 
-## Support
+- Testé seulement sous Linux ; Windows et macOS n'ont pas été essayés
+- Le son 5.1 est réduit en stéréo ou placé autour du casque
+- Pas de lecture depuis Jellyfin, Subsonic ou Navidrome
+- Pas de Dolby Atmos ni d'IAMF
 
-If you find Astra useful and want to support a broke college student, consider supporting development:
+La liste complète et les détails techniques sont dans [rust/README.md](rust/README.md).
 
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/boof2015)
+## Dans ce dépôt
 
-## License
+| Dossier | Contenu |
+|---|---|
+| [`rust/`](rust) | **Astra light**, la version décrite ici |
+| [`src/`](src), [`native/`](native) | L'ancienne version allégée sous Electron, avec égaliseur, Jellyfin et Subsonic (`npm install`, puis `npm run dev`) |
+| [`tauri/`](tauri) | Un prototype intermédiaire, gardé pour référence |
 
-This project is licensed under the [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.html). See [LICENSE](LICENSE) for the full text.
+## Origine
 
-## Star History
+Astra light est un dérivé non officiel d'[Astra](https://github.com/Boof2015/astra), créé par
+[Boof2015](https://github.com/Boof2015). Pour la version complète, avec visualiseurs, écoute synchronisée sur plusieurs machines,
+scrobbling et paquets Windows, macOS et Linux, va voir le projet d'origine. Tu peux aussi
+[soutenir son auteur](https://ko-fi.com/boof2015).
 
-<a href="https://www.star-history.com/?type=date&legend=top-left&repos=Boof2015%2Fastra">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Boof2015/astra&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Boof2015/astra&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Boof2015/astra&type=date&legend=top-left" />
- </picture>
-</a>
+Astra light n'est pas suivi par l'auteur d'Astra : merci de ne pas lui signaler les problèmes de cette version.
+
+## Licence
+
+[GPL-3.0](LICENSE), comme Astra. L'interface utilise [Slint](https://slint.dev), et l'audio spatial les mesures
+[SADIE II](resources/hrtf/ATTRIBUTION.md) de l'université de York.
+Les autres composants sont listés dans [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
