@@ -8,11 +8,16 @@
 | Fedora, openSUSE | `.rpm` |
 | Arch, CachyOS, Manjaro, EndeavourOS | `.pkg.tar.zst` |
 | Autre Linux récent | `.AppImage` (à rendre exécutable) ou `.tar.gz` |
-| Windows 10 et 11, 64 bits | `windows-x86_64.zip` |
+| Windows 64 bits, non essayé sur un vrai PC | `windows-x86_64.zip` |
 
 Tous sont pour les processeurs Intel et AMD 64 bits.
 
-**Windows** : l'adaptation est toute récente. Il manque les touches multimédias et la mesure de la mémoire.
+> [!WARNING]
+> **Windows : jamais essayé sur un vrai PC.** Seul un essai automatique a été fait, sur une machine Windows Server dans le cloud :
+> le programme démarre, ouvre sa fenêtre, accepte un dossier de musique, et ses tests automatiques passent.
+> Le son, l'aspect de la fenêtre et l'usage sous Windows 10 ou 11 n'ont pas été vérifiés.
+
+Sous Windows, il manque les touches multimédias et la mesure de la mémoire.
 Le programme n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 
 ---
@@ -20,8 +25,14 @@ Le programme n'est pas signé : Windows peut afficher un avertissement au premie
 > **Vibe coded project**: written by an AI (Claude), directed by laksateef.
 
 Take the `.deb` for Debian, Ubuntu and Mint, the `.rpm` for Fedora and openSUSE, the `.pkg.tar.zst` for Arch and CachyOS,
-the `.AppImage` or `.tar.gz` for any other recent Linux, and the `.zip` for Windows 10 and 11. All are for 64-bit Intel and AMD processors.
-The Windows version is very new: no media keys, no memory meter, and it is not signed, so Windows may show a warning.
+the `.AppImage` or `.tar.gz` for any other recent Linux, and the `.zip` for Windows. All are for 64-bit Intel and AMD processors.
+
+> [!WARNING]
+> **Windows: never tried on a real PC.** It only had an automatic trial, on a Windows Server machine in the cloud:
+> the program starts, opens its window, accepts a music folder, and its automated tests pass.
+> Sound, the look of the window and use on Windows 10 or 11 have not been checked.
+
+On Windows there are no media keys and no memory meter. The program is not signed, so Windows may show a warning.
 
 ---
 

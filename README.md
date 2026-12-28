@@ -12,7 +12,7 @@
 
 ![Rust](https://img.shields.io/badge/Rust-natif-38bdf8?logo=rust&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-Wayland%20et%20X11-38bdf8?logo=linux&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-10%20et%2011-38bdf8)
+![Windows](https://img.shields.io/badge/Windows-non%20essay%C3%A9%20sur%20PC-f59e0b)
 ![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-38bdf8)
 
 [Fonctions](#fonctions) · [Installation](#installation) · [Limites](#limites-actuelles) · [Origine](#origine)
@@ -87,7 +87,12 @@ Télécharge le fichier de ton système dans la **[dernière version](https://gi
 | openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./astra-light-*.rpm` |
 | Arch, CachyOS, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U astra-light-*.pkg.tar.zst` |
 | Autre Linux récent | `.AppImage` | `chmod +x astra-light-*.AppImage`, puis double-clic |
-| Windows 10 et 11 | `.zip` | extraire le dossier, puis lancer `astra-light.exe` |
+| Windows 64 bits, non essayé sur un vrai PC | `.zip` | extraire le dossier, puis lancer `astra-light.exe` |
+
+> [!WARNING]
+> **Windows : jamais essayé sur un vrai PC.** Seul un essai automatique a été fait, sur une machine Windows Server dans le cloud :
+> le programme démarre, ouvre sa fenêtre, accepte un dossier de musique, et ses tests automatiques passent.
+> Le son, l'aspect de la fenêtre et l'usage sous Windows 10 ou 11 n'ont pas été vérifiés.
 
 Le programme Windows n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 
@@ -115,7 +120,7 @@ garde donc le programme au même endroit ensuite.
 
 ## Limites actuelles
 
-- Windows : version toute récente, sans touches multimédias ni mesure de la mémoire. macOS n'a pas été essayé
+- Windows : jamais essayé sur un vrai PC (voir [Installation](#installation)), sans touches multimédias ni mesure de la mémoire. macOS n'a pas été essayé
 - Le son 5.1 est réduit en stéréo ou placé autour du casque
 - Pas de lecture depuis Jellyfin, Subsonic ou Navidrome
 - Pas de Dolby Atmos ni d'IAMF

@@ -12,7 +12,7 @@ Written in Rust, with no embedded browser. No account, no ads, no telemetry.
 
 ![Rust](https://img.shields.io/badge/Rust-native-38bdf8?logo=rust&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-Wayland%20and%20X11-38bdf8?logo=linux&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-10%20and%2011-38bdf8)
+![Windows](https://img.shields.io/badge/Windows-not%20tried%20on%20a%20PC-f59e0b)
 ![GPL-3.0 license](https://img.shields.io/badge/license-GPL--3.0-38bdf8)
 
 [Features](#features) · [Installation](#installation) · [Limits](#current-limits) · [Origin](#origin)
@@ -85,7 +85,12 @@ Download the file for your system from the **[latest release](https://github.com
 | openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./astra-light-*.rpm` |
 | Arch, CachyOS, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U astra-light-*.pkg.tar.zst` |
 | Any other recent Linux | `.AppImage` | `chmod +x astra-light-*.AppImage`, then double-click |
-| Windows 10 and 11 | `.zip` | extract the folder, then start `astra-light.exe` |
+| 64-bit Windows, not tried on a real PC | `.zip` | extract the folder, then start `astra-light.exe` |
+
+> [!WARNING]
+> **Windows: never tried on a real PC.** It only had an automatic trial, on a Windows Server machine in the cloud:
+> the program starts, opens its window, accepts a music folder, and its automated tests pass.
+> Sound, the look of the window and use on Windows 10 or 11 have not been checked.
 
 The Windows program is not signed: Windows may show a warning on first launch.
 
@@ -113,7 +118,7 @@ so keep the program in the same place afterwards.
 
 ## Current limits
 
-- Windows: very new version, without media keys or the memory meter. macOS has not been tried
+- Windows: never tried on a real PC (see [Installation](#installation)), without media keys or the memory meter. macOS has not been tried
 - 5.1 sound is mixed down to stereo or placed around the headphones
 - No playback from Jellyfin, Subsonic or Navidrome
 - No Dolby Atmos or IAMF
