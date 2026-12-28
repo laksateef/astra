@@ -132,7 +132,7 @@ garde donc le programme au même endroit ensuite.
 
 ## Limites actuelles
 
-- Pas encore essayé avec un vrai Discord ni de vraies enceintes 5.1 ou 7.1, seulement avec des simulations
+- 5.1 essayé sous Linux avec une Creative Sound Blaster AE-5 Plus et des enceintes Logitech Z5500 ; 7.1 et Discord essayés seulement avec des simulations
 - Windows : jamais essayé sur un vrai PC (voir [Installation](#installation)), sans touches multimédias ni mesure de la mémoire. macOS n'a pas été essayé
 - Pas de lecture depuis Jellyfin, Subsonic ou Navidrome
 - Pas de Dolby Atmos ni d'IAMF

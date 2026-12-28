@@ -130,7 +130,7 @@ so keep the program in the same place afterwards.
 
 ## Current limits
 
-- Not tried yet with a real Discord or real 5.1 or 7.1 speakers, only with simulations
+- 5.1 tried on Linux with a Creative Sound Blaster AE-5 Plus and Logitech Z5500 speakers; 7.1 and Discord only tried with simulations
 - Windows: never tried on a real PC (see [Installation](#installation)), without media keys or the memory meter. macOS has not been tried
 - No playback from Jellyfin, Subsonic or Navidrome
 - No Dolby Atmos or IAMF

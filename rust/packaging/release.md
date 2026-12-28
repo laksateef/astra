@@ -10,7 +10,9 @@
 - Corrigé : la croix qui ne fermait plus la fenêtre sous Linux (Wayland), les fichiers AAC 5.1 qui ne se lisaient pas,
   le plein écran et la taille de la fenêtre sous Windows
 
-**Pas encore essayé** : un vrai Discord (seulement un faux) et de vraies enceintes 5.1 ou 7.1 (seulement une sortie simulée).
+**Essayé sur du vrai matériel** : le 5.1 sous Linux, avec une Creative Sound Blaster AE-5 Plus et des enceintes Logitech Z5500.
+
+**Pas encore essayé** : un vrai Discord (seulement un faux) et de vraies enceintes 7.1 (seulement une sortie simulée).
 
 ## Quel fichier prendre ?
 
@@ -38,8 +40,9 @@ Le programme n'est pas signé : Windows peut afficher un avertissement au premie
 
 **New in 0.2.0**: interface redone to look like the original Astra, 5.1 and 7.1 on every speaker, the equalizer is back, the playing track
 on Discord (Settings > Integrations, off by default), covers in the queue. Fixed: the close button on Linux (Wayland), 5.1 AAC files,
-full screen and window size on Windows. **Not tried yet**: a real Discord (only a fake one)
-and real 5.1 or 7.1 speakers (only a simulated output).
+full screen and window size on Windows. **Tried on real hardware**: 5.1 on Linux,
+with a Creative Sound Blaster AE-5 Plus and Logitech Z5500 speakers. **Not tried yet**: a real Discord (only a fake one)
+and real 7.1 speakers (only a simulated output).
 
 Take the `.deb` for Debian, Ubuntu and Mint, the `.rpm` for Fedora and openSUSE, the `.pkg.tar.zst` for Arch and CachyOS,
 the `.AppImage` or `.tar.gz` for any other recent Linux, and the `.zip` for Windows. All are for 64-bit Intel and AMD processors.
