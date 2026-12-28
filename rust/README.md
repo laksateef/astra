@@ -4,7 +4,6 @@ Astra light entièrement en Rust, sans Electron ni vue web.
 
 - `core/` : lecture au fil de l'eau, limiteur, audio spatial (`spatial.rs`), Opus, WMA, APE et WavPack, bibliothèque, favoris et listes de lecture
   (`collection.rs`), écriture des tags, paroles, mesure de la mémoire.
-  Le prototype Tauri (`../tauri`) l'utilise aussi.
 - `app/` : l'interface, avec [Slint](https://slint.dev) (utilisé sous licence GPL-3.0).
   - `ui/*.slint` : ce qui est affiché. `state.slint` liste ce que Rust fournit et ce qu'on lui demande.
   - `src/app.rs` : relie l'interface à la lecture et à la bibliothèque.
@@ -20,7 +19,8 @@ Astra light entièrement en Rust, sans Electron ni vue web.
     target/release/astra-native ~/Musique
 
 Un dossier en argument rejoint la bibliothèque ; un fichier de la bibliothèque est lu aussitôt.
-La bibliothèque et les pochettes sont celles du prototype Tauri. Pour essayer une modification,
+La bibliothèque et les pochettes sont dans les dossiers `io.github.laksateef.astra-tauri`, nom gardé de l'ancien prototype
+pour ne pas perdre les données existantes. Pour essayer une modification,
 `--profile fast` évite l'optimisation finale. Tests : `cargo test`.
 
 L'affichage est dessiné par le processeur, qui demande bien moins de mémoire que la carte

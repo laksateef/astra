@@ -105,11 +105,8 @@ The full list and the technical details are in [rust/README.md](rust/README.md) 
 
 ## In this repository
 
-| Folder | Content |
-|---|---|
-| [`rust/`](rust) | **Astra light**, the version described here |
-| [`src/`](src), [`native/`](native) | The earlier light version built on Electron, with an equalizer, Jellyfin and Subsonic (`npm install`, then `npm run dev`) |
-| [`tauri/`](tauri) | An intermediate prototype, kept for reference |
+The code is in [`rust/`](rust). The earlier versions, built on Electron and then Tauri, have been removed;
+they can still be read in [the history](https://github.com/laksateef/astra-light/tree/1ada73b).
 
 ## Origin
 
@@ -127,5 +124,4 @@ the original notices and access to the source code. There is no warranty.
 
 Astra light is a modified version of Astra (© Boof2015 and contributors), modified since December 26, 2026.
 The full notices are in [NOTICE.md](NOTICE.md), and the licenses of the components in
-[rust/THIRD_PARTY_LICENSES.txt](rust/THIRD_PARTY_LICENSES.txt) (native version) and
-[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) (Electron version).
+[rust/THIRD_PARTY_LICENSES.txt](rust/THIRD_PARTY_LICENSES.txt).

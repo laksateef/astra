@@ -1,5 +1,5 @@
-//! The part of Astra light that does not depend on how it is displayed. Used by the native
-//! application (rust/app) and by the Tauri prototype (tauri/src-tauri).
+//! The part of Astra light that does not depend on how it is displayed. Used by the
+//! application (rust/app).
 
 pub mod collection;
 pub mod dsp;

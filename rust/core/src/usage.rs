@@ -64,7 +64,7 @@ impl Meter {
         let (seconds, now) = (ticks as f64 / 100.0, std::time::Instant::now());
         let previous = self.0.lock().unwrap().replace((seconds, now));
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
-        // Share of the whole processor, like the Electron version.
+        // Share of the whole processor.
         let cpu = previous.map_or(0.0, |(before, at)| {
             (seconds - before).max(0.0) / now.duration_since(at).as_secs_f64().max(0.001) / cores * 100.0
         });

@@ -1,4 +1,4 @@
-//! Themes and accent color. The themes are those of Astra (src/renderer/stores/themeStore.ts).
+//! Themes and accent color. The themes are those of Astra.
 
 use std::rc::Rc;
 
