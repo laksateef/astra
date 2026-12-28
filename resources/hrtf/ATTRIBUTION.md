@@ -16,7 +16,7 @@ of the head-related responses used by the spatial audio.
 The complete license is included in `LICENSE.SADIE-II.txt`. Astra has not
 modified the supplied SOFA file.
 
-## Modified data in Astra light
+## Modified data in Astra lite
 
 `rust/core/assets/hrtf.bin`, compiled into the program, is derived from
 `sadie-ii-d1-ku100.sofa` (SADIE II, Apache License 2.0). It was modified in

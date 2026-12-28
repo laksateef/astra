@@ -1,21 +1,24 @@
 # The .deb, .rpm and Arch packages, made by linux.sh with https://nfpm.goreleaser.com
-name: astra-light
+name: astra-lite
 arch: amd64
 version: ${VERSION}
 release: "1"
 section: sound
 maintainer: laksateef <laksateef@users.noreply.github.com>
-homepage: https://github.com/laksateef/astra-light
+homepage: https://github.com/laksateef/astra-lite
 license: GPL-3.0-only
+# The name of the package up to 0.2.0: installing this one takes its place.
+replaces: [astra-light]
+conflicts: [astra-light]
 description: |
   Light music player for local files
   Unofficial, modified version of Astra. Vibe coded: written by an AI (Claude),
   directed by laksateef.
 
 contents:
-  - src: ${STAGE}/astra-light
+  - src: ${STAGE}/astra-lite
     expand: true
-    dst: /usr/bin/astra-light
+    dst: /usr/bin/astra-lite
     file_info: { mode: 0755 }
   - src: packaging/io.github.laksateef.astra.desktop
     dst: /usr/share/applications/io.github.laksateef.astra.desktop
@@ -25,10 +28,10 @@ contents:
     file_info: { mode: 0644 }
   - src: ${STAGE}/notices/
     expand: true
-    dst: /usr/share/licenses/astra-light/
+    dst: /usr/share/licenses/astra-lite/
     type: tree
   - src: ../NOTICE.md
-    dst: /usr/share/doc/astra-light/copyright
+    dst: /usr/share/doc/astra-lite/copyright
     file_info: { mode: 0644 }
     packager: deb
 

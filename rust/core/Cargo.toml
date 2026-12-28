@@ -1,7 +1,7 @@
 [package]
 name = "astra-core"
 version = "0.1.0"
-description = "Playback, library, lyrics and usage meters of Astra light"
+description = "Playback, library, lyrics and usage meters of Astra lite"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false

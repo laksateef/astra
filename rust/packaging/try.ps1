@@ -1,11 +1,11 @@
 # Starts the Windows program, checks that it opens its window and stays open, and takes a picture of the screen.
 $ErrorActionPreference = "Stop"
-$program = (Get-ChildItem "astra-light-*/astra-light.exe").FullName
+$program = (Get-ChildItem "astra-lite-*/astra-lite.exe").FullName
 $first = Start-Process $program -PassThru -RedirectStandardError first.log
 $null = $first.Handle
 Start-Sleep 10
 $first.Refresh()
-if ($first.HasExited) { throw "Astra light stopped, code $($first.ExitCode)" }
+if ($first.HasExited) { throw "Astra lite stopped, code $($first.ExitCode)" }
 if ($first.MainWindowTitle -ne "Astra") { throw "No window: '$($first.MainWindowTitle)'" }
 
 # A second one hands over its files to the first and stops.
@@ -34,5 +34,5 @@ $picture = New-Object System.Drawing.Bitmap $area.Width, $area.Height
 [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
 $picture.Save("$PWD\screen.png")
 $first.Refresh()
-if ($first.HasExited) { throw "Astra light stopped, code $($first.ExitCode)" }
+if ($first.HasExited) { throw "Astra lite stopped, code $($first.ExitCode)" }
 Stop-Process $first

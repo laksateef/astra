@@ -2,9 +2,9 @@
 
 [Français](README.md) · **English**
 
-<img src="resources/icon.png" width="112" alt="Astra light logo">
+<img src="resources/icon.png" width="112" alt="Astra lite logo">
 
-# Astra light
+# Astra lite
 
 **A light music player for people who still have their files.**
 
@@ -21,11 +21,11 @@ Written in Rust, with no embedded browser. No account, no ads, no telemetry.
 
 ![The albums of the library and the queue](assets/captures/albums.png)
 
-Astra light is a trimmed-down version of [Astra](https://github.com/Boof2015/astra), rebuilt as a native application with
+Astra lite is a trimmed-down version of [Astra](https://github.com/Boof2015/astra), rebuilt as a native application with
 an interface close to the original. Give it a music folder and it takes care of the rest.
 
 > [!NOTE]
-> **This project is vibe coded.** The light version and the Rust version were written by an AI (Claude), directed by
+> **This project is vibe coded.** The lite version and the Rust version were written by an AI (Claude), directed by
 > [laksateef](https://github.com/laksateef). The code taken from Astra comes from its original author.
 
 **About 65 MB of memory**, with a library of 13,000 tracks: measured with version 0.2.0 open and nothing playing,
@@ -80,25 +80,25 @@ on Linux (KDE Wayland), on December 28, 2026.
 - The track you are listening to on your profile (Rich Presence), with its cover if you want
 
 Online lyrics lookup (XLRCDB and LRCLIB), Discord presence and its cover art search (iTunes, MusicBrainz) are off by
-default. Without them, Astra light connects to nothing.
+default. Without them, Astra lite connects to nothing.
 
 ## Installation
 
-Download the file for your system from the **[latest release](https://github.com/laksateef/astra-light/releases/latest)**
+Download the file for your system from the **[latest release](https://github.com/laksateef/astra-lite/releases/latest)**
 (64-bit Intel and AMD processors):
 
 | System | File | Installation |
 |---|---|---|
-| Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `.deb` | `sudo apt install ./astra-light_*.deb` |
-| Fedora | `.rpm` | `sudo dnf install ./astra-light-*.rpm` |
-| openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./astra-light-*.rpm` |
-| Arch, CachyOS, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U astra-light-*.pkg.tar.zst` |
-| Any other recent Linux | `.AppImage` | `chmod +x astra-light-*.AppImage`, then double-click |
-| 64-bit Windows, not tried on a real PC | `.zip` | extract the folder, then start `astra-light.exe` |
+| Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `.deb` | `sudo apt install ./astra-lite_*.deb` |
+| Fedora | `.rpm` | `sudo dnf install ./astra-lite-*.rpm` |
+| openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./astra-lite-*.rpm` |
+| Arch, CachyOS, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U astra-lite-*.pkg.tar.zst` |
+| Any other recent Linux | `.AppImage` | `chmod +x astra-lite-*.AppImage`, then double-click |
+| 64-bit Windows, not tried on a real PC | `.zip` | extract the folder, then start `astra-lite.exe` |
 
 > [!WARNING]
 > **Windows: never tried on a real PC.** Version 0.1.0 was tried in a Windows 11 virtual machine: starting, adding music and sound.
-> Version 0.2.0 only went through the automatic trial, on a Windows Server machine in the cloud: it starts, opens its window
+> Versions 0.2.0 and 0.2.1 only went through the automatic trial, on a Windows Server machine in the cloud: it starts, opens its window
 > and accepts a music folder. Its new interface, 5.1 and Discord have not been tried on Windows.
 
 The Windows program is not signed: Windows may show a warning on first launch.
@@ -116,8 +116,8 @@ sudo apt install build-essential pkg-config libasound2-dev libfontconfig-dev
 ```
 
 ```bash
-git clone https://github.com/laksateef/astra-light.git
-cd astra-light/rust
+git clone https://github.com/laksateef/astra-lite.git
+cd astra-lite/rust
 cargo build --release -p astra-native
 target/release/astra-native ~/Music
 ```
@@ -125,7 +125,7 @@ target/release/astra-native ~/Music
 On Linux with KDE, `npm ci` then `npm run compile` (at the repository root, Node 20 or newer) runs the same build
 with a ring that fills up next to the clock, then shows a notification at the end.
 
-The folder you give is added to the library. On first launch, Astra light also adds itself to the application menu,
+The folder you give is added to the library. On first launch, Astra lite also adds itself to the application menu,
 so keep the program in the same place afterwards.
 
 ## Current limits
@@ -140,11 +140,11 @@ The full list and the technical details are in [rust/README.md](rust/README.md) 
 ## In this repository
 
 The code is in [`rust/`](rust). The earlier versions, built on Electron and then Tauri, have been removed;
-they can still be read in [the history](https://github.com/laksateef/astra-light/tree/1ada73b).
+they can still be read in [the history](https://github.com/laksateef/astra-lite/tree/1ada73b).
 
 ## Origin
 
-Astra light is a modified, unofficial version of [Astra](https://github.com/Boof2015/astra), a player created by
+Astra lite is a modified, unofficial version of [Astra](https://github.com/Boof2015/astra), a player created by
 [Boof2015](https://github.com/Boof2015). For the full version, with visualizers, synchronized playback on several machines,
 scrobbling and packages for Windows, macOS and Linux, see the original project. You can also
 [support its author](https://ko-fi.com/boof2015).
@@ -153,9 +153,9 @@ This project is not affiliated with, endorsed or maintained by the author of Ast
 
 ## License
 
-[GPL-3.0](LICENSE), like Astra: you may use, modify and share Astra light, as long as you keep the same license,
+[GPL-3.0](LICENSE), like Astra: you may use, modify and share Astra lite, as long as you keep the same license,
 the original notices and access to the source code. There is no warranty.
 
-Astra light is a modified version of Astra (© Boof2015 and contributors), modified since December 26, 2026.
+Astra lite is a modified version of Astra (© Boof2015 and contributors), modified since December 26, 2026.
 The full notices are in [NOTICE.md](NOTICE.md), and the licenses of the components in
 [rust/THIRD_PARTY_LICENSES.txt](rust/THIRD_PARTY_LICENSES.txt).

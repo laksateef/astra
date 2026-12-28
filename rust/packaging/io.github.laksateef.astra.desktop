@@ -2,7 +2,7 @@
 Type=Application
 Name=Astra
 Comment=Music player
-Exec=astra-light %F
+Exec=astra-lite %F
 Icon=io.github.laksateef.astra
 Categories=AudioVideo;Audio;Player;
 StartupWMClass=io.github.laksateef.astra

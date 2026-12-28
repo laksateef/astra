@@ -2,9 +2,9 @@
 
 **Français** · [English](README.en.md)
 
-<img src="resources/icon.png" width="112" alt="Logo d'Astra light">
+<img src="resources/icon.png" width="112" alt="Logo d'Astra lite">
 
-# Astra light
+# Astra lite
 
 **Un lecteur de musique léger pour ceux qui ont encore leurs fichiers.**
 
@@ -21,7 +21,7 @@
 
 ![Les albums de la bibliothèque et la file d'attente](assets/captures/albums.png)
 
-Astra light est une version allégée d'[Astra](https://github.com/Boof2015/astra), refaite en natif avec une interface
+Astra lite est une version allégée d'[Astra](https://github.com/Boof2015/astra), refaite en natif avec une interface
 proche de l'originale. Tu lui donnes un dossier de musique, il s'occupe du reste.
 
 > [!NOTE]
@@ -80,27 +80,27 @@ sous Linux (KDE Wayland), le 28 décembre 2026.
 - Le morceau écouté sur ton profil (Rich Presence), avec la pochette si tu le souhaites
 
 La recherche de paroles en ligne (XLRCDB et LRCLIB), l'affichage sur Discord et sa recherche de pochettes (iTunes,
-MusicBrainz) sont désactivés au départ. Sans eux, Astra light ne se connecte à rien.
+MusicBrainz) sont désactivés au départ. Sans eux, Astra lite ne se connecte à rien.
 
 L'interface est en anglais.
 
 ## Installation
 
-Télécharge le fichier de ton système dans la **[dernière version](https://github.com/laksateef/astra-light/releases/latest)**
+Télécharge le fichier de ton système dans la **[dernière version](https://github.com/laksateef/astra-lite/releases/latest)**
 (processeurs Intel et AMD 64 bits) :
 
 | Système | Fichier | Installation |
 |---|---|---|
-| Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `.deb` | `sudo apt install ./astra-light_*.deb` |
-| Fedora | `.rpm` | `sudo dnf install ./astra-light-*.rpm` |
-| openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./astra-light-*.rpm` |
-| Arch, CachyOS, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U astra-light-*.pkg.tar.zst` |
-| Autre Linux récent | `.AppImage` | `chmod +x astra-light-*.AppImage`, puis double-clic |
-| Windows 64 bits, non essayé sur un vrai PC | `.zip` | extraire le dossier, puis lancer `astra-light.exe` |
+| Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `.deb` | `sudo apt install ./astra-lite_*.deb` |
+| Fedora | `.rpm` | `sudo dnf install ./astra-lite-*.rpm` |
+| openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./astra-lite-*.rpm` |
+| Arch, CachyOS, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U astra-lite-*.pkg.tar.zst` |
+| Autre Linux récent | `.AppImage` | `chmod +x astra-lite-*.AppImage`, puis double-clic |
+| Windows 64 bits, non essayé sur un vrai PC | `.zip` | extraire le dossier, puis lancer `astra-lite.exe` |
 
 > [!WARNING]
 > **Windows : jamais essayé sur un vrai PC.** La version 0.1.0 a été essayée dans une machine virtuelle Windows 11 : démarrage,
-> ajout de musique et son. La 0.2.0 n'a passé que l'essai automatique, sur une machine Windows Server dans le cloud : elle démarre,
+> ajout de musique et son. Les versions 0.2.0 et 0.2.1 n'ont passé que l'essai automatique, sur une machine Windows Server dans le cloud : elle démarre,
 > ouvre sa fenêtre et accepte un dossier de musique. Sa nouvelle interface, le 5.1 et Discord n'ont pas été essayés sous Windows.
 
 Le programme Windows n'est pas signé : Windows peut afficher un avertissement au premier lancement.
@@ -118,8 +118,8 @@ sudo apt install build-essential pkg-config libasound2-dev libfontconfig-dev
 ```
 
 ```bash
-git clone https://github.com/laksateef/astra-light.git
-cd astra-light/rust
+git clone https://github.com/laksateef/astra-lite.git
+cd astra-lite/rust
 cargo build --release -p astra-native
 target/release/astra-native ~/Musique
 ```
@@ -127,7 +127,7 @@ target/release/astra-native ~/Musique
 Sous Linux avec KDE, `npm ci` puis `npm run compile` (à la racine du dépôt, Node 20 ou plus récent) lance la même
 compilation avec un rond qui se remplit près de l'horloge, puis une notification à la fin.
 
-Le dossier indiqué rejoint la bibliothèque. Au premier lancement, Astra light s'ajoute aussi au menu des applications :
+Le dossier indiqué rejoint la bibliothèque. Au premier lancement, Astra lite s'ajoute aussi au menu des applications :
 garde donc le programme au même endroit ensuite.
 
 ## Limites actuelles
@@ -142,11 +142,11 @@ La liste complète et les détails techniques sont dans [rust/README.md](rust/RE
 ## Dans ce dépôt
 
 Le code est dans [`rust/`](rust). Les versions précédentes, sous Electron puis Tauri, ont été retirées ;
-elles restent consultables dans [l'historique](https://github.com/laksateef/astra-light/tree/1ada73b).
+elles restent consultables dans [l'historique](https://github.com/laksateef/astra-lite/tree/1ada73b).
 
 ## Origine
 
-Astra light est une version modifiée et non officielle d'[Astra](https://github.com/Boof2015/astra), lecteur créé par
+Astra lite est une version modifiée et non officielle d'[Astra](https://github.com/Boof2015/astra), lecteur créé par
 [Boof2015](https://github.com/Boof2015). Pour la version complète, avec visualiseurs, écoute synchronisée sur plusieurs machines,
 scrobbling et paquets Windows, macOS et Linux, va voir le projet d'origine. Tu peux aussi
 [soutenir son auteur](https://ko-fi.com/boof2015).
@@ -155,9 +155,9 @@ Ce projet n'est ni affilié à l'auteur d'Astra, ni approuvé ou suivi par lui :
 
 ## Licence
 
-[GPL-3.0](LICENSE), comme Astra : tu peux utiliser, modifier et partager Astra light, à condition de garder la même licence,
+[GPL-3.0](LICENSE), comme Astra : tu peux utiliser, modifier et partager Astra lite, à condition de garder la même licence,
 les mentions d'origine et l'accès au code source. Sans aucune garantie.
 
-Astra light est une version modifiée d'Astra (© Boof2015 et ses contributeurs), modifiée depuis le 26 décembre 2026.
+Astra lite est une version modifiée d'Astra (© Boof2015 et ses contributeurs), modifiée depuis le 26 décembre 2026.
 Les mentions complètes sont dans [NOTICE.md](NOTICE.md), et les licences des composants dans
 [rust/THIRD_PARTY_LICENSES.txt](rust/THIRD_PARTY_LICENSES.txt).

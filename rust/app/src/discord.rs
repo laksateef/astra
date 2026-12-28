@@ -15,7 +15,7 @@ use crate::settings::{Discord as Options, DiscordInfo, DiscordLinks, DiscordStat
 /// The application registered by the author of Astra, which carries its name and its icon.
 const CLIENT_ID: &str = "1471059486100815915";
 const ICON: &str = "astra-logo";
-const HOME: &str = "https://github.com/laksateef/astra-light";
+const HOME: &str = "https://github.com/laksateef/astra-lite";
 
 const HANDSHAKE: u32 = 0;
 const FRAME: u32 = 1;
