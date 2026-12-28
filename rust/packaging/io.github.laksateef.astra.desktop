@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Astra
+Comment=Music player
+Exec=astra-light %F
+Icon=io.github.laksateef.astra
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=io.github.laksateef.astra
+StartupNotify=true
+MimeType=audio/flac;audio/x-flac;audio/mpeg;audio/mp3;audio/mp4;audio/x-m4a;audio/aac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/vnd.wave;audio/x-wav;audio/wav;audio/x-aiff;audio/aiff;audio/x-ms-wma;audio/x-ape;audio/x-wavpack;
+Terminal=false

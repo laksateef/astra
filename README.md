@@ -12,6 +12,7 @@
 
 ![Rust](https://img.shields.io/badge/Rust-natif-38bdf8?logo=rust&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-Wayland%20et%20X11-38bdf8?logo=linux&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-10%20et%2011-38bdf8)
 ![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-38bdf8)
 
 [Fonctions](#fonctions) · [Installation](#installation) · [Limites](#limites-actuelles) · [Origine](#origine)
@@ -76,7 +77,23 @@ L'interface est en anglais.
 
 ## Installation
 
-Il n'y a pas encore de paquet prêt à installer : il faut compiler, avec [Rust](https://rustup.rs) et quelques bibliothèques.
+Télécharge le fichier de ton système dans la **[dernière version](https://github.com/laksateef/astra-light/releases/latest)**
+(processeurs Intel et AMD 64 bits) :
+
+| Système | Fichier | Installation |
+|---|---|---|
+| Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `.deb` | `sudo apt install ./astra-light_*.deb` |
+| Fedora | `.rpm` | `sudo dnf install ./astra-light-*.rpm` |
+| openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./astra-light-*.rpm` |
+| Arch, CachyOS, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U astra-light-*.pkg.tar.zst` |
+| Autre Linux récent | `.AppImage` | `chmod +x astra-light-*.AppImage`, puis double-clic |
+| Windows 10 et 11 | `.zip` | extraire le dossier, puis lancer `astra-light.exe` |
+
+Le programme Windows n'est pas signé : Windows peut afficher un avertissement au premier lancement.
+
+### Compiler soi-même
+
+Il faut [Rust](https://rustup.rs) et quelques bibliothèques.
 
 ```bash
 # Arch, CachyOS
@@ -98,7 +115,7 @@ garde donc le programme au même endroit ensuite.
 
 ## Limites actuelles
 
-- Testé seulement sous Linux ; Windows et macOS n'ont pas été essayés
+- Windows : version toute récente, sans touches multimédias ni mesure de la mémoire. macOS n'a pas été essayé
 - Le son 5.1 est réduit en stéréo ou placé autour du casque
 - Pas de lecture depuis Jellyfin, Subsonic ou Navidrome
 - Pas de Dolby Atmos ni d'IAMF

@@ -1,8 +1,10 @@
 //! The entry of Astra in the menu of the desktop. Under Wayland a window cannot carry its own
 //! icon: the taskbar takes the one of the entry that has the same name as the window.
 
+use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 pub const ID: &str = "io.github.laksateef.astra";
 const ICON: &[u8] = include_bytes!("../ui/icons/astra.png");
@@ -48,11 +50,30 @@ fn write(path: &Path, content: &[u8]) -> std::io::Result<()> {
     fs::write(path, content)
 }
 
+/// The file to start Astra with next time. An AppImage runs from a folder that is gone once it
+/// stops, and `APPIMAGE` tells where it is itself. The variables may come from the AppImage of
+/// another program, which started this one.
+fn program(running: PathBuf, folder: Option<OsString>, image: Option<OsString>) -> PathBuf {
+    match (folder, image) {
+        (Some(folder), Some(image)) if running.starts_with(&folder) => image.into(),
+        _ => running,
+    }
+}
+
 /// Writes the entry next to those of the other programs of the user. Astra works without it, so
 /// a failure is only reported.
 pub fn install(data_dir: &Path) {
     let icon = data_dir.join("icon.png");
-    let done = std::env::current_exe().and_then(|program| {
+    let done = std::env::current_exe().and_then(|running| {
+        let program = program(running, std::env::var_os("APPDIR"), std::env::var_os("APPIMAGE"));
+        if program.starts_with("/usr") {
+            // The package brings its own entry, which one from an earlier copy would hide.
+            let Some(shared) = data_dir.parent() else { return Ok(()) };
+            return match fs::remove_file(shared.join(format!("applications/{ID}.desktop"))) {
+                Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            };
+        }
         let (Some(program), Some(icon_name), Some(shared)) = (program.to_str(), icon.to_str(), data_dir.parent()) else {
             return Ok(());
         };
@@ -74,5 +95,18 @@ mod tests {
         assert_eq!(quoted("/home/a b/astra"), "\"/home/a b/astra\"");
         assert_eq!(quoted("/100%/$x"), "\"/100%%/\\\\$x\"");
         assert!(entry("/opt/astra", "/i.png").contains("\nExec=/opt/astra %F\nIcon=/i.png\n"));
+    }
+
+    #[test]
+    fn starts_the_appimage_itself() {
+        let find = |running: &str| program(running.into(), Some("/tmp/.mount_a".into()), Some("/home/a/Astra.AppImage".into()));
+        assert_eq!(find("/tmp/.mount_a/usr/bin/astra-light"), Path::new("/home/a/Astra.AppImage"));
+        assert_eq!(find("/usr/bin/astra-light"), Path::new("/usr/bin/astra-light"));
+    }
+
+    #[test]
+    fn the_packaged_entry_is_the_same() {
+        let packaged = include_str!("../../packaging/io.github.laksateef.astra.desktop");
+        assert_eq!(packaged, entry("astra-light", ID));
     }
 }
