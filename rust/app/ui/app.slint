@@ -16,17 +16,18 @@ component Meter inherits HorizontalLayout {
 }
 
 component TitleBar inherits Rectangle {
+    in property <bool> maximized;
     height: 36px;
     TouchArea {
-        // The press moves the window; a second one toggles its size.
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { Frame.drag(); }
+        // Not from the press alone: the desktop would take the pointer, and a double click with it.
+        moved => {
+            if self.pressed && (abs(self.mouse-x - self.pressed-x) > 3px || abs(self.mouse-y - self.pressed-y) > 3px) { Frame.drag(); }
         }
         double-clicked => { Frame.toggle-maximize(); }
     }
     HorizontalLayout {
         padding-left: 14px;
-        padding-right: 6px;
+        padding-right: root.maximized ? 0px : 6px;
         spacing: 8px;
         Image { y: 11px; width: 14px; height: 14px; source: @image-url("icons/logo.svg"); colorize: Theme.accent; }
         Mono { text: "ASTRA"; color: Theme.secondary; letter-spacing: 1.5px; }
@@ -44,7 +45,16 @@ component TitleBar inherits Rectangle {
         Rectangle { width: 4px; }
         IconButton { y: 2px; height: 32px; icon-size: 15px; icon: @image-url("icons/minimize.svg"); label: "Minimize"; clicked => { Frame.minimize(); } }
         IconButton { y: 2px; height: 32px; icon-size: 14px; icon: @image-url("icons/maximize.svg"); label: "Maximize"; clicked => { Frame.toggle-maximize(); } }
-        IconButton { y: 2px; height: 32px; icon-size: 16px; icon: @image-url("icons/close.svg"); label: "Close"; clicked => { Frame.close(); } }
+        // Reaches the corner of the screen, where the pointer stops by itself.
+        IconButton {
+            y: root.maximized ? 0px : 2px;
+            width: root.maximized ? 40px : 34px;
+            height: root.maximized ? 36px : 32px;
+            icon-size: 16px;
+            icon: @image-url("icons/close.svg");
+            label: "Close";
+            clicked => { Frame.close(); }
+        }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
 }
@@ -185,7 +195,8 @@ export component MainWindow inherits Window {
     title: "Astra";
     icon: @image-url("icons/astra.png");
     no-frame: true;
-    resize-border-width: 5px;
+    // Along the edges of the screen, it would only take the clicks meant for the buttons.
+    resize-border-width: root.maximized || Player.fullscreen ? 0px : 5px;
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 960px;
@@ -218,7 +229,7 @@ export component MainWindow inherits Window {
             y: 0;
             width: 100%;
             height: 100%;
-            TitleBar { }
+            TitleBar { maximized: root.maximized; }
             HorizontalLayout {
                 vertical-stretch: 1;
                 SideBar { }
@@ -259,8 +270,8 @@ export component MiniWindow inherits Window {
     default-font-family: "Inter";
 
     TouchArea {
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { Frame.drag-mini(); }
+        moved => {
+            if self.pressed && (abs(self.mouse-x - self.pressed-x) > 3px || abs(self.mouse-y - self.pressed-y) > 3px) { Frame.drag-mini(); }
         }
     }
     VerticalLayout {

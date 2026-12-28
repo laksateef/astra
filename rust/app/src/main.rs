@@ -2,6 +2,7 @@
 
 mod app;
 mod art;
+mod frame;
 mod instance;
 #[cfg(target_os = "linux")]
 mod launcher;

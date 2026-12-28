@@ -37,6 +37,7 @@ use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
 
 use crate::art::{Covers, HUGE, LARGE};
+use crate::frame;
 use crate::queue::{Queue, Repeat};
 use crate::settings::{Normalization, Settings};
 use crate::shelf::{self, clock, GroupList, List, TrackList};
@@ -95,6 +96,8 @@ pub struct App {
     columns: Cell<usize>,
     levels: RefCell<Vec<f32>>,
     waveform_size: Cell<(f32, f32)>,
+    /// Before the full screen, on Windows.
+    was_maximized: Cell<bool>,
     lyrics: RefCell<Option<Lyrics>>,
     /// Track whose lyrics were looked up.
     lyrics_of: Cell<Option<u32>>,
@@ -196,6 +199,7 @@ impl App {
             columns: Cell::new(1),
             levels: RefCell::default(),
             waveform_size: Cell::default(),
+            was_maximized: Cell::default(),
             lyrics: RefCell::default(),
             lyrics_of: Cell::default(),
             changed: Cell::default(),
@@ -213,6 +217,8 @@ impl App {
     }
 
     pub fn run(self: &Rc<Self>) -> Result<(), slint::PlatformError> {
+        #[cfg(windows)]
+        frame::fit(self.window.window(), 1280.0, 800.0);
         self.window.show()?;
         slint::run_event_loop()?;
         self.finish_listening();
@@ -278,7 +284,7 @@ impl App {
         });
 
         let frame = self.window.global::<Frame>();
-        on!(self, frame, on_drag, |app| app.window.window().with_winit_window(|w| w.drag_window().ok()));
+        on!(self, frame, on_drag, |app| frame::drag(&app.window));
         on!(self, frame, on_minimize, |app| app.window.window().set_minimized(true));
         on!(self, frame, on_toggle_maximize, |app| {
             let window = app.window.window();
@@ -1230,7 +1236,7 @@ impl App {
         let player = self.window.global::<Player>();
         let on = !player.get_fullscreen();
         player.set_fullscreen(on);
-        self.window.window().set_fullscreen(on);
+        frame::set_fullscreen(self.window.window(), on, &self.was_maximized);
         self.show_cover();
         if !on {
             heap::release();
@@ -1282,7 +1288,7 @@ impl App {
         frame.on_drag_mini(move || {
             if let Some(app) = weak.upgrade() {
                 if let Some(mini) = app.mini.borrow().as_ref() {
-                    mini.window().with_winit_window(|w| w.drag_window().ok());
+                    frame::drag(mini);
                 }
             }
         });
