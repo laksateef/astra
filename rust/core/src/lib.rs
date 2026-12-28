@@ -2,6 +2,7 @@
 //! application (rust/app).
 
 pub mod collection;
+pub mod covers;
 pub mod dsp;
 pub mod engine;
 pub mod heap;

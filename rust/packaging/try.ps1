@@ -1,18 +1,26 @@
 # Starts the Windows program, checks that it opens its window and stays open, and takes a picture of the screen.
 $ErrorActionPreference = "Stop"
 $program = (Get-ChildItem "astra-light-*/astra-light.exe").FullName
-$first = Start-Process $program -PassThru
+$first = Start-Process $program -PassThru -RedirectStandardError first.log
+$null = $first.Handle
 Start-Sleep 10
 $first.Refresh()
 if ($first.HasExited) { throw "Astra light stopped, code $($first.ExitCode)" }
 if ($first.MainWindowTitle -ne "Astra") { throw "No window: '$($first.MainWindowTitle)'" }
 
 # A second one hands over its files to the first and stops.
-$second = Start-Process $program -ArgumentList "`"$env:SystemRoot\Media`"" -PassThru
+$second = Start-Process $program -ArgumentList "`"$env:SystemRoot\Media`"" -PassThru -RedirectStandardError second.log
+$null = $second.Handle
 if (-not $second.WaitForExit(10000)) { throw "Two at once" }
 Start-Sleep 5
 $library = "$env:USERPROFILE\.local\share\io.github.laksateef.astra-tauri"
 Get-ChildItem $library
+# What happened, should a check below fail.
+$first.Refresh()
+if ($first.HasExited) { "first: stopped, code $($first.ExitCode)" }
+else { "first: running, answering $($first.Responding), $($first.TotalProcessorTime.TotalSeconds) s of processor" }
+"second: code $($second.ExitCode)"
+Get-Content first.log, second.log
 if (-not (Select-String -Path "$library\*.json" -Pattern "Media" -Quiet)) { throw "The folder did not reach the library" }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing

@@ -55,7 +55,7 @@ pub fn http_get(url: &str) -> Result<Value, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .http_status_as_error(false)
-        .user_agent("Astra/tauri-prototype")
+        .user_agent(concat!("AstraLight/", env!("CARGO_PKG_VERSION"), " (https://github.com/laksateef/astra-light)"))
         .tls_config(
             ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build(),
         )
@@ -315,7 +315,7 @@ fn find_in_lrclib(query: &Query) -> Result<Option<Lyrics>, String> {
     Ok(best.and_then(|(_, entry)| from_lrclib(entry)))
 }
 
-fn percent_encode(text: &str) -> String {
+pub fn percent_encode(text: &str) -> String {
     text.bytes()
         .map(|b| match b {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),

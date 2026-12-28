@@ -73,7 +73,11 @@ de processeur (mesuré sous Linux, KDE Wayland, le 26 décembre 2026).
 - Touches multimédias et contrôle depuis le bureau (MPRIS)
 - Peut devenir le lecteur audio par défaut
 
-La recherche de paroles en ligne (XLRCDB et LRCLIB) est désactivée au départ. Sans elle, Astra light ne se connecte à rien.
+**Discord**
+- Le morceau écouté sur ton profil (Rich Presence), avec la pochette si tu le souhaites
+
+La recherche de paroles en ligne (XLRCDB et LRCLIB), l'affichage sur Discord et sa recherche de pochettes (iTunes,
+MusicBrainz) sont désactivés au départ. Sans eux, Astra light ne se connecte à rien.
 
 L'interface est en anglais.
 

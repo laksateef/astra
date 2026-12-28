@@ -33,6 +33,60 @@ pub fn ten_bands(gains: [f32; BANDS.len()]) -> Vec<Band> {
     BANDS.iter().zip(gains).map(band).collect()
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum DiscordStatus {
+    #[default]
+    Title,
+    Artist,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum DiscordInfo {
+    #[default]
+    File,
+    Album,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum DiscordLinks {
+    #[default]
+    YtMusic,
+    LastFm,
+    Off,
+}
+
+/// The delays offered before a pause takes the activity away; 0 keeps it.
+pub const PAUSE_MINUTES: [u32; 5] = [0, 1, 5, 15, 30];
+
+/// What Discord shows of the playing track.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Discord {
+    pub enabled: bool,
+    /// Searched on the web, so only when asked for.
+    pub cover_art: bool,
+    /// The icon of Astra over the cover.
+    pub icon: bool,
+    pub status: DiscordStatus,
+    pub info: DiscordInfo,
+    pub links: DiscordLinks,
+    pub pause_minutes: u32,
+}
+
+impl Default for Discord {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            cover_art: false,
+            icon: true,
+            status: DiscordStatus::default(),
+            info: DiscordInfo::default(),
+            links: DiscordLinks::default(),
+            pause_minutes: 5,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -47,6 +101,7 @@ pub struct Settings {
     #[serde(skip_serializing)]
     eq_gains: Option<[f32; BANDS.len()]>,
     pub online_lyrics: bool,
+    pub discord: Discord,
     pub mini_pinned: bool,
     pub eq_presets: Vec<Preset>,
     /// Keys chosen instead of the usual ones, by action.
@@ -90,6 +145,7 @@ impl Default for Settings {
             eq_bands: Vec::new(),
             eq_gains: None,
             online_lyrics: false,
+            discord: Discord::default(),
             mini_pinned: true,
             eq_presets: Vec::new(),
             shortcuts: BTreeMap::new(),

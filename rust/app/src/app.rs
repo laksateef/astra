@@ -40,7 +40,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffe
 use crate::art::{Covers, HUGE, LARGE};
 use crate::frame;
 use crate::queue::{Queue, Repeat};
-use crate::settings::{Normalization, Settings};
+use crate::settings::{Discord, DiscordInfo, DiscordLinks, DiscordStatus, Normalization, Settings, PAUSE_MINUTES};
 use crate::shelf::{self, clock, GroupList, List, TrackList};
 use crate::{
     Band, BranchKind, DetailKind, Frame, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
@@ -117,6 +117,7 @@ pub struct App {
     opening: RefCell<Vec<PathBuf>>,
     #[cfg(target_os = "linux")]
     media: crate::media::Media,
+    presence: crate::discord::Presence,
     timers: RefCell<Vec<Timer>>,
     notice_end: Timer,
 }
@@ -241,6 +242,7 @@ impl App {
             opening: RefCell::default(),
             #[cfg(target_os = "linux")]
             media: crate::media::Media::start(|request| on_ui(move |app| app.media_request(request))),
+            presence: crate::discord::Presence::start(),
             timers: RefCell::default(),
             notice_end: Timer::default(),
         });
@@ -302,6 +304,21 @@ impl App {
         on!(self, preferences, on_remove_folder, |app, index| app.remove_folder(index as usize));
         on!(self, preferences, on_rescan, |app| app.scan(|library| library.rescan().map(drop)));
         on!(self, preferences, on_toggle_online_lyrics, |app| app.toggle_online_lyrics());
+        on!(self, preferences, on_toggle_discord, |app| app.change_discord(|d| d.enabled = !d.enabled));
+        on!(self, preferences, on_toggle_discord_cover, |app| app.change_discord(|d| d.cover_art = !d.cover_art));
+        on!(self, preferences, on_toggle_discord_icon, |app| app.change_discord(|d| d.icon = !d.icon));
+        on!(self, preferences, on_choose_discord_status, |app, index| app.change_discord(|d| {
+            d.status = [DiscordStatus::Title, DiscordStatus::Artist][index as usize];
+        }));
+        on!(self, preferences, on_choose_discord_info, |app, index| app.change_discord(|d| {
+            d.info = [DiscordInfo::File, DiscordInfo::Album][index as usize];
+        }));
+        on!(self, preferences, on_choose_discord_links, |app, index| app.change_discord(|d| {
+            d.links = [DiscordLinks::YtMusic, DiscordLinks::LastFm, DiscordLinks::Off][index as usize];
+        }));
+        on!(self, preferences, on_choose_discord_pause, |app, index| app.change_discord(|d| {
+            d.pause_minutes = PAUSE_MINUTES[index as usize];
+        }));
         on!(self, preferences, on_refresh_devices, |app| app.look_for_devices());
         on!(self, preferences, on_choose_device, |app, index| app.choose_device(index as usize));
         on!(self, preferences, on_choose_normalization, |app, mode| app.change_gain(|s| {
@@ -844,6 +861,7 @@ impl App {
         self.playback.playing.set(playing);
         #[cfg(target_os = "linux")]
         self.media.send(crate::media::Update::Playing(playing));
+        self.presence.send(crate::discord::Update::Playing(playing));
         self.show(|player| player.set_playing(playing));
     }
 
@@ -851,6 +869,7 @@ impl App {
         self.playback.position.set(seconds);
         #[cfg(target_os = "linux")]
         self.media.send(crate::media::Update::Position(seconds));
+        self.presence.send(crate::discord::Update::Position(seconds));
         let duration = self.duration();
         let (elapsed, remaining) = (clock(seconds), clock((duration - seconds).max(0.0)));
         self.show(|player| {
@@ -1046,6 +1065,7 @@ impl App {
         page.set_spatial_angle(settings.spatial_angle);
         page.set_fade(settings.fade);
         page.set_online_lyrics(settings.online_lyrics);
+        self.show_discord(&settings.discord);
         let output = settings.device.clone().unwrap_or_else(|| "System Default Output".into());
         self.window.global::<Player>().set_output(output.into());
     }
@@ -1264,6 +1284,25 @@ impl App {
             cover: track.artwork_hash.as_ref().map(|hash| format!("file://{}", self.cache_dir.join("artwork").join(hash).display())),
         })));
 
+        self.presence.send(crate::discord::Update::Song(track.map(|track| {
+            let first = |names: &[String], whole: &str| names.first().cloned().unwrap_or_else(|| whole.to_string());
+            let album_artist = track.album_artist.as_ref().filter(|name| !name.eq_ignore_ascii_case("Various Artists"));
+            crate::discord::Song {
+                title: track.title.clone(),
+                artist: track.artist.clone(),
+                album_artist: match album_artist {
+                    Some(whole) => first(&track.album_artist_names, whole),
+                    None => first(&track.artist_names, &track.artist),
+                },
+                album: track.album.clone(),
+                codec: track.codec.clone().unwrap_or_else(|| track.format.clone()),
+                bit_depth: track.bit_depth,
+                sample_rate: track.sample_rate,
+                atmos: track.is_atmos_joc.is_some_and(|atmos| atmos != 0),
+                duration: track.duration,
+            }
+        })));
+
         self.levels.borrow_mut().clear();
         self.show_waveform();
         if let Some(path) = track.map(|t| t.path.clone()) {
@@ -1342,6 +1381,27 @@ impl App {
         if self.lyrics.borrow().is_none() {
             self.look_for_lyrics();
         }
+    }
+
+    // --- Discord ---------------------------------------------------------------------------
+
+    fn show_discord(&self, discord: &Discord) {
+        let page = self.window.global::<Preferences>();
+        page.set_discord(discord.enabled);
+        page.set_discord_cover(discord.cover_art);
+        page.set_discord_icon(discord.icon);
+        page.set_discord_status(discord.status as i32);
+        page.set_discord_info(discord.info as i32);
+        page.set_discord_links(discord.links as i32);
+        page.set_discord_pause(PAUSE_MINUTES.iter().position(|minutes| *minutes == discord.pause_minutes).unwrap_or(2) as i32);
+        self.presence.send(crate::discord::Update::Options(discord.clone()));
+    }
+
+    fn change_discord(&self, change: impl FnOnce(&mut Discord)) {
+        change(&mut self.settings.borrow_mut().discord);
+        let discord = self.settings.borrow().discord.clone();
+        self.show_discord(&discord);
+        self.changed.set(true);
     }
 
     // --- Mini player -----------------------------------------------------------------------
