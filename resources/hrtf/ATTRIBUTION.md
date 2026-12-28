@@ -28,3 +28,10 @@ modified the supplied SOFA file.
 
 The complete license is included in `LICENSE.SOUND-SPHERE-2.txt`. Astra has
 not modified the supplied SOFA file.
+
+## Modified data in Astra light
+
+`rust/core/assets/hrtf.bin`, used by the native version, is derived from
+`sadie-ii-d1-ku100.sofa` (SADIE II, Apache License 2.0). It was modified in
+December 2026: only the horizontal ring is kept, shortened, with its average
+coloration removed. `rust/core/assets/make_hrtf.py` makes it.

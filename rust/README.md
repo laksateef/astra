@@ -41,6 +41,12 @@ Favoris, notes, compteurs et listes sont dans `collection.json`, l'historique d'
 L'audio spatial utilise `core/assets/hrtf.bin`, tiré des mesures SADIE II par `core/assets/make_hrtf.py`
 (voir `resources/hrtf/ATTRIBUTION.md`).
 
+## Licences
+
+`THIRD_PARTY_LICENSES.txt` regroupe les licences des composants compilés dans le programme. Après un changement de dépendances,
+le refaire avec `python3 licenses.py`. Un programme compilé se distribue avec ce fichier, `../LICENSE`, `../NOTICE.md`
+et les licences des polices (`app/fonts/OFL-*.txt`).
+
 ## Pas encore repris d'Astra light
 
 - Sortie multicanal (le 5.1 est réduit en stéréo ou placé autour du casque), compensation de délai
