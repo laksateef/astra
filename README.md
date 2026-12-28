@@ -28,8 +28,8 @@ proche de l'originale. Tu lui donnes un dossier de musique, il s'occupe du reste
 > **Projet vibe codé.** La version allégée et la version Rust ont été écrites par une IA (Claude), dirigée par
 > [laksateef](https://github.com/laksateef). Le code repris d'Astra vient de son auteur d'origine.
 
-**Environ 65 Mo de mémoire en lecture**, avec une bibliothèque de 13 000 morceaux, et autour de 1 % d'un cœur
-de processeur (mesuré sous Linux, KDE Wayland, le 26 décembre 2026).
+**Environ 65 Mo de mémoire**, avec une bibliothèque de 13 000 morceaux : c'est la mesure de la 0.2.0 ouverte, sans lecture,
+sous Linux (KDE Wayland), le 28 décembre 2026.
 
 ## Aperçu
 
