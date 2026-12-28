@@ -298,6 +298,8 @@ export global Preferences {
     in property <int> theme;
     in property <[Swatch]> accents;
     in property <bool> accent-from-cover;
+    in property <bool> list-covers: true;
+    in property <bool> queue-covers: true;
 
     callback add-folder();
     callback remove-folder(int);
@@ -314,6 +316,8 @@ export global Preferences {
     callback choose-theme(int);
     callback choose-accent(int);
     callback toggle-accent-from-cover();
+    callback toggle-list-covers();
+    callback toggle-queue-covers();
 }
 
 export struct Ranked { title: string, subtitle: string, value: string, share: float, art: image }

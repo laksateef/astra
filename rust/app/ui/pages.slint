@@ -140,15 +140,16 @@ component QueueLine inherits Rectangle {
         moved => { root.steps = round((self.mouse-y - self.pressed-y) / root.height); }
         double-clicked => { Shelf.queue-play(root.index); }
     }
-    Cover { x: 16px; y: 7px; width: 36px; height: 36px; art: root.track.art; }
+    property <length> text-x: Preferences.queue-covers ? 62px : 47px;
+    if Preferences.queue-covers: Cover { x: 16px; y: 7px; width: 36px; height: 36px; art: root.track.art; }
     // The drag handle sits on the cover, dimmed so that it shows on any picture.
     if root.pointed: Rectangle {
         x: 16px; y: 7px; width: 36px; height: 36px; border-radius: 5px;
-        background: #000000.with-alpha(0.55);
-        Image { width: 12px; height: 12px; source: @image-url("icons/drag.svg"); colorize: #ffffff; }
+        background: Preferences.queue-covers ? #000000.with-alpha(0.55) : transparent;
+        Image { width: 12px; height: 12px; source: @image-url("icons/drag.svg"); colorize: Preferences.queue-covers ? #ffffff : Theme.tertiary; }
     }
-    Label { x: 62px; y: 8px; width: parent.width - 135px; height: 19px; text: root.track.title; }
-    Label { x: 62px; y: 27px; width: parent.width - 135px; height: 16px; text: root.track.artist; font-size: 11px; color: Theme.secondary; }
+    Label { x: root.text-x; y: 8px; width: parent.width - root.text-x - 73px; height: 19px; text: root.track.title; }
+    Label { x: root.text-x; y: 27px; width: parent.width - root.text-x - 73px; height: 16px; text: root.track.artist; font-size: 11px; color: Theme.secondary; }
     Label { x: parent.width - 80px; y: 0; width: 44px; height: 50px; text: root.track.length; font-size: 12px; color: Theme.tertiary; horizontal-alignment: right; }
     remove := IconButton {
         x: parent.width - 32px; y: 13px; width: 22px; height: 22px; icon-size: 10px;
@@ -1011,6 +1012,17 @@ export component SettingsPage inherits Rectangle {
                         current: Preferences.accent-from-cover ? 1 : 0;
                         chosen(index) => { if (index == 1) != Preferences.accent-from-cover { Preferences.toggle-accent-from-cover(); } }
                     }
+                }
+            }
+            if root.section == 0: Card {
+                title: "COVER ART";
+                Setting {
+                    name: "Covers in Track Lists";
+                    Toggle { label: "Covers in track lists"; on: Preferences.list-covers; clicked => { Preferences.toggle-list-covers(); } }
+                }
+                Setting {
+                    name: "Covers in the Queue";
+                    Toggle { label: "Covers in the queue"; on: Preferences.queue-covers; clicked => { Preferences.toggle-queue-covers(); } }
                 }
             }
             if root.section == 1: Card {
