@@ -19,29 +19,23 @@ test('runtime subscriptions stay below the App shell render boundary', () => {
     'usePointerFocusCleanup()',
     'useKeyboardShortcuts()',
     'useMediaSession()',
-    'useDiscordPresence()',
     'useMiniPlayerBridge()',
-    'useCompanionApiBridge()',
     'useLyricsPopoutBridge()',
-    'useScopePopoutBridge()',
     'useMemoryDiagnosticsBridge()',
     'useCoverArtAccent()',
-    'useRuntimeAppIconSync()',
-    'useControllerInput()'
+    'useRuntimeAppIconSync()'
   ]
 
   for (const hook of runtimeHooks) {
     assert.equal(
       app.includes(hook),
       false,
-      `${hook} must remain in a headless leaf so its updates cannot rerender App or AnalyzerDeck`
+      `${hook} must remain in a headless leaf so its updates cannot rerender App`
     )
   }
 
   assert.match(app, /<RuntimeBridges\s*\/>/)
   assert.match(app, /<ActiveViewEligibilityGuard\s*\/>/)
-  assert.match(app, /<ControllerRuntime showOverlays=\{(?:true|false)\}\s*\/>/)
-  assert.match(app, /<AnalyzerDeck\b/)
   assert.match(app, /<ViewRouter\s*\/>/)
 })
 
@@ -49,12 +43,9 @@ test('each runtime hook has its own leaf component', () => {
   const leaves = [
     ['PointerFocusRuntime', 'KeyboardShortcutsRuntime', 'usePointerFocusCleanup()'],
     ['KeyboardShortcutsRuntime', 'MediaSessionRuntime', 'useKeyboardShortcuts()'],
-    ['MediaSessionRuntime', 'DiscordPresenceRuntime', 'useMediaSession()'],
-    ['DiscordPresenceRuntime', 'MiniPlayerBridgeRuntime', 'useDiscordPresence()'],
-    ['MiniPlayerBridgeRuntime', 'CompanionApiBridgeRuntime', 'useMiniPlayerBridge()'],
-    ['CompanionApiBridgeRuntime', 'LyricsPopoutBridgeRuntime', 'useCompanionApiBridge()'],
-    ['LyricsPopoutBridgeRuntime', 'ScopePopoutBridgeRuntime', 'useLyricsPopoutBridge()'],
-    ['ScopePopoutBridgeRuntime', 'MemoryDiagnosticsBridgeRuntime', 'useScopePopoutBridge()'],
+    ['MediaSessionRuntime', 'MiniPlayerBridgeRuntime', 'useMediaSession()'],
+    ['MiniPlayerBridgeRuntime', 'LyricsPopoutBridgeRuntime', 'useMiniPlayerBridge()'],
+    ['LyricsPopoutBridgeRuntime', 'MemoryDiagnosticsBridgeRuntime', 'useLyricsPopoutBridge()'],
     ['MemoryDiagnosticsBridgeRuntime', 'CoverArtAccentRuntime', 'useMemoryDiagnosticsBridge()'],
     ['CoverArtAccentRuntime', 'RuntimeAppIconSync', 'useCoverArtAccent()'],
     ['RuntimeAppIconSync', 'RuntimeBridges', 'useRuntimeAppIconSync()']

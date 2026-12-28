@@ -1,14 +1,10 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
-import type { NotchAPI } from '../types/notch'
 import { join } from 'path'
 import { readFile } from 'fs/promises'
 import { getHeapSpaceStatistics } from 'v8'
 import type {
   MiniPlayerCommand,
-  MiniPlayerQueueSnapshot,
   MiniPlayerSnapshot,
-  MiniPlayerVisualizerMode,
-  MiniPlayerVisualizerStreamChunk,
   MiniPlayerWindowState
 } from '../types/miniPlayer'
 import type {
@@ -17,52 +13,12 @@ import type {
   LyricsPopoutWindowState
 } from '../types/lyricsPopout'
 import type {
-  ScopeKind,
-  ScopePopoutChunk,
-  ScopePopoutState
-} from '../types/scopePopout'
-import type {
-  LocalApiStatus
-} from '../types/localApi'
-import type {
-  CompanionApiRendererCommand,
-  CompanionApiScope
-} from '../types/companionApi'
-import type {
-  PhoneRemoteClientKind,
-  PhoneRemotePairedDevice,
-  PhoneRemotePairingTicket,
-  PhoneRemotePendingPairingRequest,
-  PhoneRemoteStatus
-} from '../types/phoneRemote'
-import type { PhoneSyncConflictResolution } from '../types/phoneSync'
-import type {
-  ParallaxAudioChunk,
-  ParallaxDiscoveryEvent,
-  ParallaxOutputLatencyMetrics,
-  ParallaxPairedSink,
-  ParallaxHostStreamStartInfo,
-  ParallaxHostStreamStartOptions,
-  ParallaxHostNextStreamStartOptions,
-  ParallaxHostTimelinePublishOptions,
-  ParallaxSinkTelemetry,
-  ParallaxStatus,
-  ParallaxTimelineEvent,
-  ParallaxTimelineState
-} from '../types/parallax'
-import type {
   DynamicPlaylistRulesV2,
   DynamicPlaylistRules,
   PlaylistKind
 } from '../shared/playlists/dynamicPlaylist'
 import type { TrackRatingEntry } from '../shared/ratings/trackRating'
 import type { AppMemoryFootprintSource } from '../shared/processMemoryFootprint'
-import type {
-  LastFmAuthFinishResult,
-  LastFmAuthStartResult,
-  LastFmCustomProfileInput,
-  LastFmStatus
-} from '../types/lastFm'
 import type {
   LyricsFormat,
   LyricsManualClearResult,
@@ -107,8 +63,6 @@ import type {
   NativeAudioTrackGain,
   NativeAudioTrackLoadResult,
   NativeAudioTrackMetadata,
-  NativeAudioVisualizerTapDemand,
-  NativeAudioVisualizerChunk
 } from '../types/nativeAudio'
 import type {
   ProgressiveAudioLoadProgress,
@@ -163,16 +117,10 @@ import type {
   ListeningHistoryStatus,
   ListeningSessionCheckpoint,
   ListeningSessionCheckpointResult,
-  ListeningStatsApplyRequest,
   ListeningStatsDashboard,
-  ListeningStatsExportBundle,
-  ListeningStatsExportRequest,
   ListeningImportPreview,
-  ListeningStatsQuery,
-  ListeningStatsTransferAvailability
-} from '../types/listeningStats'
+  ListeningStatsQuery} from '../types/listeningStats'
 import type { ListeningStatsImportResult } from '../shared/stats/statsTransfer'
-import type { HomeDashboard, HomeDashboardQuery } from '../types/home'
 import type {
   GlobalShortcutRegistrationRequest,
   GlobalShortcutRegistrationResult,
@@ -556,147 +504,8 @@ export interface AppPerformanceStats {
 export type MainProcessMemoryStats = MemoryDiagnosticsProcessMemoryStats
 export type RendererMemoryStats = MemoryDiagnosticsRendererMemoryStats
 
-export interface DiscordTrackPresence {
-  title: string
-  artist?: string
-  album?: string
-  albumArtist?: string
-  coverArtUrl?: string
-  durationSeconds?: number
-  format?: string
-  sampleRate?: number
-  bitDepth?: number
-  bitrate?: number
-  channels?: number
-  codec?: string
-  codecProfile?: string
-  isAtmosJoc?: boolean
-}
-
-export interface DiscordPresenceUpdate {
-  playbackState: 'stopped' | 'playing' | 'paused' | 'loading'
-  currentTimeSeconds?: number
-  durationSeconds?: number
-  track?: DiscordTrackPresence | null
-}
-
-export type DiscordRpcCompactStatusMode = 'title' | 'artist'
-export type DiscordRpcExpandedInfoMode = 'file-info' | 'album'
-export type DiscordRpcLinkDestination = 'off' | 'ytmusic' | 'lastfm'
-
-export interface DiscordRpcConfigureOptions {
-  enabled: boolean
-  coverArtEnabled: boolean
-  smallIconEnabled?: boolean
-  compactStatusMode?: DiscordRpcCompactStatusMode
-  expandedInfoMode?: DiscordRpcExpandedInfoMode
-  linkDestination?: DiscordRpcLinkDestination
-  pauseClearMinutes?: number
-}
-
-export interface DiscordRpcConfigureResult {
-  ok: boolean
-  connected: boolean
-  message: string
-}
-
-export interface DiscordCoverArtLookupQuery {
-  album: string
-  artist?: string
-  albumArtist?: string
-  title?: string
-}
-
-export type DiscordCoverArtLookupResult =
-  | { status: 'hit'; url: string }
-  | { status: 'not_found' }
-  | { status: 'transient_error'; code?: string }
-
-export type UpdateCheckStatus = 'up-to-date' | 'update-available' | 'error'
-
-export interface UpdateCheckResult {
-  status: UpdateCheckStatus
-  updateAvailable: boolean
-  currentVersion: string
-  latestTag: string | null
-  latestVersion: string | null
-  releaseName: string | null
-  releaseUrl: string
-  checkedAt: number
-  message: string
-}
-
-// Native Visualizer Types
-export interface OscilloscopeResult {
-  triggerIndex: number // float (position in circular buffer)
-  samplesToShow: number
-  detectedPitch: number
-  writePos: number // current write position in circular buffer
-}
-
-export interface VectorscopeResult {
-  x: Float32Array
-  y: Float32Array
-}
-
-export interface VisualizerDSP {
-  oscilloscope: {
-    setSampleRate(sampleRate: number): void
-    setPitchLock(enabled: boolean): void
-    setDisplaySamples(samples: number): void
-    pushSamples(samples: Float32Array): void // Push to circular buffer
-    processContinuous(): OscilloscopeResult // Process using circular buffer
-    process(audioData: Float32Array): OscilloscopeResult // Legacy snapshot
-    getWritePos(): number // Get current write position
-    getSamples(startPos: number, count: number): Float32Array // Get samples for rendering
-    reset(): void
-  }
-  spectrum: {
-    setFFTSize(size: number): void
-    getFFTSize(): number
-    setSampleRate(sampleRate: number): void
-    setSmoothing(smoothing: number): void
-    setSideEnabled(enabled: boolean): void
-    pushSamples(audioData: Float32Array): void
-    pushStereoSamples(leftChannel: Float32Array, rightChannel: Float32Array): void
-    getFrame(options?: { includeRaw?: boolean; includeSide?: boolean }): {
-      primary: Float32Array
-      raw?: Float32Array
-      side?: Float32Array
-    }
-    process(audioData: Float32Array): Float32Array
-    binToFrequency(bin: number): number
-    configureBars(options: {
-      scaleMode?: 'log' | 'mel' | 'linear'
-      barCount: number
-      minFrequency: number
-      maxFrequency: number
-      minDecibels: number
-      maxDecibels: number
-      tiltDbPerOctave: number
-      heatmapTiltDbPerOctave: number
-      tiltReferenceHz: number
-      heatmapSmoothing: number
-      showPeaks: boolean
-    }): void
-    getBarFrame(): Float32Array
-    reset(): void
-  }
-  vectorscope: {
-    setSampleRate(sampleRate: number): void
-    pushSamples(leftChannel: Float32Array, rightChannel: Float32Array): void
-    getPoints(maxPoints: number): { x: Float32Array; y: Float32Array; count: number }
-    setBufferSize(size: number): void
-    getBufferSize(): number
-    process(leftChannel: Float32Array, rightChannel: Float32Array): VectorscopeResult
-    reset(): void
-  }
-}
-
-type NativeAddonModule = VisualizerDSP & NativeAudioAddonModule
-
 // Load Native Module
-let visualizerDSP: NativeAddonModule | null = null
+let nativeAddon: NativeAudioAddonModule | null = null
 let nativeAddonLoadError: string | null = null
 try {
   // Determine path based on environment
@@ -713,19 +522,19 @@ try {
   }
 
   // Try to load
-  visualizerDSP = require(modulePath)
-  if (!visualizerDSP?.playback) {
+  nativeAddon = require(modulePath)
+  if (!nativeAddon?.playback) {
     nativeAddonLoadError = 'Native addon loaded, but playback exports are missing. Rebuild the native addon for this platform.'
   }
-  console.log('Native visualizer DSP module loaded successfully', modulePath)
+  console.log('Native addon loaded successfully', modulePath)
 } catch (error) {
   nativeAddonLoadError = error instanceof Error
     ? `Failed to load native addon: ${error.message}`
     : 'Failed to load native addon.'
-  console.warn('Failed to load native visualizer DSP module:', error)
+  console.warn('Failed to load native addon:', error)
 }
 
-const nativeAudioController = createNativeAudioController(visualizerDSP, {
+const nativeAudioController = createNativeAudioController(nativeAddon, {
   unavailableReason: nativeAddonLoadError
 })
 
@@ -948,45 +757,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => ipcRenderer.removeListener('tray-controls:command', handler)
     },
   },
-
-  notch: {
-    getState: () => ipcRenderer.invoke('notch:getState'),
-    setPrefs: prefs => ipcRenderer.invoke('notch:setPrefs', prefs),
-    getSnapshot: () => ipcRenderer.invoke('notch:getSnapshot'),
-    onState: callback => {
-      const handler = (_: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) => callback(state)
-      ipcRenderer.on('notch:state', handler)
-      return () => ipcRenderer.removeListener('notch:state', handler)
-    },
-    onSnapshot: callback => {
-      const handler = (_: Electron.IpcRendererEvent, snapshot: Parameters<typeof callback>[0]) => callback(snapshot)
-      ipcRenderer.on('notch:snapshot', handler)
-      return () => ipcRenderer.removeListener('notch:snapshot', handler)
-    },
-    onVisualizerChunk: callback => {
-      const handler = (_: Electron.IpcRendererEvent, chunk: Parameters<typeof callback>[0]) => callback(chunk)
-      ipcRenderer.on('notch:visualizerChunk', handler)
-      return () => ipcRenderer.removeListener('notch:visualizerChunk', handler)
-    },
-    sendCommand: command => ipcRenderer.send('notch:command', command),
-    expand: () => ipcRenderer.send('notch:expand'),
-    collapse: () => ipcRenderer.send('notch:collapse'),
-    openAstra: () => ipcRenderer.send('notch:openAstra'),
-    ready: () => ipcRenderer.send('notch:ready'),
-    setSurface: bounds => ipcRenderer.send('notch:surface', bounds),
-    setReducedMotion: reduced => ipcRenderer.send('notch:reducedMotion', reduced),
-  } satisfies NotchAPI,
   miniPlayer: {
     open: () => ipcRenderer.invoke('mini-player:open'),
     close: () => ipcRenderer.invoke('mini-player:close'),
     getWindowState: () => ipcRenderer.invoke('mini-player:getWindowState'),
     isCursorInsideWindow: () => ipcRenderer.invoke('mini-player:isCursorInsideWindow'),
-    setVisualizerMode: (mode: MiniPlayerVisualizerMode) => ipcRenderer.invoke('mini-player:setVisualizerMode', mode),
     toggleAlwaysOnTop: () => ipcRenderer.invoke('mini-player:toggleAlwaysOnTop'),
     getSnapshot: () => ipcRenderer.invoke('mini-player:getSnapshot'),
     publishSnapshot: (snapshot: MiniPlayerSnapshot) => ipcRenderer.send('mini-player:publishSnapshot', snapshot),
-    publishQueueSnapshot: (snapshot: MiniPlayerQueueSnapshot) => ipcRenderer.send('mini-player:publishQueueSnapshot', snapshot),
-    publishVisualizerChunk: (chunk: MiniPlayerVisualizerStreamChunk) => ipcRenderer.send('mini-player:publishVisualizerChunk', chunk),
     sendCommand: (command: MiniPlayerCommand) => ipcRenderer.send('mini-player:sendCommand', command),
     onSnapshot: (callback: (snapshot: MiniPlayerSnapshot) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, snapshot: MiniPlayerSnapshot) => callback(snapshot)
@@ -1003,19 +781,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('mini-player:windowState', handler)
       return () => ipcRenderer.removeListener('mini-player:windowState', handler)
     },
-    onVisualizerChunk: (callback: (chunk: MiniPlayerVisualizerStreamChunk) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, chunk: MiniPlayerVisualizerStreamChunk) => callback(chunk)
-      ipcRenderer.on('mini-player:visualizerChunk', handler)
-      return () => ipcRenderer.removeListener('mini-player:visualizerChunk', handler)
-    }
-  },
-
-  companionApi: {
-    onCommand: (callback: (command: CompanionApiRendererCommand) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, command: CompanionApiRendererCommand) => callback(command)
-      ipcRenderer.on('companion-api:command', handler)
-      return () => ipcRenderer.removeListener('companion-api:command', handler)
-    }
   },
 
   lyricsPopout: {
@@ -1039,23 +804,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       const handler = (_event: Electron.IpcRendererEvent, state: LyricsPopoutWindowState) => callback(state)
       ipcRenderer.on('lyrics-popout:windowState', handler)
       return () => ipcRenderer.removeListener('lyrics-popout:windowState', handler)
-    }
-  },
-
-  scopePopout: {
-    open: (scope: ScopeKind) => ipcRenderer.invoke('scope-popout:open', scope),
-    recall: (scope: ScopeKind) => ipcRenderer.invoke('scope-popout:recall', scope),
-    getState: () => ipcRenderer.invoke('scope-popout:getState'),
-    publishChunk: (chunk: ScopePopoutChunk) => ipcRenderer.send('scope-popout:publishChunk', chunk),
-    onState: (callback: (state: ScopePopoutState) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, state: ScopePopoutState) => callback(state)
-      ipcRenderer.on('scope-popout:state', handler)
-      return () => ipcRenderer.removeListener('scope-popout:state', handler)
-    },
-    onChunk: (callback: (chunk: ScopePopoutChunk) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, chunk: ScopePopoutChunk) => callback(chunk)
-      ipcRenderer.on('scope-popout:chunk', handler)
-      return () => ipcRenderer.removeListener('scope-popout:chunk', handler)
     }
   },
 
@@ -1135,11 +883,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
 
-  updates: {
-    checkForUpdates: (): Promise<UpdateCheckResult> => ipcRenderer.invoke('updates:check'),
-    openReleasesPage: (releaseUrl?: string) => ipcRenderer.invoke('updates:openReleasesPage', releaseUrl)
-  },
-
   theme: {
     setRuntimeIconDataUrl: (payload: string | RuntimeIconImageSetPayload) =>
       ipcRenderer.send('theme:setRuntimeIconDataUrl', payload),
@@ -1157,267 +900,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       const handler = (_event: Electron.IpcRendererEvent, actionId: InputActionId) => callback(actionId)
       ipcRenderer.on('input-bindings:global-action', handler)
       return () => ipcRenderer.removeListener('input-bindings:global-action', handler)
-    }
-  },
-
-  // Integrations
-  discord: {
-    configure: (options: DiscordRpcConfigureOptions): Promise<DiscordRpcConfigureResult> =>
-      ipcRenderer.invoke('discord:configure', options),
-    updatePresence: (update: DiscordPresenceUpdate) => ipcRenderer.send('discord:updatePresence', update),
-    clearPresence: () => ipcRenderer.send('discord:clearPresence'),
-    resolveCoverArt: (query: DiscordCoverArtLookupQuery): Promise<DiscordCoverArtLookupResult> =>
-      ipcRenderer.invoke('discord:resolveCoverArt', query)
-  },
-
-  localApi: {
-    getStatus: (): Promise<LocalApiStatus> => ipcRenderer.invoke('local-api:getStatus'),
-    setEnabled: (enabled: boolean): Promise<LocalApiStatus> => ipcRenderer.invoke('local-api:setEnabled', enabled),
-    setControlsEnabled: (enabled: boolean): Promise<LocalApiStatus> =>
-      ipcRenderer.invoke('local-api:setControlsEnabled', enabled),
-    setLibrarySearchEnabled: (enabled: boolean): Promise<LocalApiStatus> =>
-      ipcRenderer.invoke('local-api:setLibrarySearchEnabled', enabled),
-    setLibraryWriteEnabled: (enabled: boolean): Promise<LocalApiStatus> =>
-      ipcRenderer.invoke('local-api:setLibraryWriteEnabled', enabled),
-    setPort: (port: number): Promise<LocalApiStatus> => ipcRenderer.invoke('local-api:setPort', port),
-    rotateToken: (): Promise<LocalApiStatus> => ipcRenderer.invoke('local-api:rotateToken'),
-    resetToDefaults: (): Promise<LocalApiStatus> => ipcRenderer.invoke('local-api:resetToDefaults'),
-    onStatus: (callback: (status: LocalApiStatus) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, status: LocalApiStatus) => callback(status)
-      ipcRenderer.on('local-api:status', handler)
-      return () => ipcRenderer.removeListener('local-api:status', handler)
-    }
-  },
-
-  devices: {
-    getStatus: (): Promise<PhoneRemoteStatus> => ipcRenderer.invoke('devices:getStatus'),
-    list: (): Promise<PhoneRemotePairedDevice[]> => ipcRenderer.invoke('devices:list'),
-    setEnabled: (enabled: boolean): Promise<PhoneRemoteStatus> => ipcRenderer.invoke('devices:setEnabled', enabled),
-    rename: (id: string, name: string): Promise<PhoneRemotePairedDevice | null> => ipcRenderer.invoke('devices:rename', id, name),
-    forget: (id: string): Promise<PhoneRemotePairedDevice | null> => ipcRenderer.invoke('devices:forget', id),
-    onStatus: (callback: (status: PhoneRemoteStatus) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, status: PhoneRemoteStatus) => callback(status)
-      ipcRenderer.on('phone-remote:status', handler)
-      return () => ipcRenderer.removeListener('phone-remote:status', handler)
-    }
-  },
-
-  phoneRemote: {
-    getStatus: (): Promise<PhoneRemoteStatus> => ipcRenderer.invoke('phone-remote:getStatus'),
-    createPairingTicket: (baseUrl?: string, clientKind?: PhoneRemoteClientKind): Promise<PhoneRemotePairingTicket> =>
-      ipcRenderer.invoke('phone-remote:createPairingTicket', baseUrl, clientKind),
-    listPairedDevices: (): Promise<PhoneRemotePairedDevice[]> =>
-      ipcRenderer.invoke('phone-remote:listPairedDevices'),
-    listPendingPairingRequests: (): Promise<PhoneRemotePendingPairingRequest[]> =>
-      ipcRenderer.invoke('phone-remote:listPendingPairingRequests'),
-    approvePairingRequest: (id: string, grantedScopes?: CompanionApiScope[]): Promise<PhoneRemotePendingPairingRequest | null> =>
-      ipcRenderer.invoke('phone-remote:approvePairingRequest', id, grantedScopes),
-    rejectPairingRequest: (id: string): Promise<PhoneRemotePendingPairingRequest | null> =>
-      ipcRenderer.invoke('phone-remote:rejectPairingRequest', id),
-    revokePairedDevice: (id: string): Promise<PhoneRemotePairedDevice | null> =>
-      ipcRenderer.invoke('phone-remote:revokePairedDevice', id),
-    revokeAllPairedDevices: (): Promise<number> => ipcRenderer.invoke('phone-remote:revokeAllPairedDevices'),
-    setEnabled: (enabled: boolean): Promise<PhoneRemoteStatus> =>
-      ipcRenderer.invoke('phone-remote:setEnabled', enabled),
-    setPort: (port: number): Promise<PhoneRemoteStatus> => ipcRenderer.invoke('phone-remote:setPort', port),
-    setSyncEnabled: (enabled: boolean): Promise<PhoneRemoteStatus> =>
-      ipcRenderer.invoke('phone-remote:setSyncEnabled', enabled),
-    requestSync: (): Promise<PhoneRemoteStatus> => ipcRenderer.invoke('phone-remote:requestSync'),
-    resolveSyncConflict: (syncUid: string, resolution: PhoneSyncConflictResolution): Promise<PhoneRemoteStatus> =>
-      ipcRenderer.invoke('phone-remote:resolveSyncConflict', syncUid, resolution),
-    resetToDefaults: (): Promise<PhoneRemoteStatus> => ipcRenderer.invoke('phone-remote:resetToDefaults'),
-    onStatus: (callback: (status: PhoneRemoteStatus) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, status: PhoneRemoteStatus) => callback(status)
-      ipcRenderer.on('phone-remote:status', handler)
-      return () => ipcRenderer.removeListener('phone-remote:status', handler)
-    }
-  },
-
-  parallax: {
-    // Read once at preload init. Renderer cannot reach process.env directly with contextIsolation,
-    // so we expose the resolved boolean.
-    //
-    // History:
-    //   - Phase 2B (§13.5) shipped predictor as opt-in via PARALLAX_USE_HOST_PREDICTOR=1.
-    //   - After macOS rig validation (rate +2.2 ppm vs env-off +4.1 ppm, jitter 0.4×, single
-    //     early snap) §13.5.1 flipped it to default-on with PARALLAX_DISABLE_HOST_PREDICTOR=1
-    //     as the kill switch.
-    //   - 2026-06 Windows + complex-audio-path testing showed the predictor introduces a
-    //     session-dependent static bias (~5-6 ms shifts across restarts, occasionally
-    //     20-25 ms) that breaks the "calibrate manual trim once" path. Phase 1 nominal
-    //     timeline alone gives a stable (if biased) offset users can dial in once and trust.
-    //     Polarity flipped: predictor is now OPT-IN again, via PARALLAX_ENABLE_HOST_PREDICTOR=1.
-    //   - PARALLAX_DISABLE_HOST_PREDICTOR still honored as an explicit override — forces off
-    //     even if the enable flag is set, so users who already had the kill switch in their
-    //     env stay at off without breakage.
-    //
-    // CSV `loop_source` continues to distinguish predictor vs phase1 frames so the active path
-    // is verifiable per session.
-    //
-    // The flag still lives on the SINK process — same gotcha as before
-    // (feedback_parallax-env-flag-machine-side memory). Setting it on the host has no effect.
-    useHostPredictor: ((): boolean => {
-      const explicitDisable = process.env.PARALLAX_DISABLE_HOST_PREDICTOR
-      if (explicitDisable === '1' || explicitDisable === 'true') return false
-      const explicitEnable = process.env.PARALLAX_ENABLE_HOST_PREDICTOR
-      return explicitEnable === '1' || explicitEnable === 'true'
-    })(),
-    // §14.1.4 — `--zone` launch flag (or PARALLAX_LAUNCH_ZONE=1 env). Read once at preload init.
-    // Main process translates the argv flag into the env var before this script runs. Renderer's
-    // uiStore seeds `isZoneDisplayActive` from this OR the persisted preference.
-    launchInZoneMode: ((): boolean => {
-      const raw = process.env.PARALLAX_LAUNCH_ZONE
-      return raw === '1' || raw === 'true'
-    })(),
-    getStatus: (): Promise<ParallaxStatus> => ipcRenderer.invoke('parallax:getStatus'),
-    getEndpointIdentity: (): Promise<{ hostname: string; lanIps: string[] }> =>
-      ipcRenderer.invoke('parallax:getEndpointIdentity'),
-    fetchSinkArtwork: (streamId: string): Promise<string | null> =>
-      ipcRenderer.invoke('parallax:fetchSinkArtwork', streamId),
-    requestSinkTrimUpdate: (
-      outputDeviceId: string,
-      outputDeviceLabel: string | null,
-      advanceMs: number
-    ): Promise<boolean> =>
-      ipcRenderer.invoke('parallax:requestSinkTrimUpdate', outputDeviceId, outputDeviceLabel, advanceMs),
-    listPairedSinks: (): Promise<ParallaxPairedSink[]> => ipcRenderer.invoke('parallax:listPairedSinks'),
-    setHostEnabled: (enabled: boolean): Promise<ParallaxStatus> =>
-      ipcRenderer.invoke('parallax:setHostEnabled', enabled),
-    // §20 Commit 1. Sink-role toggle.
-    setSinkEnabled: (enabled: boolean): Promise<ParallaxStatus> =>
-      ipcRenderer.invoke('parallax:setSinkEnabled', enabled),
-    // §20 Commit 2. mDNS browse on/off + event subscription. Advertise lifecycle is owned by
-    // main (bound to sinkEnabled) — no IPC needed there.
-    startDiscoveryBrowse: (): Promise<{ ok: true }> =>
-      ipcRenderer.invoke('parallax:startDiscoveryBrowse'),
-    stopDiscoveryBrowse: (): Promise<{ ok: true }> =>
-      ipcRenderer.invoke('parallax:stopDiscoveryBrowse'),
-    onDiscoveryEvent: (callback: (event: ParallaxDiscoveryEvent) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, event: ParallaxDiscoveryEvent) => callback(event)
-      ipcRenderer.on('parallax:discoveryEvent', handler)
-      return () => ipcRenderer.removeListener('parallax:discoveryEvent', handler)
-    },
-    // §20 Commit 3 pair flow. Wizard calls initiate → user reads sink PIN → wizard calls
-    // submitPin. Cancel discards the host-side candidate; the sink expires its pending state
-    // independently via TTL. Errors bubble through the IPC reject channel.
-    initiatePair: (sinkBaseUrl: string): Promise<{
-      pairingId: string
-      sinkParallaxEndpointUuid: string | null
-      sinkName: string
-      expiresInSeconds: number
-    }> => ipcRenderer.invoke('parallax:initiatePair', sinkBaseUrl),
-    submitPairPin: (
-      pairingId: string,
-      pin: string,
-      sinkName?: string
-    ): Promise<{ sinkId: string; sinkName: string; sinkParallaxEndpointUuid: string | null }> =>
-      ipcRenderer.invoke('parallax:submitPairPin', pairingId, pin, sinkName),
-    cancelPair: (pairingId: string): Promise<{ ok: boolean }> =>
-      ipcRenderer.invoke('parallax:cancelPair', pairingId),
-    cancelIncomingPair: (): Promise<{ ok: true }> =>
-      ipcRenderer.invoke('parallax:cancelIncomingPair'),
-    approveIncomingPair: (): Promise<{ ok: boolean }> =>
-      ipcRenderer.invoke('parallax:approveIncomingPair'),
-    setHostPort: (port: number): Promise<ParallaxStatus> => ipcRenderer.invoke('parallax:setHostPort', port),
-    disconnectSink: (): Promise<ParallaxStatus> => ipcRenderer.invoke('parallax:disconnectSink'),
-    publishHostStreamStart: (
-      info: ParallaxHostStreamStartInfo,
-      options?: ParallaxHostStreamStartOptions
-    ): Promise<ParallaxTimelineState> => ipcRenderer.invoke('parallax:publishHostStreamStart', info, options),
-    publishHostNextStreamStart: (
-      info: ParallaxHostStreamStartInfo,
-      options: ParallaxHostNextStreamStartOptions
-    ): Promise<ParallaxTimelineState> => ipcRenderer.invoke('parallax:publishHostNextStreamStart', info, options),
-    publishHostNextStreamCancel: (): Promise<void> =>
-      ipcRenderer.invoke('parallax:publishHostNextStreamCancel'),
-    publishHostPromoteNextStream: (): Promise<ParallaxTimelineState | null> =>
-      ipcRenderer.invoke('parallax:publishHostPromoteNextStream'),
-    publishHostAudioChunk: (chunk: ParallaxAudioChunk): Promise<void> =>
-      ipcRenderer.invoke('parallax:publishHostAudioChunk', chunk),
-    publishHostTimeline: (timeline: ParallaxTimelineState, options?: ParallaxHostTimelinePublishOptions): Promise<void> =>
-      ipcRenderer.invoke('parallax:publishHostTimeline', timeline, options),
-    publishHostEmitAnchor: (anchor: Omit<Extract<ParallaxTimelineEvent, { type: 'host-emit-anchor' }>, 'emittedAtHostTimeMs'>): Promise<void> =>
-      ipcRenderer.invoke('parallax:publishHostEmitAnchor', anchor),
-    stopHostStream: (streamId?: string): Promise<void> => ipcRenderer.invoke('parallax:stopHostStream', streamId),
-    publishSinkTelemetry: (telemetry: ParallaxSinkTelemetry): Promise<void> =>
-      ipcRenderer.invoke('parallax:publishSinkTelemetry', telemetry),
-    reportHostLatency: (metrics: ParallaxOutputLatencyMetrics): Promise<void> =>
-      ipcRenderer.invoke('parallax:reportHostLatency', metrics),
-    revokePairedSink: (id: string): Promise<ParallaxPairedSink | null> =>
-      ipcRenderer.invoke('parallax:revokePairedSink', id),
-    renamePairedSink: (id: string, name: string): Promise<ParallaxPairedSink | null> =>
-      ipcRenderer.invoke('parallax:renamePairedSink', id, name),
-    setSinkPlaybackEnabled: (id: string, enabled: boolean): Promise<ParallaxStatus> =>
-      ipcRenderer.invoke('parallax:setSinkPlaybackEnabled', id, enabled),
-    setAllSinksPlaybackEnabled: (enabled: boolean): Promise<ParallaxStatus> =>
-      ipcRenderer.invoke('parallax:setAllSinksPlaybackEnabled', enabled),
-    revokeAllPairedSinks: (): Promise<number> => ipcRenderer.invoke('parallax:revokeAllPairedSinks'),
-    clearHostPresenceCache: (sinkId?: string): Promise<ParallaxStatus> =>
-      ipcRenderer.invoke('parallax:clearHostPresenceCache', sinkId),
-    resetToDefaults: (): Promise<ParallaxStatus> => ipcRenderer.invoke('parallax:resetToDefaults'),
-    // §14.1.1. Host UI calls this when the user moves a per-sink trim stepper. Main process
-    // persists to pairedSink.trims and broadcasts `sink-trim-update` to that sink's SSE clients.
-    setSinkTrim: (
-      sinkId: string,
-      outputDeviceId: string,
-      outputDeviceLabel: string | null,
-      advanceMs: number
-    ): Promise<ParallaxStatus> =>
-      ipcRenderer.invoke('parallax:setSinkTrim', sinkId, outputDeviceId, outputDeviceLabel, advanceMs),
-    // §14.1.2. Sink-side durable pairing. `setSinkConnection` persists creds after a successful
-    // pair; `getSinkConnection` populates the "paired with X" UI; `forgetSinkConnection` is the
-    // sink-side symmetric of the host's "Revoke" — wipes creds and stops auto-reconnect.
-    forgetSinkConnection: (): Promise<ParallaxStatus> =>
-      ipcRenderer.invoke('parallax:forgetSinkConnection'),
-    reconnectFromPersisted: (): Promise<ParallaxStatus> =>
-      ipcRenderer.invoke('parallax:reconnectFromPersisted'),
-    startAutoReconnect: (): Promise<{ scheduled: boolean; reason?: 'no-persisted-connection' | 'host-mode-active' }> =>
-      ipcRenderer.invoke('parallax:startAutoReconnect'),
-    onSinkPaired: (callback: () => void) => {
-      const handler = () => callback()
-      ipcRenderer.on('parallax:sinkPaired', handler)
-      return () => ipcRenderer.removeListener('parallax:sinkPaired', handler)
-    },
-    onStatus: (callback: (status: ParallaxStatus) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, status: ParallaxStatus) => callback(status)
-      ipcRenderer.on('parallax:status', handler)
-      return () => ipcRenderer.removeListener('parallax:status', handler)
-    },
-    onEvent: (callback: (event: ParallaxTimelineEvent) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, event: ParallaxTimelineEvent) => callback(event)
-      ipcRenderer.on('parallax:event', handler)
-      return () => ipcRenderer.removeListener('parallax:event', handler)
-    },
-    onAudioChunk: (callback: (chunk: ParallaxAudioChunk) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, chunk: ParallaxAudioChunk) => callback(chunk)
-      ipcRenderer.on('parallax:audioChunk', handler)
-      return () => ipcRenderer.removeListener('parallax:audioChunk', handler)
-    }
-  },
-
-  lastFm: {
-    getStatus: (): Promise<LastFmStatus> => ipcRenderer.invoke('lastfm:getStatus'),
-    setEnabled: (enabled: boolean): Promise<LastFmStatus> => ipcRenderer.invoke('lastfm:setEnabled', enabled),
-    createCustomProfile: (input: LastFmCustomProfileInput): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:createCustomProfile', input),
-    updateCustomProfile: (profileId: string, input: LastFmCustomProfileInput): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:updateCustomProfile', profileId, input),
-    deleteCustomProfile: (profileId: string): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:deleteCustomProfile', profileId),
-    setActiveProfile: (profileId: string): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:setActiveProfile', profileId),
-    setProfileEnabled: (profileId: string, enabled: boolean): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:setProfileEnabled', profileId, enabled),
-    beginAuth: (profileId?: string): Promise<LastFmAuthStartResult> => ipcRenderer.invoke('lastfm:beginAuth', profileId),
-    finishAuth: (): Promise<LastFmAuthFinishResult> => ipcRenderer.invoke('lastfm:finishAuth'),
-    disconnect: (): Promise<LastFmStatus> => ipcRenderer.invoke('lastfm:disconnect'),
-    disconnectProfile: (profileId: string): Promise<LastFmStatus> =>
-      ipcRenderer.invoke('lastfm:disconnectProfile', profileId),
-    resetToDefaults: (): Promise<LastFmStatus> => ipcRenderer.invoke('lastfm:resetToDefaults'),
-    onStatus: (callback: (status: LastFmStatus) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, status: LastFmStatus) => callback(status)
-      ipcRenderer.on('lastfm:status', handler)
-      return () => ipcRenderer.removeListener('lastfm:status', handler)
     }
   },
 
@@ -1642,20 +1124,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readTextFile: (filePath: string) => ipcRenderer.invoke('fs:readTextFile', filePath),
   readFileAsDataUrl: (filePath: string) => ipcRenderer.invoke('fs:readDataUrl', filePath) as Promise<string | null>,
   writeFile: (filePath: string, content: string) => ipcRenderer.invoke('fs:writeTextFile', filePath, content),
-  writeSettingsTransferFile: (filePath: string, content: string) =>
-    ipcRenderer.invoke('settings-transfer:writeFile', filePath, content) as Promise<boolean>,
   revealFileInFolder: (filePath: string) => ipcRenderer.invoke('fs:revealFileInFolder', filePath) as Promise<boolean>,
 
   statsShare: {
     copyPng: (bytes: Uint8Array) => ipcRenderer.invoke('stats-share:copy-png', bytes) as Promise<boolean>,
     savePng: (bytes: Uint8Array, suggestedFileName: string) =>
       ipcRenderer.invoke('stats-share:save-png', bytes, suggestedFileName) as Promise<string | null>
-  },
-
-  signalShare: {
-    copyPng: (bytes: Uint8Array) => ipcRenderer.invoke('signal-share:copy-png', bytes) as Promise<boolean>,
-    savePng: (bytes: Uint8Array, suggestedFileName: string) =>
-      ipcRenderer.invoke('signal-share:save-png', bytes, suggestedFileName) as Promise<string | null>
   },
 
   // Library operations
@@ -1667,8 +1141,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('library:getTracksByPaths', trackPaths) as Promise<DbTrack[]>,
     getAvailableTrackPaths: () =>
       ipcRenderer.invoke('library:getAvailableTrackPaths') as Promise<string[]>,
-    getHomeDashboard: (query?: HomeDashboardQuery) =>
-      ipcRenderer.invoke('library:getHomeDashboard', query) as Promise<HomeDashboard>,
     getTracksByArtist: (artist: string, mode?: LibraryArtistBrowseMode) =>
       ipcRenderer.invoke('library:getTracksByArtist', artist, mode),
     getTracksByGenre: (genre: string) =>
@@ -1852,14 +1324,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     clearDetailedListeningHistory: () =>
       ipcRenderer.invoke('library:clearDetailedListeningHistory') as Promise<ListeningHistoryStatus>,
 
-    // Listening stats transfer (settings import/export)
-    getListeningStatsTransferAvailability: () =>
-      ipcRenderer.invoke('library:getListeningStatsTransferAvailability') as Promise<ListeningStatsTransferAvailability>,
-    exportListeningStatsTransfer: (request?: ListeningStatsExportRequest) =>
-      ipcRenderer.invoke('library:exportListeningStatsTransfer', request) as Promise<ListeningStatsExportBundle>,
-    applyListeningStatsTransfer: (request: ListeningStatsApplyRequest) =>
-      ipcRenderer.invoke('library:applyListeningStatsTransfer', request) as Promise<ListeningStatsImportResult>,
-
     // External listening imports (the public astra-listening-import format)
     readListeningImportFile: (filePath: string) =>
       ipcRenderer.invoke('library:readListeningImportFile', filePath) as Promise<ListeningImportPreview>,
@@ -1901,45 +1365,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   }
 })
 
-// Expose Visualizer API
-contextBridge.exposeInMainWorld('visualizerAPI', visualizerDSP)
-// Diagnostics sibling to `visualizerAPI` (which is `null` when the addon fails to load, so it
-// can't carry a reason itself). Lets the renderer surface *why* native-only visualizers are
-// blank — the reason string distinguishes a missing file from a shared-lib/ABI mismatch.
-contextBridge.exposeInMainWorld('visualizerAddonStatus', {
-  available: Boolean(visualizerDSP),
-  reason: nativeAddonLoadError,
-})
 contextBridge.exposeInMainWorld('nativeAudioAPI', nativeAudioController)
-// §22 Commit 1 — Parallax loopback (Windows-only WASAPI, stubbed elsewhere). Wrapped in plain
-// JS thunks rather than exposing the native sub-object directly — contextBridge handles
-// `visualizerDSP` at top level via Electron's special path but does NOT fully forward arbitrary
-// nested native objects, so a sub-object extraction (which is what we want here) returns
-// proxies that don't invoke cleanly. The wrappers are cheap, stay in the preload process (no
-// IPC), and preserve the no-jitter property `wallNowMs()` needs for the §22.11(a) clock anchor.
-const parallaxLoopbackNative = (visualizerDSP as {
-  parallaxLoopback?: {
-    isSupported: () => { supported: boolean; reason?: string }
-    wallNowMs: () => number
-    start: () => { ok: boolean; endpoint?: unknown; error?: string }
-    stop: () => void
-    drain: () => Array<unknown>
-    isRunning: () => boolean
-  }
-} | null)?.parallaxLoopback ?? null
-contextBridge.exposeInMainWorld(
-  'parallaxLoopbackAPI',
-  parallaxLoopbackNative
-    ? {
-        isSupported: () => parallaxLoopbackNative.isSupported(),
-        wallNowMs: () => parallaxLoopbackNative.wallNowMs(),
-        start: () => parallaxLoopbackNative.start(),
-        stop: () => parallaxLoopbackNative.stop(),
-        drain: () => parallaxLoopbackNative.drain(),
-        isRunning: () => parallaxLoopbackNative.isRunning()
-      }
-    : null
-)
 
 // Type declarations for renderer
 declare global {
@@ -1964,8 +1390,6 @@ declare global {
       getPlaybackSnapshot: () => Promise<NativeAudioPlaybackSnapshot>
       getNativeAudioDiagnosticReport: () => Promise<NativeAudioDiagnosticReport>
       getBufferMemoryStats: () => Promise<AudioBufferMemoryStats>
-      setVisualizerTapDemand: (demand: NativeAudioVisualizerTapDemand) => Promise<void>
-      flushVisualizerChunks: () => NativeAudioVisualizerChunk[]
       onEvent: (callback: (event: NativeAudioEvent) => void) => () => void
     }
     electronAPI: {
@@ -1990,26 +1414,18 @@ declare global {
         publishRendererState: (state: TrayRendererState) => void
         onCommand: (callback: (command: TrayRendererCommand) => void) => () => void
       }
-      notch: NotchAPI
       miniPlayer: {
         open: () => Promise<void>
         close: () => Promise<void>
         getWindowState: () => Promise<MiniPlayerWindowState>
         isCursorInsideWindow: () => Promise<boolean>
-        setVisualizerMode: (mode: MiniPlayerVisualizerMode) => Promise<MiniPlayerWindowState>
         toggleAlwaysOnTop: () => Promise<MiniPlayerWindowState>
         getSnapshot: () => Promise<MiniPlayerSnapshot | null>
         publishSnapshot: (snapshot: MiniPlayerSnapshot) => void
-        publishQueueSnapshot: (snapshot: MiniPlayerQueueSnapshot) => void
-        publishVisualizerChunk: (chunk: MiniPlayerVisualizerStreamChunk) => void
         sendCommand: (command: MiniPlayerCommand) => void
         onSnapshot: (callback: (snapshot: MiniPlayerSnapshot) => void) => () => void
         onCommand: (callback: (command: MiniPlayerCommand) => void) => () => void
         onWindowState: (callback: (state: MiniPlayerWindowState) => void) => () => void
-        onVisualizerChunk: (callback: (chunk: MiniPlayerVisualizerStreamChunk) => void) => () => void
-      }
-      companionApi: {
-        onCommand: (callback: (command: CompanionApiRendererCommand) => void) => () => void
       }
       lyricsPopout: {
         open: () => Promise<void>
@@ -2021,14 +1437,6 @@ declare global {
         onSnapshot: (callback: (snapshot: LyricsPopoutSnapshot) => void) => () => void
         onCommand: (callback: (command: LyricsPopoutCommand) => void) => () => void
         onWindowState: (callback: (state: LyricsPopoutWindowState) => void) => () => void
-      }
-      scopePopout: {
-        open: (scope: ScopeKind) => Promise<ScopePopoutState>
-        recall: (scope: ScopeKind) => Promise<ScopePopoutState>
-        getState: () => Promise<ScopePopoutState>
-        publishChunk: (chunk: ScopePopoutChunk) => void
-        onState: (callback: (state: ScopePopoutState) => void) => () => void
-        onChunk: (callback: (chunk: ScopePopoutChunk) => void) => () => void
       }
 
       // Platform
@@ -2069,10 +1477,6 @@ declare global {
         logRendererTiming: (timing: LibraryDiagnosticsRendererTimingEvent) => Promise<boolean>
         onStatus: (callback: (status: LibraryDiagnosticsStatus) => void) => () => void
       }
-      updates: {
-        checkForUpdates: () => Promise<UpdateCheckResult>
-        openReleasesPage: (releaseUrl?: string) => Promise<boolean>
-      }
       theme: {
         setRuntimeIconDataUrl: (payload: string | RuntimeIconImageSetPayload) => void
       }
@@ -2080,135 +1484,6 @@ declare global {
         configureGlobal: (requests: GlobalShortcutRegistrationRequest[]) => Promise<GlobalShortcutRegistrationResult[]>
         onInput: (callback: (input: RawBindingInput) => void) => () => void
         onGlobalAction: (callback: (actionId: InputActionId) => void) => () => void
-      }
-
-      // Integrations
-      discord: {
-        configure: (options: DiscordRpcConfigureOptions) => Promise<DiscordRpcConfigureResult>
-        updatePresence: (update: DiscordPresenceUpdate) => void
-        clearPresence: () => void
-        resolveCoverArt: (query: DiscordCoverArtLookupQuery) => Promise<DiscordCoverArtLookupResult>
-      }
-      localApi: {
-        getStatus: () => Promise<LocalApiStatus>
-        setEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-        setControlsEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-        setLibrarySearchEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-        setLibraryWriteEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-        setPort: (port: number) => Promise<LocalApiStatus>
-        rotateToken: () => Promise<LocalApiStatus>
-        resetToDefaults: () => Promise<LocalApiStatus>
-        onStatus: (callback: (status: LocalApiStatus) => void) => () => void
-      }
-      devices: {
-        getStatus: () => Promise<PhoneRemoteStatus>
-        list: () => Promise<PhoneRemotePairedDevice[]>
-        setEnabled: (enabled: boolean) => Promise<PhoneRemoteStatus>
-        rename: (id: string, name: string) => Promise<PhoneRemotePairedDevice | null>
-        forget: (id: string) => Promise<PhoneRemotePairedDevice | null>
-        onStatus: (callback: (status: PhoneRemoteStatus) => void) => () => void
-      }
-      phoneRemote: {
-        getStatus: () => Promise<PhoneRemoteStatus>
-        createPairingTicket: (baseUrl?: string, clientKind?: PhoneRemoteClientKind) => Promise<PhoneRemotePairingTicket>
-        listPairedDevices: () => Promise<PhoneRemotePairedDevice[]>
-        listPendingPairingRequests: () => Promise<PhoneRemotePendingPairingRequest[]>
-        approvePairingRequest: (id: string, grantedScopes?: CompanionApiScope[]) => Promise<PhoneRemotePendingPairingRequest | null>
-        rejectPairingRequest: (id: string) => Promise<PhoneRemotePendingPairingRequest | null>
-        revokePairedDevice: (id: string) => Promise<PhoneRemotePairedDevice | null>
-        revokeAllPairedDevices: () => Promise<number>
-        setEnabled: (enabled: boolean) => Promise<PhoneRemoteStatus>
-        setPort: (port: number) => Promise<PhoneRemoteStatus>
-        setSyncEnabled: (enabled: boolean) => Promise<PhoneRemoteStatus>
-        requestSync: () => Promise<PhoneRemoteStatus>
-        resolveSyncConflict: (syncUid: string, resolution: PhoneSyncConflictResolution) => Promise<PhoneRemoteStatus>
-        resetToDefaults: () => Promise<PhoneRemoteStatus>
-        onStatus: (callback: (status: PhoneRemoteStatus) => void) => () => void
-      }
-      parallax: {
-        useHostPredictor: boolean
-        launchInZoneMode: boolean
-        getStatus: () => Promise<ParallaxStatus>
-        getEndpointIdentity: () => Promise<{ hostname: string; lanIps: string[] }>
-        fetchSinkArtwork: (streamId: string) => Promise<string | null>
-        requestSinkTrimUpdate: (
-          outputDeviceId: string,
-          outputDeviceLabel: string | null,
-          advanceMs: number
-        ) => Promise<boolean>
-        listPairedSinks: () => Promise<ParallaxPairedSink[]>
-        setHostEnabled: (enabled: boolean) => Promise<ParallaxStatus>
-        setSinkEnabled: (enabled: boolean) => Promise<ParallaxStatus>
-        startDiscoveryBrowse: () => Promise<{ ok: true }>
-        stopDiscoveryBrowse: () => Promise<{ ok: true }>
-        onDiscoveryEvent: (callback: (event: ParallaxDiscoveryEvent) => void) => () => void
-        initiatePair: (sinkBaseUrl: string) => Promise<{
-          pairingId: string
-          sinkParallaxEndpointUuid: string | null
-          sinkName: string
-          expiresInSeconds: number
-        }>
-        submitPairPin: (
-          pairingId: string,
-          pin: string,
-          sinkName?: string
-        ) => Promise<{ sinkId: string; sinkName: string; sinkParallaxEndpointUuid: string | null }>
-        cancelPair: (pairingId: string) => Promise<{ ok: boolean }>
-        cancelIncomingPair: () => Promise<{ ok: true }>
-        approveIncomingPair: () => Promise<{ ok: boolean }>
-        setHostPort: (port: number) => Promise<ParallaxStatus>
-        disconnectSink: () => Promise<ParallaxStatus>
-        publishHostStreamStart: (
-          info: ParallaxHostStreamStartInfo,
-          options?: ParallaxHostStreamStartOptions
-        ) => Promise<ParallaxTimelineState>
-        publishHostNextStreamStart: (
-          info: ParallaxHostStreamStartInfo,
-          options: ParallaxHostNextStreamStartOptions
-        ) => Promise<ParallaxTimelineState>
-        publishHostNextStreamCancel: () => Promise<void>
-        publishHostPromoteNextStream: () => Promise<ParallaxTimelineState | null>
-        publishHostAudioChunk: (chunk: ParallaxAudioChunk) => Promise<void>
-        publishHostTimeline: (timeline: ParallaxTimelineState, options?: ParallaxHostTimelinePublishOptions) => Promise<void>
-        publishHostEmitAnchor: (anchor: Omit<Extract<ParallaxTimelineEvent, { type: 'host-emit-anchor' }>, 'emittedAtHostTimeMs'>) => Promise<void>
-        stopHostStream: (streamId?: string) => Promise<void>
-        publishSinkTelemetry: (telemetry: ParallaxSinkTelemetry) => Promise<void>
-        reportHostLatency: (metrics: ParallaxOutputLatencyMetrics) => Promise<void>
-        revokePairedSink: (id: string) => Promise<ParallaxPairedSink | null>
-        renamePairedSink: (id: string, name: string) => Promise<ParallaxPairedSink | null>
-        setSinkPlaybackEnabled: (id: string, enabled: boolean) => Promise<ParallaxStatus>
-        setAllSinksPlaybackEnabled: (enabled: boolean) => Promise<ParallaxStatus>
-        revokeAllPairedSinks: () => Promise<number>
-        clearHostPresenceCache: (sinkId?: string) => Promise<ParallaxStatus>
-        resetToDefaults: () => Promise<ParallaxStatus>
-        setSinkTrim: (
-          sinkId: string,
-          outputDeviceId: string,
-          outputDeviceLabel: string | null,
-          advanceMs: number
-        ) => Promise<ParallaxStatus>
-        forgetSinkConnection: () => Promise<ParallaxStatus>
-        reconnectFromPersisted: () => Promise<ParallaxStatus>
-        startAutoReconnect: () => Promise<{ scheduled: boolean; reason?: 'no-persisted-connection' | 'host-mode-active' }>
-        onSinkPaired: (callback: () => void) => () => void
-        onStatus: (callback: (status: ParallaxStatus) => void) => () => void
-        onEvent: (callback: (event: ParallaxTimelineEvent) => void) => () => void
-        onAudioChunk: (callback: (chunk: ParallaxAudioChunk) => void) => () => void
-      }
-      lastFm: {
-        getStatus: () => Promise<LastFmStatus>
-        setEnabled: (enabled: boolean) => Promise<LastFmStatus>
-        createCustomProfile: (input: LastFmCustomProfileInput) => Promise<LastFmStatus>
-        updateCustomProfile: (profileId: string, input: LastFmCustomProfileInput) => Promise<LastFmStatus>
-        deleteCustomProfile: (profileId: string) => Promise<LastFmStatus>
-        setActiveProfile: (profileId: string) => Promise<LastFmStatus>
-        setProfileEnabled: (profileId: string, enabled: boolean) => Promise<LastFmStatus>
-        beginAuth: (profileId?: string) => Promise<LastFmAuthStartResult>
-        finishAuth: () => Promise<LastFmAuthFinishResult>
-        disconnect: () => Promise<LastFmStatus>
-        disconnectProfile: (profileId: string) => Promise<LastFmStatus>
-        resetToDefaults: () => Promise<LastFmStatus>
-        onStatus: (callback: (status: LastFmStatus) => void) => () => void
       }
       lyrics: {
         getStatus: () => Promise<LyricsStatus>
@@ -2312,15 +1587,10 @@ declare global {
       openFileDialog: (options: { title?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>
       readTextFile: (filePath: string) => Promise<string>
       readFileAsDataUrl: (filePath: string) => Promise<string | null>
-      writeSettingsTransferFile: (filePath: string, content: string) => Promise<boolean>
       writeFile: (filePath: string, content: string) => Promise<boolean>
       revealFileInFolder: (filePath: string) => Promise<boolean>
 
       statsShare: {
-        copyPng: (bytes: Uint8Array) => Promise<boolean>
-        savePng: (bytes: Uint8Array, suggestedFileName: string) => Promise<string | null>
-      }
-      signalShare: {
         copyPng: (bytes: Uint8Array) => Promise<boolean>
         savePng: (bytes: Uint8Array, suggestedFileName: string) => Promise<string | null>
       }
@@ -2331,7 +1601,6 @@ declare global {
         getTracksPage: (request?: LibraryTrackPageRequest) => Promise<LibraryTrackPage>
         getTracksByPaths: (trackPaths: string[]) => Promise<DbTrack[]>
         getAvailableTrackPaths: () => Promise<string[]>
-        getHomeDashboard: (query?: HomeDashboardQuery) => Promise<HomeDashboard>
         getTracksByArtist: (artist: string, mode?: LibraryArtistBrowseMode) => Promise<DbTrack[]>
         getTracksByGenre: (genre: string) => Promise<DbTrack[]>
         getTracksByYear: (year: number | null) => Promise<DbTrack[]>
@@ -2461,11 +1730,6 @@ declare global {
         checkpointListeningSession: (checkpoint: ListeningSessionCheckpoint) => Promise<ListeningSessionCheckpointResult>
         getListeningStatsDashboard: (query: ListeningStatsQuery) => Promise<ListeningStatsDashboard>
         clearDetailedListeningHistory: () => Promise<ListeningHistoryStatus>
-
-        // Listening stats transfer (settings import/export)
-        getListeningStatsTransferAvailability: () => Promise<ListeningStatsTransferAvailability>
-        exportListeningStatsTransfer: (request?: ListeningStatsExportRequest) => Promise<ListeningStatsExportBundle>
-        applyListeningStatsTransfer: (request: ListeningStatsApplyRequest) => Promise<ListeningStatsImportResult>
         readListeningImportFile: (filePath: string) => Promise<ListeningImportPreview>
         applyListeningImportFile: (filePath: string) => Promise<ListeningStatsImportResult>
         getImportedListeningSources: () => Promise<ImportedListeningSource[]>
@@ -2498,40 +1762,5 @@ declare global {
         exportPlaylistToM3u: (playlistId: number, filePath: string) => Promise<PlaylistExportResult>
       }
     }
-
-    // Native Visualizer API - exposed as visualizerAPI global
-    visualizerAPI: VisualizerDSP | null
-
-    // Load state for the native visualizer addon. `available` mirrors `visualizerAPI !== null`;
-    // `reason` carries the preload's load-failure message when it didn't load.
-    visualizerAddonStatus: { available: boolean; reason: string | null }
-
-    // §22 Commit 1 — Parallax loopback (Windows-only). Null on platforms / builds where the
-    // native module didn't load or the loopback exports aren't present.
-    parallaxLoopbackAPI: ParallaxLoopbackNative | null
   }
-}
-
-export interface ParallaxLoopbackCapturedSegment {
-  firstFrameIndex: number
-  captureWallMs: number
-  frameCount: number
-  channelCount: number
-  pcm: Float32Array
-}
-
-export interface ParallaxLoopbackEndpointInfo {
-  deviceId: string
-  deviceName: string
-  sampleRate: number
-  channelCount: number
-}
-
-export interface ParallaxLoopbackNative {
-  isSupported(): { supported: boolean; reason?: string }
-  wallNowMs(): number
-  start(): { ok: boolean; endpoint?: ParallaxLoopbackEndpointInfo; error?: string }
-  stop(): void
-  drain(): ParallaxLoopbackCapturedSegment[]
-  isRunning(): boolean
 }

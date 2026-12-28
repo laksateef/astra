@@ -1,19 +1,6 @@
-import { createMonoSampleQueue, createStereoSampleQueue, createMultichannelSampleQueue, createMiniSampleQueue } from './visualizerSampleQueue'
 import type { PlaybackState, EQBand, Track } from '../types/audio'
+import { releaseArrayBuffer } from '../../shared/releaseArrayBuffer'
 import type { RemoteStreamChunk, RemoteStreamEvent, RemoteStreamInfo } from '../../types/remoteStream'
-import type {
-  ParallaxAudioChunk,
-  ParallaxNormalizationMode,
-  ParallaxOutputLatencyMetrics,
-  ParallaxStreamInfo,
-  ParallaxTimelineState
-} from '../../types/parallax'
-import {
-  PARALLAX_AUDIO_CHUNK_FRAMES,
-  clampParallaxPlaybackRatePpm,
-  mapHostTimeToSinkTimeMs,
-  resolveParallaxStreamNormalization
-} from '../../types/parallax'
 import type {
   AudioBufferMemoryStats,
   NativeAudioCapabilities,
@@ -25,11 +12,8 @@ import type {
   NativeAudioTrackMetadata,
   NativeAudioTrackLoadResult,
   NativeAudioTrackGain,
-  NativeAudioVisualizerTapDemand,
   PlaybackOutputMode
 } from '../../types/nativeAudio'
-import type { MultichannelAudioChunk } from '../../types/audioAnalysis'
-import type { ScopeKind } from '../../types/scopePopout'
 import {
   builtinHrtfProfile,
   type HrtfProfileError,
@@ -37,7 +21,6 @@ import {
   type HrtfProfileSummary,
   type HrtfProfileValidationError,
 } from '../../types/hrtfProfiles'
-import { SCOPE_KINDS } from '../../types/scopePopout'
 import { ProgressiveWaveformAccumulator } from './waveformExtractor'
 import {
   deinterleaveProgressivePcm,
@@ -163,8 +146,6 @@ const REMOTE_NORMALIZATION_MIN_DELTA_DB = 1
 const REMOTE_NORMALIZATION_SLEW_MS = 250
 const REMOTE_WAVEFORM_UPDATE_INTERVAL_MS = 250
 const LOCAL_PROGRESSIVE_WAVEFORM_SAMPLE_BUDGET = 4096
-const PARALLAX_HOST_STREAM_LOOKAHEAD_MS = 3000
-const PARALLAX_HOST_STREAM_SLEEP_SLICE_MS = 250
 
 // Short fade applied to standard Web Audio playback so play/pause/skip transitions are not abrupt.
 const PLAYBACK_FADE_MS = 150
@@ -186,10 +167,6 @@ const SPEAKER_TEST_LEVEL_GAIN = Math.pow(10, -18 / 20)
 const NORMALIZATION_MIN_GAIN_DB = -18
 const NORMALIZATION_MAX_GAIN_DB = 6
 const NORMALIZATION_PEAK_CEILING_LINEAR = 0.98
-const BIT_PERFECT_VISUALIZER_TARGET_PEAK = 0.92
-const BIT_PERFECT_VISUALIZER_GAIN_RISE_SMOOTHING = 0.08
-const BIT_PERFECT_VISUALIZER_GAIN_FALL_SMOOTHING = 0.28
-const BIT_PERFECT_VISUALIZER_SILENCE_RMS = 1e-4
 
 const CALIBRATION_RTT_MAX_MS = 2500
 const CALIBRATION_CAPTURE_WINDOW_SEC = 4
@@ -257,29 +234,12 @@ export function isSupersededAudioLoadError(error: unknown): boolean {
     )
 }
 
-type GainApplicationMode = ParallaxNormalizationMode
+type GainApplicationMode = 'off' | 'normalization' | 'replaygain'
 
 interface GainState {
   gainDb: number
   linearGain: number
   mode: GainApplicationMode
-}
-
-export interface VisualizerConsumerDemand {
-  spectrum?: boolean
-  // Stereo side-line feed for the spectrum scope; only enqueued when a consumer
-  // actually renders it (side-line enabled), so the queue stays empty otherwise.
-  spectrumStereo?: boolean
-  oscilloscope?: boolean
-  vectorscope?: boolean
-  spectrogram?: boolean
-  vumeter?: boolean
-  lufsmeter?: boolean
-  waveform?: boolean
-  // Stereo waveform feed; only enqueued while a consumer runs in stereo mode.
-  waveformStereo?: boolean
-  miniSpectrum?: boolean
-  miniOscilloscope?: boolean
 }
 
 export interface ExternalLoudnessResult {
@@ -419,27 +379,6 @@ interface RemoteStreamRuntimeState {
   normalization: ProgressiveNormalizationAccumulator | null
 }
 
-interface ParallaxSinkRuntimeState {
-  streamId: string
-  sampleRate: number
-  channels: number
-  durationSeconds: number
-  normalizationGainDb: number
-  normalizationMode: GainApplicationMode
-  currentFrame: number
-  // Wall time (performance.timeOrigin + performance.now() domain, ms) at which the worklet's
-  // currentFrame was reported — derived by mapping the worklet's contextTime through our own
-  // AudioContext.currentTime at receipt. Lets the renderer compute drift at the report's actual
-  // instant instead of the next 1 Hz tick. 0 until the first position message arrives.
-  currentFrameAtWallMs: number
-  bufferedFrames: number
-  bufferedEndFrame: number
-  underruns: number
-  playbackRatePpm: number
-  starvedFrames: number
-  rebuffering: boolean
-}
-
 export type OutputDelayCalibrationFailureCode =
   | 'not-supported'
   | 'mic-denied'
@@ -505,8 +444,7 @@ interface CalibrationToneSignal {
  *
  * Audio Graph:
  * Playback: Source -> logical speaker matrix -> Normalization/EQ/Volume -> hardware output mapper -> Destination
- * Analysis tap: Source -> AnalysisNormalizationGain -> AnalysisDelay -> AudioWorklet -> Silent sink (for pull)
- * EQ visual tap: Post-EQ -> EQAnalysisDelay -> EQAnalyser -> Silent sink (for delayed EQ/fullscreen visuals)
+ * EQ visual tap: Post-EQ -> EQAnalysisDelay -> EQAnalyser -> Silent sink (for delayed EQ visuals)
  */
 export class AudioEngine {
   private context: AudioContext | null = null
@@ -527,12 +465,7 @@ export class AudioEngine {
   // Pending teardown of a faded-out source after pause(); cleared if play/stop/seek/load takes over.
   private pauseFadeTimer: ReturnType<typeof setTimeout> | null = null
   private normalizationGainNode: GainNode | null = null
-  private analysisNormalizationGainNode: GainNode | null = null
-  private analysisDelayNode: DelayNode | null = null
-  private analysisTapSinkNode: GainNode | null = null
-  private workletNode: AudioWorkletNode | null = null
   private remoteStreamNode: AudioWorkletNode | null = null
-  private parallaxSinkNode: AudioWorkletNode | null = null
   private workletLoaded: boolean = false
   private disableStandardAnalysisGraphDev: boolean = false
   private analysisDelayMs: number = 0
@@ -547,28 +480,6 @@ export class AudioEngine {
   private requestedEQBands: EQBand[] = []
   private requestedEQPreampDb: number = 0
   private requestedEQEnabled: boolean = false
-
-  // Latest audio data from worklet (for visualizers)
-  private latestLeftChannel: Float32Array = new Float32Array(0)
-  private latestRightChannel: Float32Array = new Float32Array(0)
-  private latestMonoChannel: Float32Array = new Float32Array(0)
-
-  // Queue for accumulating oscilloscope samples (prevents sample loss)
-  private readonly pendingOscilloscopeSamples = createMonoSampleQueue()
-  private readonly pendingSpectrumSamples = createMonoSampleQueue()
-  // Stereo spectrum chunks for the ported mid/side spectrum mode (references the same
-  // left/right buffers; no extra allocation, only queued when spectrum is demanded).
-  private readonly pendingSpectrumStereoSamples = createStereoSampleQueue()
-  private readonly pendingSpectrogramSamples = createMonoSampleQueue()
-  private readonly pendingVectorscopeSamples = createStereoSampleQueue()
-  private readonly pendingVUMeterSamples = createMultichannelSampleQueue()
-  private readonly pendingLUFSMeterSamples = createStereoSampleQueue()
-  private readonly pendingWaveformSamples = createMonoSampleQueue()
-  // Stereo waveform chunks for the ported stereo/multiband waveform mode.
-  private readonly pendingWaveformStereoSamples = createStereoSampleQueue()
-  private readonly pendingMiniVisualizerChunks = createMiniSampleQueue()
-  private visualizerConsumerDemand: Map<string, VisualizerConsumerDemand> = new Map()
-  private static readonly EMPTY_SAMPLES = new Float32Array(0)
 
   private audioBuffer: AudioBuffer | null = null
   private currentWaveformRequestId: number | null = null
@@ -595,8 +506,6 @@ export class AudioEngine {
   private nextNormalizationGainDb: number | null = null
   private nextNormalizationLinearGain: number | null = null
   private nextNormalizationMode: GainApplicationMode | null = null
-  private bitPerfectVisualizerGain: number = 1
-  private bitPerfectVisualizerGainInitialized: boolean = false
 
   // Gapless playback support
   private nextBuffer: AudioBuffer | null = null
@@ -657,7 +566,6 @@ export class AudioEngine {
   private nativeSnapshot: NativeAudioPlaybackSnapshot | null = null
   private nativeRequestedSampleRate: number | null = null
   private nativeLimiterEnabled: boolean = true
-  private nativeScopePollFrameId: number | null = null
   private nativeEventUnsubscribe: (() => void) | null = null
   private nextNativeLifecycleSuppressionToken: number = 1
   private nativeLifecycleSuppressionTokens: Set<number> = new Set()
@@ -669,17 +577,9 @@ export class AudioEngine {
   private nativeCurrentPlaybackSequence: number | null = null
   private nativeNextPlaybackSequence: number | null = null
   private lastNativeProcessingStatusRefreshAt = 0
-  private lastNativeVisualizerTapDemand: NativeAudioVisualizerTapDemand | null = null
   private nativeSeekPromise: Promise<void> | null = null
   private pendingNativeSeekTime: number | null = null
   private remoteStreamState: RemoteStreamRuntimeState | null = null
-  private parallaxSinkState: ParallaxSinkRuntimeState | null = null
-  // §21 Gapless sink handoff. Staged next stream, held alongside `parallaxSinkState` from
-  // pre-announce until the boundary crossover. Its worklet node is created via the normal factory,
-  // so its onmessage stays inert (gated on `node !== this.parallaxSinkNode`) until `promoteParallaxNextSink`
-  // swaps it into the active slot.
-  private parallaxNextSinkState: ParallaxSinkRuntimeState | null = null
-  private parallaxNextSinkNode: AudioWorkletNode | null = null
   private remotePlayPromise: Promise<void> | null = null
   private remotePlayResolver: (() => void) | null = null
   private remotePlayRejecter: ((error: Error) => void) | null = null
@@ -693,34 +593,6 @@ export class AudioEngine {
   private activeCurrentPcmDecodeRequestId: number | null = null
   private activePrebufferPcmDecodeRequestId: number | null = null
   private activePrebufferPcmDecodeTrackPath: string | null = null
-  private parallaxHostPublishGeneration = 0
-  // §21 Gapless sink handoff (host side). The next-buffer publish loop streams the WHOLE next track
-  // (captured by reference) and must survive the gapless swap that makes that buffer the current
-  // one — so it can't share the integer generation a fresh pre-announce would bump. Each loop holds
-  // a unique token in this set; `parallaxPendingNextPublishToken` marks the not-yet-promoted loop a
-  // new pre-announce / cancel may supersede. `promoteParallaxHostNextPublish` detaches the pending
-  // token so the loop keeps running as the current stream.
-  private readonly parallaxNextPublishTokens = new Set<symbol>()
-  private parallaxPendingNextPublishToken: symbol | null = null
-  // Parallax trim test tone (a synced metronome) — fully separate from track playback so it never
-  // touches _playbackState / gapless / now-playing. It rides the same host-stream sync path.
-  private testToneBuffer: AudioBuffer | null = null
-  private testToneSourceNode: AudioBufferSourceNode | null = null
-  private testToneNormalizationBypassNode: GainNode | null = null
-  private testToneStartContextTime: number | null = null
-  private testToneStartSourceFrame = 0
-  private testTonePublishGeneration = 0
-  // Phase 0 diagnostics: rolling window of (currentTime - getOutputTimestamp().contextTime) in ms,
-  // median-filtered to a stable un-quantized output-latency estimate.
-  private parallaxTimestampLatencySamples: number[] = []
-  private readonly parallaxTimestampLatencyWindow = 31
-  // §14.1.1 — per-sink manual trim. Positive = emit earlier. Flows into
-  // `getParallaxEndpointLatencyMs()` so all three scheduling sites + the drift loop + the predictor
-  // snap target see it on the next tick. Pushed by the host via `sink-trim-update` events.
-  private parallaxSinkAdvanceMs = 0
-
-  // Track change callbacks (for visualizer reset)
-  private trackChangeCallbacks: (() => void)[] = []
 
   constructor() {
     // Lazy init AudioContext on first user interaction
@@ -799,8 +671,6 @@ export class AudioEngine {
       this.nativeNextPlaybackSequence = null
       this.nativeLifecycleSuppressionTokens.clear()
       this.retainedNativeLoadSuppressionToken = null
-      this.stopNativeScopePolling()
-      this.notifyTrackChange()
       if (this.context) {
         this.rebuildStandardAnalysisGraphRouting()
         await this.ensureAdaptiveUpmixer()
@@ -811,7 +681,6 @@ export class AudioEngine {
         // so this only prepares the worklet + routing prefs.
         void this.setSpatialMode('binaural')
       }
-      this.syncVisualizerTransportState()
       return {
         activeMode: this.playbackOutputMode,
         capabilities: this.nativeCapabilities,
@@ -833,8 +702,6 @@ export class AudioEngine {
       this.nativeNextPlaybackSequence = null
       this.nativeLifecycleSuppressionTokens.clear()
       this.retainedNativeLoadSuppressionToken = null
-      this.stopNativeScopePolling()
-      this.syncVisualizerTransportState()
       return {
         activeMode: this.playbackOutputMode,
         capabilities,
@@ -864,8 +731,6 @@ export class AudioEngine {
       ? 'Exclusive DSP output is verified only while the native stream is running.'
       : BIT_PERFECT_UNSUPPORTED_MESSAGE
     this.syncSpatialNodeConnection()
-    this.notifyTrackChange()
-    this.syncVisualizerTransportState()
     return {
       activeMode: this.playbackOutputMode,
       capabilities: this.nativeCapabilities,
@@ -945,404 +810,8 @@ export class AudioEngine {
     return this.nativeLimiterEnabled
   }
 
-  // Register callback for track changes (for visualizer reset)
-  onTrackChange(callback: () => void): () => void {
-    this.trackChangeCallbacks.push(callback)
-    // Return unsubscribe function
-    return () => {
-      const index = this.trackChangeCallbacks.indexOf(callback)
-      if (index !== -1) {
-        this.trackChangeCallbacks.splice(index, 1)
-      }
-    }
-  }
-
-  // Notify all track change listeners
-  private notifyTrackChange(): void {
-    // Clear pending samples from previous track to prevent buffer pollution
-    this.pendingOscilloscopeSamples.clear()
-    this.pendingSpectrumSamples.clear()
-    this.pendingSpectrumStereoSamples.clear()
-    this.pendingSpectrogramSamples.clear()
-    this.pendingVectorscopeSamples.clear()
-    this.pendingVUMeterSamples.clear()
-    this.pendingLUFSMeterSamples.clear()
-    this.pendingWaveformSamples.clear()
-    this.pendingWaveformStereoSamples.clear()
-    this.pendingMiniVisualizerChunks.clear()
-    this.clearLatestVisualizerChannels()
-    this.resetBitPerfectVisualizerGain()
-    this.trackChangeCallbacks.forEach(cb => cb())
-  }
-
-  setVisualizerConsumerDemand(consumerId: string, demand: VisualizerConsumerDemand): void {
-    const nextDemand: VisualizerConsumerDemand = {
-      spectrum: Boolean(demand.spectrum),
-      spectrumStereo: Boolean(demand.spectrumStereo),
-      oscilloscope: Boolean(demand.oscilloscope),
-      vectorscope: Boolean(demand.vectorscope),
-      spectrogram: Boolean(demand.spectrogram),
-      vumeter: Boolean(demand.vumeter),
-      lufsmeter: Boolean(demand.lufsmeter),
-      waveform: Boolean(demand.waveform),
-      waveformStereo: Boolean(demand.waveformStereo),
-      miniSpectrum: Boolean(demand.miniSpectrum),
-      miniOscilloscope: Boolean(demand.miniOscilloscope),
-    }
-
-    const hasAnyDemand = Object.values(nextDemand).some(Boolean)
-    if (hasAnyDemand) {
-      this.visualizerConsumerDemand.set(consumerId, nextDemand)
-    } else {
-      this.visualizerConsumerDemand.delete(consumerId)
-    }
-    this.pruneVisualizerQueuesForDemand()
-    this.syncVisualizerTransportState()
-  }
-
-  clearVisualizerConsumerDemand(consumerId: string): void {
-    if (this.visualizerConsumerDemand.delete(consumerId)) {
-      this.pruneVisualizerQueuesForDemand()
-      this.syncVisualizerTransportState()
-    }
-  }
-
-  private hasVisualizerDemand(scope: Exclude<keyof VisualizerConsumerDemand, 'miniSpectrum' | 'miniOscilloscope'>): boolean {
-    for (const demand of this.visualizerConsumerDemand.values()) {
-      if (demand[scope]) {
-        return true
-      }
-    }
-    return false
-  }
-
-  private hasMiniVisualizerDemand(mode: 'spectrum' | 'oscilloscope'): boolean {
-    const demandKey = mode === 'spectrum' ? 'miniSpectrum' : 'miniOscilloscope'
-    for (const demand of this.visualizerConsumerDemand.values()) {
-      if (demand[demandKey]) {
-        return true
-      }
-    }
-    return false
-  }
-
-  private hasAnyVisualizerDemand(): boolean {
-    for (const demand of this.visualizerConsumerDemand.values()) {
-      if (Object.values(demand).some(Boolean)) {
-        return true
-      }
-    }
-    return false
-  }
-
-  private clearLatestVisualizerChannels(): void {
-    this.latestLeftChannel = new Float32Array(0)
-    this.latestRightChannel = new Float32Array(0)
-    this.latestMonoChannel = new Float32Array(0)
-  }
-
   private shouldBypassStandardAnalysisGraph(): boolean {
     return this.playbackOutputMode === 'standard' && this.disableStandardAnalysisGraphDev
-  }
-
-  private syncStandardVisualizerStreaming(): void {
-    if (!this.workletNode) return
-    this.workletNode.port.postMessage({
-      type: 'set-visualizer-streaming-enabled',
-      enabled: (
-        this.playbackOutputMode === 'standard'
-        && !this.shouldBypassStandardAnalysisGraph()
-        && this.hasAnyVisualizerDemand()
-      )
-    })
-  }
-
-  private getNativeVisualizerTapDemand(): NativeAudioVisualizerTapDemand {
-    return {
-      oscilloscope: (
-        this.hasVisualizerDemand('oscilloscope')
-        || this.hasVisualizerDemand('waveform')
-        || this.hasMiniVisualizerDemand('oscilloscope')
-      ),
-      spectrum: (
-        this.hasVisualizerDemand('spectrum')
-        || this.hasVisualizerDemand('spectrumStereo')
-        || this.hasVisualizerDemand('spectrogram')
-        || this.hasMiniVisualizerDemand('spectrum')
-      ),
-      vectorscope: (
-        this.hasVisualizerDemand('vectorscope')
-        || this.hasVisualizerDemand('lufsmeter')
-        || this.hasVisualizerDemand('waveformStereo')
-      ),
-      vumeter: this.hasVisualizerDemand('vumeter'),
-    }
-  }
-
-  private syncNativeVisualizerTapDemand(): void {
-    if (!this.isNativeExclusiveMode() && this.lastNativeVisualizerTapDemand === null) {
-      return
-    }
-
-    const demand = this.isNativeExclusiveMode()
-      ? this.getNativeVisualizerTapDemand()
-      : {
-          oscilloscope: false,
-          spectrum: false,
-          vectorscope: false,
-          vumeter: false,
-        }
-
-    if (
-      this.lastNativeVisualizerTapDemand
-      && this.lastNativeVisualizerTapDemand.oscilloscope === demand.oscilloscope
-      && this.lastNativeVisualizerTapDemand.spectrum === demand.spectrum
-      && this.lastNativeVisualizerTapDemand.vectorscope === demand.vectorscope
-      && this.lastNativeVisualizerTapDemand.vumeter === demand.vumeter
-    ) {
-      return
-    }
-
-    this.lastNativeVisualizerTapDemand = demand
-    void window.nativeAudioAPI.setVisualizerTapDemand(demand).catch(() => {
-      // Ignore demand sync failures while native playback is unavailable or switching modes.
-    })
-  }
-
-  private shouldPollNativeScopeData(): boolean {
-    return this.isNativeExclusiveMode()
-      && this._playbackState === 'playing'
-      && this.hasAnyVisualizerDemand()
-  }
-
-  private syncNativeScopePolling(): void {
-    if (this.shouldPollNativeScopeData()) {
-      this.startNativeScopePolling()
-    } else {
-      this.stopNativeScopePolling()
-    }
-  }
-
-  private syncVisualizerTransportState(): void {
-    this.syncStandardVisualizerStreaming()
-    this.syncNativeVisualizerTapDemand()
-    this.syncNativeScopePolling()
-  }
-
-  private discardNativeScopeChunks(): void {
-    if (!this.isNativeExclusiveMode()) return
-    try {
-      window.nativeAudioAPI.flushVisualizerChunks()
-    } catch {
-      // Ignore flush failures while tearing down visualizer demand.
-    }
-  }
-
-  private pruneVisualizerQueuesForDemand(): void {
-    if (!this.hasVisualizerDemand('oscilloscope')) {
-      this.pendingOscilloscopeSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('spectrum')) {
-      this.pendingSpectrumSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('spectrumStereo')) {
-      this.pendingSpectrumStereoSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('spectrogram')) {
-      this.pendingSpectrogramSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('vectorscope')) {
-      this.pendingVectorscopeSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('vumeter')) {
-      this.pendingVUMeterSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('lufsmeter')) {
-      this.pendingLUFSMeterSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('waveform')) {
-      this.pendingWaveformSamples.clear()
-    }
-    if (!this.hasVisualizerDemand('waveformStereo')) {
-      this.pendingWaveformStereoSamples.clear()
-    }
-    if (!this.hasMiniVisualizerDemand('spectrum') && !this.hasMiniVisualizerDemand('oscilloscope')) {
-      this.pendingMiniVisualizerChunks.clear()
-    }
-    if (!this.hasAnyVisualizerDemand()) {
-      this.clearLatestVisualizerChannels()
-      this.discardNativeScopeChunks()
-    }
-  }
-
-  private queueVisualizerSamples(channels: Float32Array[]): void {
-    if (channels.length === 0 || channels[0].length === 0) return
-    if (!this.hasAnyVisualizerDemand()) {
-      this.clearLatestVisualizerChannels()
-      return
-    }
-    const normalizedChannels = this.normalizeBitPerfectVisualizerSamples(channels) ?? channels
-    this.queueCompatibilityVisualizerSamples(normalizedChannels)
-    if (this.hasVisualizerDemand('vumeter')) {
-      this.pendingVUMeterSamples.push({ channels: normalizedChannels }, this.visualizerFrameBudget())
-    }
-  }
-
-  private visualizerFrameBudget(): number {
-    return Math.max(1, Math.floor(this.getSampleRate() * 0.25))
-  }
-
-  // Queued chunks are shared by reference across queues and consumers:
-  // every source hands the engine exclusively owned arrays (structured-clone
-  // worklet messages, native flush results, normalization copies) and flush
-  // consumers treat chunks as read only, so per-queue copies are unnecessary.
-  private queueCompatibilityVisualizerSamples(channels: Float32Array[]): void {
-    const normalizedLeft = channels[0]
-    const normalizedRight = channels[1] ?? normalizedLeft
-    this.latestLeftChannel = normalizedLeft
-    this.latestRightChannel = normalizedRight
-
-    const oscilloscopeDemand = this.hasVisualizerDemand('oscilloscope')
-    const spectrumDemand = this.hasVisualizerDemand('spectrum')
-    const spectrumStereoDemand = this.hasVisualizerDemand('spectrumStereo')
-    const spectrogramDemand = this.hasVisualizerDemand('spectrogram')
-    const vectorscopeDemand = this.hasVisualizerDemand('vectorscope')
-    const lufsMeterDemand = this.hasVisualizerDemand('lufsmeter')
-    const waveformDemand = this.hasVisualizerDemand('waveform')
-    const waveformStereoDemand = this.hasVisualizerDemand('waveformStereo')
-    const miniSpectrumDemand = this.hasMiniVisualizerDemand('spectrum')
-    const miniOscilloscopeDemand = this.hasMiniVisualizerDemand('oscilloscope')
-
-    const shouldComputeMono = spectrumDemand || spectrogramDemand || miniSpectrumDemand
-    let mono: Float32Array | null = null
-    if (shouldComputeMono) {
-      mono = normalizedLeft
-      if (normalizedLeft !== normalizedRight) {
-        mono = new Float32Array(Math.min(normalizedLeft.length, normalizedRight.length))
-        for (let i = 0; i < mono.length; i++) {
-          mono[i] = (normalizedLeft[i] + normalizedRight[i]) / 2
-        }
-      }
-      this.latestMonoChannel = mono
-    } else {
-      this.latestMonoChannel = AudioEngine.EMPTY_SAMPLES
-    }
-
-    const maxFrames = this.visualizerFrameBudget()
-    if (oscilloscopeDemand) this.pendingOscilloscopeSamples.push(normalizedLeft, maxFrames)
-    if (spectrumDemand && mono) this.pendingSpectrumSamples.push(mono, maxFrames)
-    if (spectrumStereoDemand) this.pendingSpectrumStereoSamples.push({ left: normalizedLeft, right: normalizedRight }, maxFrames)
-    if (spectrogramDemand && mono) this.pendingSpectrogramSamples.push(mono, maxFrames)
-    if (miniSpectrumDemand || miniOscilloscopeDemand) {
-      this.pendingMiniVisualizerChunks.push({
-        left: miniOscilloscopeDemand ? normalizedLeft : AudioEngine.EMPTY_SAMPLES,
-        mono: miniSpectrumDemand && mono ? mono : AudioEngine.EMPTY_SAMPLES,
-      }, maxFrames)
-    }
-    if (vectorscopeDemand) this.pendingVectorscopeSamples.push({ left: normalizedLeft, right: normalizedRight }, maxFrames)
-    if (lufsMeterDemand) this.pendingLUFSMeterSamples.push({ left: normalizedLeft, right: normalizedRight }, maxFrames)
-    if (waveformDemand) this.pendingWaveformSamples.push(normalizedLeft, maxFrames)
-    if (waveformStereoDemand) this.pendingWaveformStereoSamples.push({ left: normalizedLeft, right: normalizedRight }, maxFrames)
-  }
-
-  private resetBitPerfectVisualizerGain(): void {
-    this.bitPerfectVisualizerGain = 1
-    this.bitPerfectVisualizerGainInitialized = false
-  }
-
-  private normalizeBitPerfectVisualizerSamples(channels: Float32Array[]): Float32Array[] | null {
-    if (this.playbackOutputMode !== 'bitperfect' || (!this._normalizationEnabled && !this._replayGainEnabled)) {
-      return null
-    }
-
-    const desiredGain = this.resolveBitPerfectVisualizerGain(channels)
-    if (!Number.isFinite(desiredGain) || Math.abs(desiredGain - 1) < 1e-4) {
-      this.bitPerfectVisualizerGain = 1
-      this.bitPerfectVisualizerGainInitialized = true
-      return null
-    }
-
-    const appliedGain = this.bitPerfectVisualizerGainInitialized
-      ? this.smoothBitPerfectVisualizerGain(desiredGain)
-      : desiredGain
-
-    this.bitPerfectVisualizerGain = appliedGain
-    this.bitPerfectVisualizerGainInitialized = true
-
-    return channels.map((channel) => {
-      const normalizedChannel = new Float32Array(channel.length)
-      for (let i = 0; i < channel.length; i++) {
-        normalizedChannel[i] = Math.max(-1, Math.min(1, channel[i] * appliedGain))
-      }
-      return normalizedChannel
-    })
-  }
-
-  private smoothBitPerfectVisualizerGain(desiredGain: number): number {
-    const smoothing = desiredGain > this.bitPerfectVisualizerGain
-      ? BIT_PERFECT_VISUALIZER_GAIN_RISE_SMOOTHING
-      : BIT_PERFECT_VISUALIZER_GAIN_FALL_SMOOTHING
-
-    return this.bitPerfectVisualizerGain + ((desiredGain - this.bitPerfectVisualizerGain) * smoothing)
-  }
-
-  private resolveBitPerfectVisualizerGain(channels: Float32Array[]): number {
-    if (!this._normalizationEnabled) {
-      return 1
-    }
-
-    let desiredGainDb: number
-    if (this._replayGainEnabled && this.currentReplayGainDb != null) {
-      desiredGainDb = this.currentReplayGainDb
-    } else {
-      const chunkLoudnessDb = this.calculateChunkLoudness(channels)
-      if (chunkLoudnessDb == null) {
-        return this.bitPerfectVisualizerGainInitialized ? this.bitPerfectVisualizerGain : 1
-      }
-      desiredGainDb = this._targetLufs - chunkLoudnessDb
-    }
-
-    const clampedGain = this.toLinearGain(this.clampGainDb(desiredGainDb))
-    const peak = this.getChunkPeak(channels)
-    if (!Number.isFinite(peak) || peak <= 0) {
-      return clampedGain
-    }
-
-    return Math.min(clampedGain, BIT_PERFECT_VISUALIZER_TARGET_PEAK / peak)
-  }
-
-  private calculateChunkLoudness(channels: Float32Array[]): number | null {
-    const sampleCount = channels.reduce((minimum, channel) => (
-      minimum === null ? channel.length : Math.min(minimum, channel.length)
-    ), null as number | null)
-    if (sampleCount == null || sampleCount === 0 || channels.length === 0) return null
-
-    let sumSquares = 0
-    for (const channel of channels) {
-      for (let i = 0; i < sampleCount; i++) {
-        const sample = channel[i]
-        sumSquares += sample * sample
-      }
-    }
-
-    const rms = Math.sqrt(sumSquares / (sampleCount * channels.length))
-    if (!Number.isFinite(rms) || rms < BIT_PERFECT_VISUALIZER_SILENCE_RMS) {
-      return null
-    }
-
-    return 20 * Math.log10(rms + 1e-10)
-  }
-
-  private getChunkPeak(channels: Float32Array[]): number {
-    let peak = 0
-
-    for (const channel of channels) {
-      for (let i = 0; i < channel.length; i++) {
-        peak = Math.max(peak, Math.abs(channel[i]))
-      }
-    }
-
-    return peak
   }
 
   private async initNativeAudio(): Promise<NativeAudioCapabilities> {
@@ -1445,7 +914,6 @@ export class AudioEngine {
         if (this._playbackState !== 'playing' || this.isNativeExclusiveMode()) {
           this.stopTimeUpdate()
         }
-        this.syncNativeScopePolling()
         break
       case 'timeUpdate':
         if (this.nativeSnapshot) {
@@ -1479,7 +947,6 @@ export class AudioEngine {
         this.currentBufferTrackPath = this.nextBufferTrackPath
         this.nextBufferTrackPath = null
         void this.refreshNativeSnapshot()
-        this.notifyTrackChange()
         this.emit('gaplessTransition')
         break
       case 'ended':
@@ -1493,8 +960,6 @@ export class AudioEngine {
             currentTime: 0
           }
         }
-        this.notifyTrackChange()
-        this.syncNativeScopePolling()
         this.emit('ended')
         break
       case 'deviceReopened':
@@ -1508,12 +973,10 @@ export class AudioEngine {
         }
         void this.refreshNativeCapabilities()
         void this.refreshNativeSnapshot()
-        this.notifyTrackChange()
         break
       case 'sampleRateChanged':
         void this.refreshNativeCapabilities()
         void this.refreshNativeSnapshot()
-        this.notifyTrackChange()
         break
       case 'error':
         this.emit('error', new Error(event.message))
@@ -1524,32 +987,6 @@ export class AudioEngine {
         })
         break
     }
-  }
-
-  private pollNativeScopeData = (): void => {
-    if (!this.shouldPollNativeScopeData()) {
-      this.nativeScopePollFrameId = null
-      return
-    }
-
-    for (const chunk of window.nativeAudioAPI.flushVisualizerChunks()) {
-      this.queueVisualizerSamples(chunk.channels)
-    }
-
-    this.nativeScopePollFrameId = window.requestAnimationFrame(this.pollNativeScopeData)
-  }
-
-  private startNativeScopePolling(): void {
-    if (this.nativeScopePollFrameId !== null) return
-    this.nativeScopePollFrameId = window.requestAnimationFrame(this.pollNativeScopeData)
-  }
-
-  private stopNativeScopePolling(): void {
-    if (this.nativeScopePollFrameId !== null) {
-      window.cancelAnimationFrame(this.nativeScopePollFrameId)
-      this.nativeScopePollFrameId = null
-    }
-    this.discardNativeScopeChunks()
   }
 
   private buildNativeTrackMetadata(track: Track): NativeAudioTrackMetadata {
@@ -1577,7 +1014,7 @@ export class AudioEngine {
 
   private cancelCurrentPcmDecode(): void {
     // This generation is independent from playback/loadGeneration: a native
-    // decode can be superseded without touching the live source or Parallax.
+    // decode can be superseded without touching the live source.
     this.currentPcmDecodeGeneration += 1
     const requestId = this.activeCurrentPcmDecodeRequestId
     if (requestId == null) return
@@ -1640,7 +1077,6 @@ export class AudioEngine {
     this.cancelPrebufferPcmDecode()
     this.loadGeneration += 1
     this.prebufferGeneration += 1
-    this.cancelParallaxHostPublishing()
     return this.loadGeneration
   }
 
@@ -1649,7 +1085,6 @@ export class AudioEngine {
     this.cancelPrebufferPcmDecode()
     this.loadGeneration += 1
     this.prebufferGeneration += 1
-    this.cancelParallaxHostPublishing()
   }
 
   /**
@@ -1662,120 +1097,6 @@ export class AudioEngine {
     if (this._playbackState === 'loading' && this.remoteStreamState) {
       this.remoteStreamState.playRequested = false
       this.resetRemotePlayPromise(new SupersededAudioLoadError())
-    }
-  }
-
-  cancelParallaxHostPublishing(): void {
-    this.parallaxHostPublishGeneration += 1
-  }
-
-  // If the final playback zone is disabled during Parallax's pre-roll, collapse only the still-
-  // pending scheduled start to an ordinary immediate local start. Once audio has begun we leave it
-  // untouched so changing zones never restarts or skips audible host playback.
-  releasePendingParallaxHostStartDelay(): boolean {
-    const ctx = this.context
-    const buffer = this.audioBuffer
-    if (
-      this.isNativeExclusiveMode()
-      || !ctx
-      || !buffer
-      || !this.sourceNode
-      || this._playbackState !== 'playing'
-    ) return false
-
-    const offset = Math.max(0, Math.min(buffer.duration, this.pauseTime))
-    const scheduledStartTime = this.startTime + offset
-    if (!Number.isFinite(scheduledStartTime) || scheduledStartTime <= ctx.currentTime) return false
-
-    this.stopSource()
-    this.cancelScheduledNext()
-    this.sourceNode = ctx.createBufferSource()
-    this.sourceNode.buffer = buffer
-    this.connectSourceWithRouting(this.sourceNode, buffer.numberOfChannels)
-    this.connectSourceToAnalysisTap(this.sourceNode, buffer.numberOfChannels)
-    const releasedSource = this.sourceNode
-    releasedSource.onended = () => this.handleStandardSourceEnded(releasedSource)
-    const startAt = ctx.currentTime
-    this.startTime = startAt - offset
-    this.pauseTime = offset
-    this.schedulePlaybackFade(1, startAt, 0)
-    this.sourceNode.start(startAt, offset)
-    if (this.nextBuffer) this.scheduleGaplessTransition()
-    return true
-  }
-
-  // Phase 2A — produce one host-emit-anchor's worth of state, derived from the live
-  // `getOutputTimestamp()`. Returns null when there's no active host playback (no audioBuffer,
-  // suspended/stopped context, source not started) — the store ignores nulls and waits for the
-  // next tick. The anchor lives entirely in the output clock domain: `sourceFrameAtHostOutput` is
-  // the frame the host's speaker is emitting at `hostWallTimeMs`, computed as
-  // `(ts.contextTime − this.startTime) * buffer.sampleRate`. `this.startTime` is already set in
-  // `playCurrentBufferOnParallaxTimeline` to `actualStartAtContextTime − offset` so seeks/non-zero
-  // startFrame are handled without reaching back through the timeline.
-  getHostEmitAnchor(): {
-    sourceFrameAtHostOutput: number
-    hostWallTimeMs: number
-    hostOutputLatencyMs: number
-    hostBaseLatencyMs: number
-    observedRatePpm: number | null
-  } | null {
-    const ctx = this.context
-    const buffer = this.audioBuffer
-    if (!ctx || !buffer || this.isNativeExclusiveMode()) return null
-    if (this._playbackState !== 'playing') return null
-    if (!Number.isFinite(this.startTime) || this.startTime <= 0) return null
-
-    const snapshot = this.getContextClockSnapshot(ctx)
-    if (!Number.isFinite(snapshot.contextTime) || !Number.isFinite(snapshot.performanceTime)) return null
-    // Before the source has started (startTime in the future relative to current OUTPUT time),
-    // there is nothing at the speaker yet — drop the anchor and let the next tick try.
-    if (snapshot.contextTime <= this.startTime) return null
-
-    const sourceFrameAtHostOutput = (snapshot.contextTime - this.startTime) * buffer.sampleRate
-    const hostWallTimeMs = performance.timeOrigin + snapshot.performanceTime
-    const outMs = this.normalizeReportedLatencyMs((ctx as AudioContext & { outputLatency?: number }).outputLatency)
-    const baseMs = this.normalizeReportedLatencyMs((ctx as AudioContext & { baseLatency?: number }).baseLatency)
-    return {
-      sourceFrameAtHostOutput,
-      hostWallTimeMs,
-      hostOutputLatencyMs: outMs ?? 0,
-      hostBaseLatencyMs: baseMs ?? 0,
-      // Per share doc §3 this is diagnostic only; the sink's fit is authoritative. Leaving null
-      // until/unless we have a reason to spend cycles on a host-side estimate.
-      observedRatePpm: null
-    }
-  }
-
-  // The trim tone deliberately does not mutate normal playback state or `audioBuffer`, so it
-  // needs its own output-clock anchor. The source buffer loops, but the wire stream uses an
-  // ever-increasing virtual frame axis; elapsed output-context time maps directly onto that axis.
-  getTestToneEmitAnchor(): {
-    sourceFrameAtHostOutput: number
-    hostWallTimeMs: number
-    hostOutputLatencyMs: number
-    hostBaseLatencyMs: number
-    observedRatePpm: number | null
-  } | null {
-    const ctx = this.context
-    const buffer = this.testToneBuffer
-    const startContextTime = this.testToneStartContextTime
-    if (!ctx || !buffer || !this.testToneSourceNode || startContextTime === null || this.isNativeExclusiveMode()) return null
-
-    const snapshot = this.getContextClockSnapshot(ctx)
-    if (!Number.isFinite(snapshot.contextTime) || !Number.isFinite(snapshot.performanceTime)) return null
-    if (snapshot.contextTime <= startContextTime) return null
-
-    const sourceFrameAtHostOutput = this.testToneStartSourceFrame
-      + (snapshot.contextTime - startContextTime) * buffer.sampleRate
-    const hostWallTimeMs = performance.timeOrigin + snapshot.performanceTime
-    const outMs = this.normalizeReportedLatencyMs((ctx as AudioContext & { outputLatency?: number }).outputLatency)
-    const baseMs = this.normalizeReportedLatencyMs((ctx as AudioContext & { baseLatency?: number }).baseLatency)
-    return {
-      sourceFrameAtHostOutput,
-      hostWallTimeMs,
-      hostOutputLatencyMs: outMs ?? 0,
-      hostBaseLatencyMs: baseMs ?? 0,
-      observedRatePpm: null
     }
   }
 
@@ -1939,7 +1260,6 @@ export class AudioEngine {
         this.assertCurrentLoadOperation(loadOperation)
         await this.refreshNativeSnapshot()
         this.assertCurrentLoadOperation(loadOperation)
-        this.notifyTrackChange()
         this._playbackState = 'stopped'
         this.emit('stateChange', this._playbackState)
         this.emit('durationChange', result.duration)
@@ -1973,7 +1293,6 @@ export class AudioEngine {
     this.assertCurrentLoadOperation(loadOperation)
     await this.refreshNativeSnapshot()
     this.assertCurrentLoadOperation(loadOperation)
-    this.notifyTrackChange()
     this._playbackState = 'stopped'
     this.emit('stateChange', this._playbackState)
     this.emit('durationChange', result.duration)
@@ -2191,24 +1510,6 @@ export class AudioEngine {
     }
 
     this.rebuildHardwareOutputRouting()
-  }
-
-  private applyAnalysisRoutingPreferences(sourceChannels?: number): void {
-    const analysisChannels = Math.max(1, sourceChannels ?? this.audioBuffer?.numberOfChannels ?? 2)
-    const useDiscreteRouting = analysisChannels > 2
-    const mode: ChannelCountMode = useDiscreteRouting ? 'explicit' : 'max'
-    const interpretation: ChannelInterpretation = useDiscreteRouting ? 'discrete' : 'speakers'
-
-    const nodes: Array<AudioNode | null> = [
-      this.analysisNormalizationGainNode,
-      this.analysisDelayNode,
-      this.workletNode,
-      this.analysisTapSinkNode,
-    ]
-
-    for (const node of nodes) {
-      this.applyNodeRoutingMode(node, analysisChannels, mode, interpretation)
-    }
   }
 
   private connectSourceWithRouting(sourceNode: AudioNode, sourceChannels: number): void {
@@ -2495,7 +1796,6 @@ export class AudioEngine {
       ANALYSIS_DELAY_MAX_SEC,
       this.analysisDelayMs / 1000 + this.getAdaptiveUpmixLatencySeconds()
     )
-    this.analysisDelayNode?.delayTime.setValueAtTime(effectiveDelaySeconds, this.context.currentTime)
     this.eqAnalysisDelayNode?.delayTime.setValueAtTime(effectiveDelaySeconds, this.context.currentTime)
   }
 
@@ -2692,46 +1992,6 @@ export class AudioEngine {
     return [silenceSource]
   }
 
-  private connectSourceToAnalysisTap(sourceNode: AudioNode, sourceChannels: number): void {
-    if (!this.analysisNormalizationGainNode || this.shouldBypassStandardAnalysisGraph()) return
-
-    this.applyAnalysisRoutingPreferences(sourceChannels)
-
-    try {
-      sourceNode.disconnect(this.analysisNormalizationGainNode)
-    } catch {
-      // Ignore missing connections while reconfiguring the analysis graph.
-    }
-    sourceNode.connect(this.analysisNormalizationGainNode)
-  }
-
-  private disconnectSourceFromAnalysisTap(sourceNode: AudioNode | null): void {
-    if (!sourceNode || !this.analysisNormalizationGainNode) return
-
-    try {
-      sourceNode.disconnect(this.analysisNormalizationGainNode)
-    } catch {
-      // Ignore missing connections while reconfiguring the analysis graph.
-    }
-  }
-
-  private syncSourceAnalysisTapConnection(sourceNode: AudioNode | null, sourceChannels?: number): void {
-    if (!sourceNode) return
-
-    this.disconnectSourceFromAnalysisTap(sourceNode)
-    if (this.shouldBypassStandardAnalysisGraph()) return
-    if (!sourceChannels || sourceChannels <= 0) return
-
-    this.connectSourceToAnalysisTap(sourceNode, sourceChannels)
-  }
-
-  private syncLiveSourceAnalysisTapConnections(): void {
-    this.syncSourceAnalysisTapConnection(this.sourceNode, this.audioBuffer?.numberOfChannels)
-    this.syncSourceAnalysisTapConnection(this.nextSourceNode, this.nextBuffer?.numberOfChannels)
-    this.syncSourceAnalysisTapConnection(this.remoteStreamNode, this.remoteStreamState?.channels)
-    this.syncSourceAnalysisTapConnection(this.parallaxSinkNode, this.parallaxSinkState?.channels)
-  }
-
   private getPostEQOutputNode(): AudioNode | null {
     if (this.isNativeExclusiveMode()) {
       return null
@@ -2753,10 +2013,6 @@ export class AudioEngine {
     try { this.eqAnalysisDelayNode?.disconnect() } catch { /* ignore */ }
     try { this.eqDisplayAnalyserNode?.disconnect() } catch { /* ignore */ }
     try { this.eqAnalysisTapSinkNode?.disconnect() } catch { /* ignore */ }
-    try { this.analysisNormalizationGainNode?.disconnect() } catch { /* ignore */ }
-    try { this.analysisDelayNode?.disconnect() } catch { /* ignore */ }
-    try { this.workletNode?.disconnect() } catch { /* ignore */ }
-    try { this.analysisTapSinkNode?.disconnect() } catch { /* ignore */ }
     try { this.gainNode.disconnect() } catch { /* ignore */ }
     try { this.fadeGainNode?.disconnect() } catch { /* ignore */ }
 
@@ -2780,30 +2036,9 @@ export class AudioEngine {
           this.eqAnalysisTapSinkNode.connect(this.context.destination)
         }
       }
-
-      if (this.workletNode && this.analysisNormalizationGainNode && this.analysisDelayNode && this.analysisTapSinkNode) {
-        this.analysisNormalizationGainNode.connect(this.analysisDelayNode)
-        this.analysisDelayNode.connect(this.workletNode)
-        this.workletNode.connect(this.analysisTapSinkNode)
-        this.analysisTapSinkNode.connect(this.context.destination)
-      }
-    } else {
-      this.pendingOscilloscopeSamples.clear()
-      this.pendingSpectrumSamples.clear()
-      this.pendingSpectrumStereoSamples.clear()
-      this.pendingSpectrogramSamples.clear()
-      this.pendingVectorscopeSamples.clear()
-      this.pendingVUMeterSamples.clear()
-      this.pendingLUFSMeterSamples.clear()
-      this.pendingWaveformSamples.clear()
-      this.pendingWaveformStereoSamples.clear()
-      this.pendingMiniVisualizerChunks.clear()
-      this.clearLatestVisualizerChannels()
     }
 
     this.updateEQ(this.requestedEQBands, this.requestedEQPreampDb, this.requestedEQEnabled)
-    this.syncLiveSourceAnalysisTapConnections()
-    this.syncStandardVisualizerStreaming()
   }
 
   setDisableStandardAnalysisGraphDev(disabled: boolean): void {
@@ -2818,8 +2053,6 @@ export class AudioEngine {
       this.rebuildStandardAnalysisGraphRouting()
       return
     }
-
-    this.syncStandardVisualizerStreaming()
   }
 
   private disconnectSourceRouting(sourceNode: AudioNode | null, preserveAdaptiveTail = false): void {
@@ -2882,18 +2115,6 @@ export class AudioEngine {
     this.remoteStreamNode = null
   }
 
-  private disconnectParallaxSinkNode(): void {
-    if (!this.parallaxSinkNode) return
-    this.parallaxSinkNode.port.onmessage = null
-    this.disconnectSourceRouting(this.parallaxSinkNode)
-    try {
-      this.parallaxSinkNode.disconnect()
-    } catch {
-      // Ignore disconnect races while replacing the Parallax sink node.
-    }
-    this.parallaxSinkNode = null
-  }
-
   private rebuildRemoteStreamRoutingIfActive(): boolean {
     if (!this.remoteStreamNode || !this.remoteStreamState || this.isNativeExclusiveMode()) {
       return false
@@ -2901,16 +2122,6 @@ export class AudioEngine {
 
     this.disconnectSourceRouting(this.remoteStreamNode)
     this.connectSourceWithRouting(this.remoteStreamNode, this.remoteStreamState.channels)
-    return true
-  }
-
-  private rebuildParallaxSinkRoutingIfActive(): boolean {
-    if (!this.parallaxSinkNode || !this.parallaxSinkState || this.isNativeExclusiveMode()) {
-      return false
-    }
-
-    this.disconnectSourceRouting(this.parallaxSinkNode)
-    this.connectSourceWithRouting(this.parallaxSinkNode, this.parallaxSinkState.channels)
     return true
   }
 
@@ -2933,23 +2144,6 @@ export class AudioEngine {
       } catch {
         // Ignore cancellation failures while switching tracks or stopping playback.
       }
-    }
-  }
-
-  private clearParallaxSinkState(): void {
-    // §21. A hard reset of the current sink stream (stop / fresh stream-start) also drops any staged
-    // next stream. NOT called by promoteParallaxNextSink (which uses disconnectParallaxSinkNode).
-    this.clearParallaxNextSink()
-    this.parallaxSinkState = null
-    this.disconnectParallaxSinkNode()
-    this.stopTimeUpdate()
-    this.normalizationApproximate = false
-    if (!this.remoteStreamState && !this.audioBuffer) {
-      this.applyGainState({
-        gainDb: 0,
-        linearGain: 1,
-        mode: 'off'
-      })
     }
   }
 
@@ -2994,7 +2188,6 @@ export class AudioEngine {
         this._playbackState = 'stopped'
         this.emit('stateChange', this._playbackState)
         this.emit('timeUpdate', 0)
-        this.notifyTrackChange()
         this.stopTimeUpdate()
         void this.clearRemoteStreamState(false)
         this.emit('ended')
@@ -3002,7 +2195,6 @@ export class AudioEngine {
     }
 
     this.connectSourceWithRouting(node, channelCount)
-    this.connectSourceToAnalysisTap(node, channelCount)
     return node
   }
 
@@ -3023,72 +2215,6 @@ export class AudioEngine {
       remoteState.sessionId,
       remoteState.currentFrame
     )
-  }
-
-  private createParallaxSinkNode(channelCount: number, sourceSampleRate?: number): AudioWorkletNode {
-    if (!this.context) {
-      throw new Error('AudioContext not initialized')
-    }
-
-    const node = new AudioWorkletNode(this.context, 'parallax-sink-player', {
-      numberOfInputs: 0,
-      numberOfOutputs: 1,
-      outputChannelCount: [Math.max(1, channelCount)],
-      processorOptions: {
-        sourceSampleRate: Number.isFinite(sourceSampleRate) && Number(sourceSampleRate) > 0
-          ? Math.round(Number(sourceSampleRate))
-          : this.context.sampleRate
-      }
-    })
-
-    node.port.onmessage = (event: MessageEvent) => {
-      if (node !== this.parallaxSinkNode) return
-      const payload = event.data ?? {}
-      if (!payload || typeof payload !== 'object') return
-
-      if (payload.type === 'position' && this.parallaxSinkState) {
-        this.parallaxSinkState.currentFrame = Number.isFinite(payload.frame)
-          ? Math.max(0, Math.floor(payload.frame))
-          : this.parallaxSinkState.currentFrame
-        // Map the worklet's processing-context time at the report instant back to wall time.
-        // ctxNow and payload.contextTime are the same audio clock viewed from two threads, so
-        // (ctxNow − payload.contextTime) is approximately the IPC delay since the message was
-        // posted. Subtracting that from perf.now()-at-receipt yields the wall time at the send
-        // instant — i.e. the wall time the worklet's currentFrame was actually at `frame`.
-        const ctxNow = this.context?.currentTime ?? 0
-        const ctxSent = Number(payload.contextTime)
-        const elapsedSec = Number.isFinite(ctxSent) ? Math.max(0, ctxNow - ctxSent) : 0
-        this.parallaxSinkState.currentFrameAtWallMs =
-          performance.timeOrigin + performance.now() - elapsedSec * 1000
-        this.parallaxSinkState.bufferedFrames = Number.isFinite(payload.bufferedFrames)
-          ? Math.max(0, Math.floor(payload.bufferedFrames))
-          : this.parallaxSinkState.bufferedFrames
-        this.parallaxSinkState.bufferedEndFrame = Number.isFinite(payload.bufferedEndFrame)
-          ? Math.max(0, Math.floor(payload.bufferedEndFrame))
-          : this.parallaxSinkState.bufferedEndFrame
-        this.parallaxSinkState.underruns = Number.isFinite(payload.underruns)
-          ? Math.max(0, Math.floor(payload.underruns))
-          : this.parallaxSinkState.underruns
-        this.parallaxSinkState.starvedFrames = Number.isFinite(payload.starvedFrames)
-          ? Math.max(0, Math.floor(payload.starvedFrames))
-          : this.parallaxSinkState.starvedFrames
-        this.parallaxSinkState.rebuffering = Boolean(payload.rebuffering)
-        this.parallaxSinkState.playbackRatePpm = clampParallaxPlaybackRatePpm(Number(payload.playbackRatePpm))
-        this.sampleParallaxTimestampLatency()
-        this.emit('timeUpdate', this.currentTime)
-      }
-
-      if (payload.type === 'underrun' && this.parallaxSinkState) {
-        this.parallaxSinkState.underruns = Number.isFinite(payload.underruns)
-          ? Math.max(0, Math.floor(payload.underruns))
-          : this.parallaxSinkState.underruns + 1
-        this.emit('parallaxUnderrun', this.parallaxSinkState.underruns)
-      }
-    }
-
-    this.connectSourceWithRouting(node, channelCount)
-    this.connectSourceToAnalysisTap(node, channelCount)
-    return node
   }
 
   private createProgressiveNormalizationAccumulator(sampleRate: number): ProgressiveNormalizationAccumulator {
@@ -3161,7 +2287,7 @@ export class AudioEngine {
     }
 
     const now = this.context.currentTime
-    const params = [this.normalizationGainNode?.gain, this.analysisNormalizationGainNode?.gain].filter(Boolean) as AudioParam[]
+    const params = [this.normalizationGainNode?.gain].filter(Boolean) as AudioParam[]
     this._normalizationGainDb = gainState.gainDb
     this._normalizationMode = gainState.mode
     for (const param of params) {
@@ -3388,7 +2514,6 @@ export class AudioEngine {
     this.stopSource()
     this.clearNextBuffer()
     await this.clearRemoteStreamState(true)
-    this.clearParallaxSinkState()
     this.assertCurrentLoadOperation(loadOperation)
     this.audioBuffer = null
     this.currentWaveformRequestId = null
@@ -3396,7 +2521,6 @@ export class AudioEngine {
     this.currentBufferTrackPath = null
     this.pauseTime = 0
     this.currentReplayGainDb = this.normalizeReplayGainCandidate(options.replayGainDb)
-    this.notifyTrackChange()
 
     const sourceType = track.sourceType ?? 'local'
 
@@ -3472,7 +2596,6 @@ export class AudioEngine {
     }
 
     this.applyChannelRoutingPreferences(info.channels)
-    this.applyAnalysisRoutingPreferences(info.channels)
     this.emit('durationChange', this.remoteStreamState.durationSeconds)
 
     if (sourceType === 'local') {
@@ -3515,748 +2638,6 @@ export class AudioEngine {
     return this.loadProgressiveStream(track, options)
   }
 
-  async loadParallaxSinkStream(stream: ParallaxStreamInfo): Promise<void> {
-    if (this.isNativeExclusiveMode()) {
-      throw new Error('Parallax sink playback is only available in standard mode.')
-    }
-
-    const loadOperation = this.beginLoadOperation()
-    await this.initContext({ sampleRate: stream.sampleRate, allowSampleRateMismatch: true })
-    this.assertCurrentLoadOperation(loadOperation)
-    if (!this.context || !this.workletLoaded) {
-      throw new Error('Audio worklet could not be initialized for Parallax sink playback.')
-    }
-    if (this.context.state === 'suspended') {
-      await this.context.resume()
-      this.assertCurrentLoadOperation(loadOperation)
-    }
-
-    this._playbackState = 'loading'
-    this.emit('stateChange', this._playbackState)
-    this.stopTimeUpdate()
-    this.stopSource()
-    this.clearNextBuffer()
-    await this.clearRemoteStreamState(true)
-    this.clearParallaxSinkState()
-    this.assertCurrentLoadOperation(loadOperation)
-
-    this.audioBuffer = null
-    this.currentWaveformRequestId = null
-    this.currentNormalizationAnalysis = null
-    this.currentBufferTrackPath = `parallax:${stream.streamId}`
-    this.pauseTime = 0
-    this.currentReplayGainDb = null
-    const streamNormalization = resolveParallaxStreamNormalization(stream)
-    const streamNormalizationGainDb = streamNormalization.normalizationMode === 'off'
-      ? 0
-      : this.clampGainDb(streamNormalization.normalizationGainDb)
-    this.parallaxSinkNode = this.createParallaxSinkNode(stream.channels, stream.sampleRate)
-    this.parallaxSinkState = {
-      streamId: stream.streamId,
-      sampleRate: stream.sampleRate,
-      channels: stream.channels,
-      durationSeconds: stream.durationSeconds,
-      normalizationGainDb: streamNormalizationGainDb,
-      normalizationMode: streamNormalization.normalizationMode,
-      currentFrame: 0,
-      currentFrameAtWallMs: 0,
-      bufferedFrames: 0,
-      bufferedEndFrame: 0,
-      underruns: 0,
-      playbackRatePpm: 0,
-      starvedFrames: 0,
-      rebuffering: false
-    }
-
-    this.applyChannelRoutingPreferences(stream.channels)
-    this.applyAnalysisRoutingPreferences(stream.channels)
-    this.applyParallaxSinkNormalization()
-    this._playbackState = 'paused'
-    this.emit('durationChange', stream.durationSeconds)
-    this.emit('stateChange', this._playbackState)
-    this.notifyTrackChange()
-  }
-
-  appendParallaxSinkAudioChunk(chunk: ParallaxAudioChunk): void {
-    if (!this.parallaxSinkState || !this.parallaxSinkNode) return
-    if (chunk.streamId !== this.parallaxSinkState.streamId) return
-    const channelData = this.deinterleaveParallaxChunk(chunk)
-    this.parallaxSinkNode.port.postMessage(
-      {
-        type: 'append-chunk',
-        startFrame: chunk.startFrame,
-        frameCount: chunk.frameCount,
-        channelData
-      },
-      channelData.map((channel) => channel.buffer)
-    )
-  }
-
-  clearParallaxSinkAudioChunks(): void {
-    if (!this.parallaxSinkState || !this.parallaxSinkNode) return
-    this.parallaxSinkState.bufferedFrames = 0
-    this.parallaxSinkState.bufferedEndFrame = this.parallaxSinkState.currentFrame
-    this.parallaxSinkState.starvedFrames = 0
-    this.parallaxSinkState.rebuffering = false
-    this.parallaxSinkNode.port.postMessage({ type: 'clear-buffer' })
-  }
-
-  applyParallaxTimeline(
-    timeline: ParallaxTimelineState,
-    options: { startAtContextTime: number; playbackRatePpm?: number }
-  ): void {
-    if (!this.parallaxSinkState || !this.parallaxSinkNode || !this.context) return
-    if (timeline.streamId !== this.parallaxSinkState.streamId) return
-    if (timeline.playbackState === 'playing' && this.context.state === 'suspended') {
-      void this.context.resume().catch((error) => {
-        this.emit('error', error instanceof Error ? error : new Error('Failed to resume Parallax sink AudioContext'))
-      })
-    }
-
-    const playbackRatePpm = clampParallaxPlaybackRatePpm(options.playbackRatePpm ?? 0)
-    const startAtContextTime = Math.max(this.context.currentTime, options.startAtContextTime)
-    // pause() fades the shared audible output path to zero. Entering sink mode calls stop(),
-    // which clears the old source but intentionally preserves persistent graph state, including
-    // that zero gain. The Parallax worklet's separate analysis tap still drives scopes in this
-    // state, making the stream look healthy while speakers remain silent. Restore the audible
-    // path at the scheduled Parallax onset, matching host-side Parallax playback.
-    if (timeline.playbackState === 'playing' && this.fadeGainNode && this.fadeGainNode.gain.value < 0.999) {
-      this.schedulePlaybackFade(1, startAtContextTime)
-    }
-    this.parallaxSinkState.currentFrame = Math.max(0, Math.floor(timeline.startFrame))
-    this.parallaxSinkState.playbackRatePpm = playbackRatePpm
-    this.parallaxSinkNode.port.postMessage({
-      type: 'set-timeline',
-      startFrame: this.parallaxSinkState.currentFrame,
-      startAtContextTime,
-      playing: timeline.playbackState === 'playing',
-      playbackRatePpm
-    })
-
-    this._playbackState = timeline.playbackState === 'playing' ? 'playing' : 'paused'
-    this.emit('stateChange', this._playbackState)
-    if (this._playbackState === 'playing') {
-      this.startTimeUpdate()
-    } else {
-      this.stopTimeUpdate()
-    }
-  }
-
-  applyParallaxTimelineFromHostClock(
-    timeline: ParallaxTimelineState,
-    hostMinusSinkOffsetMs: number | null | undefined,
-    playbackRatePpm: number = 0
-  ): void {
-    if (!this.context) return
-    // Paused timelines don't carry an emit deadline — `startHostTimeMs` is just "the wall instant
-    // the host stopped." There's nothing to align acoustically, so skip auto-comp and the
-    // fail-loud guard (which would otherwise warn on every pause) and let the worklet just park
-    // the cursor at startFrame and stay paused. Same for any non-playing state.
-    if (timeline.playbackState !== 'playing') {
-      this.applyParallaxTimeline(timeline, {
-        startAtContextTime: this.context.currentTime,
-        playbackRatePpm
-      })
-      return
-    }
-    // Acoustic-timeline scheduling (see ParallaxTimelineState.startHostTimeMs invariant). We want
-    // the sink's *speaker* to emit startFrame at `timeline.startHostTimeMs` (host clock). Mapping:
-    //   target sink-wall  = startHostTimeMs − offset
-    //   delayMs           = targetSinkWall − sinkNow
-    //   mappedStartCtx    = ctx.currentTime + delayMs/1000 − sinkLatency
-    // The −sinkLatency makes the worklet *write* startFrame `sinkLatency` seconds earlier in
-    // context time, so the DAC emits it at the target wall instant. applyParallaxTimeline clamps
-    // `Math.max(ctx.currentTime, …)` for safety; assertParallaxScheduledLead surfaces a loud warn
-    // before that clamp if the math went negative (stale anchor, bad offset).
-    const offsetMs = Number.isFinite(hostMinusSinkOffsetMs) ? Number(hostMinusSinkOffsetMs) : 0
-    const sinkStartWallTimeMs = mapHostTimeToSinkTimeMs(timeline.startHostTimeMs, offsetMs)
-    const delaySeconds = (sinkStartWallTimeMs - (performance.timeOrigin + performance.now())) / 1000
-    const sinkLatencySec = this.getParallaxEndpointLatencySeconds()
-    const mappedStartContextTime = this.context.currentTime + delaySeconds - sinkLatencySec
-    const scheduledLeadMs = (mappedStartContextTime - this.context.currentTime) * 1000
-    this.assertParallaxScheduledLead('applyParallaxTimelineFromHostClock', scheduledLeadMs, {
-      targetAcousticHostTimeMs: timeline.startHostTimeMs,
-      localLatencyMs: sinkLatencySec * 1000,
-      mappedStartContextTime,
-      ctxNow: this.context.currentTime
-    })
-    this.applyParallaxTimeline(timeline, {
-      startAtContextTime: mappedStartContextTime,
-      playbackRatePpm
-    })
-  }
-
-  setParallaxSinkPlaybackRate(playbackRatePpm: number): void {
-    if (!this.parallaxSinkNode || !this.parallaxSinkState) return
-    const clamped = clampParallaxPlaybackRatePpm(playbackRatePpm)
-    this.parallaxSinkState.playbackRatePpm = clamped
-    this.parallaxSinkNode.port.postMessage({
-      type: 'set-rate',
-      playbackRatePpm: clamped
-    })
-  }
-
-  // Hard re-sync: jump the worklet cursor to a live host frame (the snap in snap-then-slew). Uses
-  // the same set-timeline primitive that pause/play relies on, so it re-anchors cleanly. The caller
-  // supplies the target frame already mapped to "now + leadSeconds" of host time, where `now +
-  // leadSeconds` IS the target acoustic emit instant. Auto-comp subtracts sinkLatency from the
-  // scheduled context time so the DAC actually emits the frame at that wall instant; the worklet's
-  // set-timeline clamps `startAtSample ≥ currentFrame` if we ended up scheduling into the past.
-  resyncParallaxSinkToHostFrame(targetFrame: number, leadSeconds: number): void {
-    if (!this.parallaxSinkNode || !this.parallaxSinkState || !this.context) return
-    if (this.context.state === 'suspended') {
-      void this.context.resume().catch((error) => {
-        this.emit('error', error instanceof Error ? error : new Error('Failed to resume Parallax sink AudioContext'))
-      })
-    }
-    const startFrame = Math.max(0, Math.floor(targetFrame))
-    const sinkLatencySec = this.getParallaxEndpointLatencySeconds()
-    const lead = Math.max(0, leadSeconds)
-    const startAtContextTime = this.context.currentTime + lead - sinkLatencySec
-    const scheduledLeadMs = (startAtContextTime - this.context.currentTime) * 1000
-    this.assertParallaxScheduledLead('resyncParallaxSinkToHostFrame', scheduledLeadMs, {
-      localLatencyMs: sinkLatencySec * 1000,
-      mappedStartContextTime: startAtContextTime,
-      ctxNow: this.context.currentTime
-    })
-    this.parallaxSinkState.currentFrame = startFrame
-    this.parallaxSinkState.playbackRatePpm = 0
-    this.parallaxSinkNode.port.postMessage({
-      type: 'set-timeline',
-      startFrame,
-      startAtContextTime,
-      playing: true,
-      playbackRatePpm: 0
-    })
-  }
-
-  stopParallaxSinkPlayback(): void {
-    if (!this.parallaxSinkState && !this.parallaxSinkNode) return
-    this.parallaxSinkNode?.port.postMessage({ type: 'clear' })
-    this.clearParallaxSinkState()
-    this.currentBufferTrackPath = null
-    this.pauseTime = 0
-    this._playbackState = 'stopped'
-    this.emit('stateChange', this._playbackState)
-    this.emit('timeUpdate', 0)
-    this.notifyTrackChange()
-  }
-
-  // ── §21 Gapless sink handoff (sink side) ────────────────────────────────────
-  // A staged second worklet node pre-buffers the upcoming track and is scheduled (via the worklet's
-  // set-timeline `startAtContextTime`) to begin emitting exactly at the boundary, while the current
-  // node runs out of buffered audio. `promoteParallaxNextSink` then swaps it into the active slot.
-
-  getStagedParallaxSinkStreamId(): string | null {
-    return this.parallaxNextSinkState?.streamId ?? null
-  }
-
-  // Pre-load the next stream WITHOUT disturbing the currently-playing sink node. Created via the
-  // normal factory (auto-connects to routing + analysis tap; its onmessage stays inert until promote).
-  loadParallaxNextSinkStream(stream: ParallaxStreamInfo): void {
-    if (this.isNativeExclusiveMode()) return
-    if (!this.context || !this.workletLoaded) return
-    if (!this.parallaxSinkState) return // nothing playing to hand off from
-    if (this.parallaxNextSinkState?.streamId === stream.streamId) return // already staged
-    this.clearParallaxNextSink()
-
-    const streamNormalization = resolveParallaxStreamNormalization(stream)
-    const streamNormalizationGainDb = streamNormalization.normalizationMode === 'off'
-      ? 0
-      : this.clampGainDb(streamNormalization.normalizationGainDb)
-    this.parallaxNextSinkNode = this.createParallaxSinkNode(stream.channels, stream.sampleRate)
-    this.parallaxNextSinkState = {
-      streamId: stream.streamId,
-      sampleRate: stream.sampleRate,
-      channels: stream.channels,
-      durationSeconds: stream.durationSeconds,
-      normalizationGainDb: streamNormalizationGainDb,
-      normalizationMode: streamNormalization.normalizationMode,
-      currentFrame: Math.max(0, Math.floor(0)),
-      currentFrameAtWallMs: 0,
-      bufferedFrames: 0,
-      bufferedEndFrame: 0,
-      underruns: 0,
-      playbackRatePpm: 0,
-      starvedFrames: 0,
-      rebuffering: false
-    }
-  }
-
-  appendParallaxNextSinkAudioChunk(chunk: ParallaxAudioChunk): void {
-    if (!this.parallaxNextSinkState || !this.parallaxNextSinkNode) return
-    if (chunk.streamId !== this.parallaxNextSinkState.streamId) return
-    const channelData = this.deinterleaveParallaxChunk(chunk)
-    this.parallaxNextSinkNode.port.postMessage(
-      {
-        type: 'append-chunk',
-        startFrame: chunk.startFrame,
-        frameCount: chunk.frameCount,
-        channelData
-      },
-      channelData.map((channel) => channel.buffer)
-    )
-  }
-
-  // Schedule the staged node to begin emitting `timeline.startFrame` at the boundary
-  // (`timeline.startHostTimeMs`, host clock). Same acoustic mapping as applyParallaxTimelineFromHostClock
-  // but targets the staged node and never touches _playbackState (the current stream is still live).
-  scheduleParallaxNextSinkStart(
-    timeline: ParallaxTimelineState,
-    hostMinusSinkOffsetMs: number | null | undefined,
-    playbackRatePpm: number = 0
-  ): void {
-    if (!this.parallaxNextSinkState || !this.parallaxNextSinkNode || !this.context) return
-    if (timeline.streamId !== this.parallaxNextSinkState.streamId) return
-    if (timeline.playbackState !== 'playing') return
-    const offsetMs = Number.isFinite(hostMinusSinkOffsetMs) ? Number(hostMinusSinkOffsetMs) : 0
-    const sinkStartWallTimeMs = mapHostTimeToSinkTimeMs(timeline.startHostTimeMs, offsetMs)
-    const delaySeconds = (sinkStartWallTimeMs - (performance.timeOrigin + performance.now())) / 1000
-    const sinkLatencySec = this.getParallaxEndpointLatencySeconds()
-    const mappedStartContextTime = this.context.currentTime + delaySeconds - sinkLatencySec
-    const startFrame = Math.max(0, Math.floor(timeline.startFrame))
-    const rate = clampParallaxPlaybackRatePpm(playbackRatePpm)
-    this.parallaxNextSinkState.currentFrame = startFrame
-    this.parallaxNextSinkState.playbackRatePpm = rate
-    this.parallaxNextSinkNode.port.postMessage({
-      type: 'set-timeline',
-      startFrame,
-      startAtContextTime: Math.max(this.context.currentTime, mappedStartContextTime),
-      playing: true,
-      playbackRatePpm: rate
-    })
-  }
-
-  // Boundary crossed — swap the staged node into the active slot. The acoustic crossover already
-  // happened via the scheduled start; this is the bookkeeping swap + master-normalization switch.
-  promoteParallaxNextSink(): boolean {
-    if (!this.parallaxNextSinkNode || !this.parallaxNextSinkState) return false
-    // Tear down the outgoing (now-silent) current node, then promote the staged one.
-    this.disconnectParallaxSinkNode()
-    this.parallaxSinkNode = this.parallaxNextSinkNode
-    this.parallaxSinkState = this.parallaxNextSinkState
-    this.parallaxNextSinkNode = null
-    this.parallaxNextSinkState = null
-    this.currentBufferTrackPath = `parallax:${this.parallaxSinkState.streamId}`
-    // Shared master normalization gain now follows the promoted track (per-track gain can't apply to
-    // two concurrent streams — see applyParallaxSinkNormalization).
-    this.applyParallaxSinkNormalization()
-    this._playbackState = 'playing'
-    this.emit('durationChange', this.parallaxSinkState.durationSeconds)
-    this.emit('stateChange', this._playbackState)
-    this.notifyTrackChange()
-    this.startTimeUpdate()
-    return true
-  }
-
-  clearParallaxNextSink(): void {
-    if (this.parallaxNextSinkNode) {
-      this.parallaxNextSinkNode.port.onmessage = null
-      try { this.parallaxNextSinkNode.port.postMessage({ type: 'clear' }) } catch { /* ignore */ }
-      this.disconnectSourceRouting(this.parallaxNextSinkNode)
-      try { this.parallaxNextSinkNode.disconnect() } catch { /* ignore */ }
-      this.parallaxNextSinkNode = null
-    }
-    this.parallaxNextSinkState = null
-  }
-
-  getParallaxSinkSnapshot(): {
-    streamId: string | null
-    currentFrame: number
-    currentFrameAtWallMs: number
-    bufferedFrames: number
-    bufferedEndFrame: number
-    underruns: number
-    playbackRatePpm: number
-    starvedFrames: number
-    rebuffering: boolean
-  } {
-    return {
-      streamId: this.parallaxSinkState?.streamId ?? null,
-      currentFrame: this.parallaxSinkState?.currentFrame ?? 0,
-      currentFrameAtWallMs: this.parallaxSinkState?.currentFrameAtWallMs ?? 0,
-      bufferedFrames: this.parallaxSinkState?.bufferedFrames ?? 0,
-      bufferedEndFrame: this.parallaxSinkState?.bufferedEndFrame ?? 0,
-      underruns: this.parallaxSinkState?.underruns ?? 0,
-      playbackRatePpm: this.parallaxSinkState?.playbackRatePpm ?? 0,
-      starvedFrames: this.parallaxSinkState?.starvedFrames ?? 0,
-      rebuffering: this.parallaxSinkState?.rebuffering ?? false
-    }
-  }
-
-  // Phase 0 diagnostics: push one (currentTime - getOutputTimestamp().contextTime) sample. Cheap;
-  // safe to call from the high-rate sink position handler and the 1 Hz telemetry/host tick.
-  private sampleParallaxTimestampLatency(): void {
-    const ctx = this.context
-    if (!ctx || ctx.state !== 'running') return
-    const snapshot = this.getContextClockSnapshot(ctx)
-    const latencyMs = (ctx.currentTime - snapshot.contextTime) * 1000
-    if (!Number.isFinite(latencyMs) || latencyMs < 0) return
-    const samples = this.parallaxTimestampLatencySamples
-    samples.push(latencyMs)
-    if (samples.length > this.parallaxTimestampLatencyWindow) {
-      samples.splice(0, samples.length - this.parallaxTimestampLatencyWindow)
-    }
-  }
-
-  private medianParallaxTimestampLatencyMs(): number | null {
-    const samples = this.parallaxTimestampLatencySamples
-    if (samples.length === 0) return null
-    const sorted = [...samples].sort((left, right) => left - right)
-    const mid = Math.floor(sorted.length / 2)
-    return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
-  }
-
-  // Phase 0 diagnostics: the three output-latency signals for this device's AudioContext.
-  getOutputLatencyMetrics(): ParallaxOutputLatencyMetrics {
-    this.sampleParallaxTimestampLatency()
-    const ctx = this.context
-    return {
-      outputLatencyMs: ctx
-        ? this.normalizeReportedLatencyMs((ctx as AudioContext & { outputLatency?: number }).outputLatency)
-        : null,
-      baseLatencyMs: ctx
-        ? this.normalizeReportedLatencyMs((ctx as AudioContext & { baseLatency?: number }).baseLatency)
-        : null,
-      timestampLatencyMs: this.medianParallaxTimestampLatencyMs()
-    }
-  }
-
-  async playCurrentBufferOnParallaxTimeline(timeline: ParallaxTimelineState): Promise<void> {
-    if (this.isNativeExclusiveMode()) {
-      throw new Error('Parallax host playback is only available in standard mode.')
-    }
-    const playLoadGeneration = this.loadGeneration
-    await this.initContext()
-    this.assertCurrentLoadOperation(playLoadGeneration)
-    if (!this.audioBuffer || !this.context) return
-    if (this.context.state === 'suspended') {
-      await this.context.resume()
-      this.assertCurrentLoadOperation(playLoadGeneration)
-    }
-
-    this.assertCurrentLoadOperation(playLoadGeneration)
-    this.stopSource()
-    this.clearPauseFadeTimer()
-    this.cancelScheduledNext()
-    this.clearParallaxSinkState()
-
-    // Acoustic-timeline scheduling on the host endpoint. The host is the timeline owner and its
-    // wall clock IS the host clock, so target sink-wall = target host-wall = startHostTimeMs.
-    // Subtract our own output latency so the host's *speaker* — not the DAC write — emits at the
-    // target wall instant. Symmetric with the sink (each endpoint compensates its own latency); the
-    // per-device latency difference cancels and both speakers emit startFrame at the same wall
-    // instant. We clamp Math.max(ctx.currentTime, …) here because sourceNode.start with a past
-    // time can throw; assertParallaxScheduledLead surfaces the negative-lead case before the clamp.
-    const offset = Math.max(0, Math.min(this.audioBuffer.duration, timeline.startFrame / this.audioBuffer.sampleRate))
-    const startDelaySeconds = (timeline.startHostTimeMs - (performance.timeOrigin + performance.now())) / 1000
-    const hostLatencySec = this.getParallaxEndpointLatencySeconds()
-    const mappedStartContextTime = this.context.currentTime + startDelaySeconds - hostLatencySec
-    const scheduledLeadMs = (mappedStartContextTime - this.context.currentTime) * 1000
-    this.assertParallaxScheduledLead('playCurrentBufferOnParallaxTimeline', scheduledLeadMs, {
-      targetAcousticHostTimeMs: timeline.startHostTimeMs,
-      localLatencyMs: hostLatencySec * 1000,
-      mappedStartContextTime,
-      ctxNow: this.context.currentTime
-    })
-    const startAtContextTime = Math.max(this.context.currentTime, mappedStartContextTime)
-
-    this.sourceNode = this.context.createBufferSource()
-    this.sourceNode.buffer = this.audioBuffer
-    this.connectSourceWithRouting(this.sourceNode, this.audioBuffer.numberOfChannels)
-    this.connectSourceToAnalysisTap(this.sourceNode, this.audioBuffer.numberOfChannels)
-    const parallaxSource = this.sourceNode
-    parallaxSource.onended = () => this.handleStandardSourceEnded(parallaxSource)
-    this.startTime = startAtContextTime - offset
-    this.pauseTime = offset
-    // A pause fade leaves fadeGainNode at 0 and only play() restores it, which this parallax
-    // path bypasses — fade back in, anchored at the scheduled start so the ramp tracks the
-    // source onset. When the gain is already at unity (seek while playing), leave the schedule
-    // untouched so the skip-declick dip from stopSource() above is not cancelled mid-dip.
-    if (this.fadeGainNode && this.fadeGainNode.gain.value < 0.999) {
-      this.schedulePlaybackFade(1, startAtContextTime, 0)
-    }
-    this.sourceNode.start(startAtContextTime, offset)
-    this._playbackState = 'playing'
-    this.emit('stateChange', this._playbackState)
-    this.startTimeUpdate()
-  }
-
-  async publishCurrentBufferToParallax(streamId: string, timeline?: ParallaxTimelineState): Promise<void> {
-    const buffer = this.audioBuffer
-    if (!buffer) {
-      throw new Error('No decoded local track is available for Parallax streaming.')
-    }
-    const channels = Math.max(1, Math.min(8, buffer.numberOfChannels))
-    const totalFrames = buffer.length
-    const publishGeneration = ++this.parallaxHostPublishGeneration
-    const initialFrame = timeline
-      ? Math.floor(Math.max(0, timeline.startFrame) / PARALLAX_AUDIO_CHUNK_FRAMES) * PARALLAX_AUDIO_CHUNK_FRAMES
-      : 0
-
-    for (let startFrame = initialFrame; startFrame < totalFrames; startFrame += PARALLAX_AUDIO_CHUNK_FRAMES) {
-      if (publishGeneration !== this.parallaxHostPublishGeneration) return
-      if (timeline) {
-        const chunkHostTimeMs = timeline.startHostTimeMs + (((startFrame - timeline.startFrame) / buffer.sampleRate) * 1000)
-        let delayMs = (chunkHostTimeMs - PARALLAX_HOST_STREAM_LOOKAHEAD_MS) - (performance.timeOrigin + performance.now())
-        while (delayMs > 0) {
-          await this.sleep(Math.min(PARALLAX_HOST_STREAM_SLEEP_SLICE_MS, delayMs))
-          if (publishGeneration !== this.parallaxHostPublishGeneration) return
-          delayMs = (chunkHostTimeMs - PARALLAX_HOST_STREAM_LOOKAHEAD_MS) - (performance.timeOrigin + performance.now())
-        }
-      }
-
-      const frameCount = Math.min(PARALLAX_AUDIO_CHUNK_FRAMES, totalFrames - startFrame)
-      const interleaved = new Float32Array(frameCount * channels)
-      for (let channelIndex = 0; channelIndex < channels; channelIndex++) {
-        const source = buffer.getChannelData(channelIndex)
-        for (let frameIndex = 0; frameIndex < frameCount; frameIndex++) {
-          interleaved[(frameIndex * channels) + channelIndex] = source[startFrame + frameIndex] ?? 0
-        }
-      }
-      await window.electronAPI.parallax.publishHostAudioChunk({
-        streamId,
-        sampleRate: buffer.sampleRate,
-        channels,
-        startFrame,
-        frameCount,
-        hostTimeMs: timeline
-          ? timeline.startHostTimeMs + (((startFrame - timeline.startFrame) / buffer.sampleRate) * 1000)
-          : performance.timeOrigin + performance.now(),
-        pcmData: interleaved.buffer
-      })
-    }
-  }
-
-  // §21 Gapless sink handoff (host). Stream the pre-buffered NEXT track to sinks ahead of the
-  // boundary under its own streamId, paced to a FUTURE-anchored timeline (startHostTimeMs = the
-  // boundary). Captures the `nextBuffer` reference so it keeps streaming seamlessly after the gapless
-  // swap turns that same buffer into the current `audioBuffer` (main re-routes the streamId from
-  // pending → active on promote). Cancellation is per-loop-token so a fresh pre-announce supersedes
-  // only the un-promoted loop, never one that already crossed the boundary.
-  async publishNextBufferToParallax(streamId: string, timeline: ParallaxTimelineState): Promise<void> {
-    const buffer = this.nextBuffer
-    if (!buffer) return
-    const channels = Math.max(1, Math.min(8, buffer.numberOfChannels))
-    const totalFrames = buffer.length
-    // Supersede any prior un-promoted pending-next loop (the next track changed).
-    if (this.parallaxPendingNextPublishToken) {
-      this.parallaxNextPublishTokens.delete(this.parallaxPendingNextPublishToken)
-    }
-    const token = Symbol('parallax-next-publish')
-    this.parallaxPendingNextPublishToken = token
-    this.parallaxNextPublishTokens.add(token)
-    const initialFrame =
-      Math.floor(Math.max(0, timeline.startFrame) / PARALLAX_AUDIO_CHUNK_FRAMES) * PARALLAX_AUDIO_CHUNK_FRAMES
-    try {
-      for (let startFrame = initialFrame; startFrame < totalFrames; startFrame += PARALLAX_AUDIO_CHUNK_FRAMES) {
-        if (!this.parallaxNextPublishTokens.has(token)) return
-        const chunkHostTimeMs =
-          timeline.startHostTimeMs + (((startFrame - timeline.startFrame) / buffer.sampleRate) * 1000)
-        let delayMs = (chunkHostTimeMs - PARALLAX_HOST_STREAM_LOOKAHEAD_MS) - (performance.timeOrigin + performance.now())
-        while (delayMs > 0) {
-          await this.sleep(Math.min(PARALLAX_HOST_STREAM_SLEEP_SLICE_MS, delayMs))
-          if (!this.parallaxNextPublishTokens.has(token)) return
-          delayMs = (chunkHostTimeMs - PARALLAX_HOST_STREAM_LOOKAHEAD_MS) - (performance.timeOrigin + performance.now())
-        }
-
-        const frameCount = Math.min(PARALLAX_AUDIO_CHUNK_FRAMES, totalFrames - startFrame)
-        const interleaved = new Float32Array(frameCount * channels)
-        for (let channelIndex = 0; channelIndex < channels; channelIndex++) {
-          const source = buffer.getChannelData(channelIndex)
-          for (let frameIndex = 0; frameIndex < frameCount; frameIndex++) {
-            interleaved[(frameIndex * channels) + channelIndex] = source[startFrame + frameIndex] ?? 0
-          }
-        }
-        await window.electronAPI.parallax.publishHostAudioChunk({
-          streamId,
-          sampleRate: buffer.sampleRate,
-          channels,
-          startFrame,
-          frameCount,
-          hostTimeMs: chunkHostTimeMs,
-          pcmData: interleaved.buffer
-        })
-      }
-    } finally {
-      this.parallaxNextPublishTokens.delete(token)
-      if (this.parallaxPendingNextPublishToken === token) this.parallaxPendingNextPublishToken = null
-    }
-  }
-
-  // §21. Withdraw the un-promoted pending-next publish loop (skip/seek/queue edit before boundary).
-  cancelParallaxHostNextPublishing(): void {
-    if (this.parallaxPendingNextPublishToken) {
-      this.parallaxNextPublishTokens.delete(this.parallaxPendingNextPublishToken)
-      this.parallaxPendingNextPublishToken = null
-    }
-  }
-
-  // §21. Boundary crossed — detach the pending-next loop so it continues streaming the (now current)
-  // track and a subsequent pre-announce can't cancel it. The loop ends naturally at end-of-buffer.
-  promoteParallaxHostNextPublish(): void {
-    this.parallaxPendingNextPublishToken = null
-  }
-
-  // ── Parallax trim test tone (synced metronome) ──────────────────────────────
-  // A pleasant accented metronome (HIGH-low-low-low) generated as one looping bar. It is streamed
-  // through the normal host-stream path so every sink plays + trims it in sync, letting the user
-  // tune a speaker by ear. Generated buffer is one bar; the publish loop reads it modulo its length
-  // so the stream loops seamlessly while the timeline stays linear.
-
-  /** Build the metronome buffer at the context sample rate and stash it. Returns stream specs. */
-  async prepareParallaxTestTone(): Promise<{ sampleRate: number; channels: number; totalFrames: number; durationSeconds: number }> {
-    if (this.isNativeExclusiveMode()) {
-      throw new Error('Parallax test tone is only available in standard mode.')
-    }
-    await this.initContext()
-    if (!this.context) throw new Error('Audio context unavailable for Parallax test tone.')
-    const sampleRate = this.context.sampleRate
-    const beatsPerBar = 4
-    const beatSeconds = 0.6 // ~100 BPM
-    const barFrames = Math.round(beatsPerBar * beatSeconds * sampleRate)
-    const buffer = this.context.createBuffer(1, barFrames, sampleRate)
-    const data = buffer.getChannelData(0)
-    const accentHz = 1318.51 // E6 downbeat
-    const beatHz = 880 // A5 off-beats
-    const toneSeconds = 0.09
-    const toneFrames = Math.round(toneSeconds * sampleRate)
-    for (let beat = 0; beat < beatsPerBar; beat++) {
-      const isAccent = beat === 0
-      const freq = isAccent ? accentHz : beatHz
-      const peak = isAccent ? 0.5 : 0.34
-      const beatStart = Math.round(beat * beatSeconds * sampleRate)
-      for (let i = 0; i < toneFrames; i++) {
-        const t = i / sampleRate
-        // Soft attack + exponential decay so it sounds like a pleasant tick, not a hard click.
-        const attack = Math.min(1, (i / sampleRate) / 0.004)
-        const env = attack * Math.exp(-t * 38)
-        data[beatStart + i] = Math.sin(2 * Math.PI * freq * t) * env * peak
-      }
-    }
-    this.testToneBuffer = buffer
-    // Report a long virtual duration: the publish loop streams indefinitely (ever-increasing
-    // startFrame) by reading the bar buffer modulo its length, so sinks must not bound-reject.
-    const totalFrames = Math.round(sampleRate * 3600)
-    return { sampleRate, channels: 1, totalFrames, durationSeconds: 3600 }
-  }
-
-  /** Schedule the metronome on the host's own output, aligned to the shared acoustic timeline. */
-  async playTestToneOnParallaxTimeline(timeline: ParallaxTimelineState): Promise<void> {
-    await this.initContext()
-    if (!this.testToneBuffer || !this.context) return
-    if (this.context.state === 'suspended') {
-      await this.context.resume()
-    }
-    this.stopTestToneSource()
-    const startDelaySeconds = (timeline.startHostTimeMs - (performance.timeOrigin + performance.now())) / 1000
-    const hostLatencySec = this.getParallaxEndpointLatencySeconds()
-    const mappedStartContextTime = this.context.currentTime + startDelaySeconds - hostLatencySec
-    const startAtContextTime = Math.max(this.context.currentTime, mappedStartContextTime)
-    const source = this.context.createBufferSource()
-    source.buffer = this.testToneBuffer
-    source.loop = true
-    const normalizationBypass = this.context.createGain()
-    const currentNormalizationGain = this.getCurrentNormalizationLinearGain()
-    normalizationBypass.gain.value = Number.isFinite(currentNormalizationGain) && currentNormalizationGain > 0
-      ? 1 / currentNormalizationGain
-      : 1
-    source.connect(normalizationBypass)
-    this.connectSourceWithRouting(normalizationBypass, this.testToneBuffer.numberOfChannels)
-    // The trim tone bypasses the normal play()/host-track path, so it must also undo a completed
-    // pause fade itself. Without this, the local audible chain can remain at zero while the
-    // independent Parallax publisher still sends the tone to sinks.
-    this.schedulePlaybackFade(1, startAtContextTime)
-    const sourceOffsetSeconds = ((timeline.startFrame % this.testToneBuffer.length) + this.testToneBuffer.length)
-      % this.testToneBuffer.length / this.testToneBuffer.sampleRate
-    source.start(startAtContextTime, sourceOffsetSeconds)
-    this.testToneSourceNode = source
-    this.testToneNormalizationBypassNode = normalizationBypass
-    this.testToneStartContextTime = startAtContextTime
-    this.testToneStartSourceFrame = timeline.startFrame
-  }
-
-  /** Stream the metronome to sinks indefinitely (looping the bar) until stopped. */
-  async publishTestToneToParallax(streamId: string, timeline: ParallaxTimelineState): Promise<void> {
-    const buffer = this.testToneBuffer
-    if (!buffer) return
-    const generation = ++this.testTonePublishGeneration
-    const sampleRate = buffer.sampleRate
-    const totalLen = buffer.length
-    const source = buffer.getChannelData(0)
-    let virtualFrame = Math.floor(Math.max(0, timeline.startFrame) / PARALLAX_AUDIO_CHUNK_FRAMES) * PARALLAX_AUDIO_CHUNK_FRAMES
-    while (generation === this.testTonePublishGeneration) {
-      const chunkHostTimeMs = timeline.startHostTimeMs + (((virtualFrame - timeline.startFrame) / sampleRate) * 1000)
-      let delayMs = (chunkHostTimeMs - PARALLAX_HOST_STREAM_LOOKAHEAD_MS) - (performance.timeOrigin + performance.now())
-      while (delayMs > 0) {
-        await this.sleep(Math.min(PARALLAX_HOST_STREAM_SLEEP_SLICE_MS, delayMs))
-        if (generation !== this.testTonePublishGeneration) return
-        delayMs = (chunkHostTimeMs - PARALLAX_HOST_STREAM_LOOKAHEAD_MS) - (performance.timeOrigin + performance.now())
-      }
-      const frameCount = PARALLAX_AUDIO_CHUNK_FRAMES
-      const interleaved = new Float32Array(frameCount)
-      for (let i = 0; i < frameCount; i++) {
-        interleaved[i] = source[(virtualFrame + i) % totalLen] ?? 0
-      }
-      await window.electronAPI.parallax.publishHostAudioChunk({
-        streamId,
-        sampleRate,
-        channels: 1,
-        startFrame: virtualFrame,
-        frameCount,
-        hostTimeMs: chunkHostTimeMs,
-        pcmData: interleaved.buffer
-      })
-      virtualFrame += frameCount
-    }
-  }
-
-  private stopTestToneSource(): void {
-    if (this.testToneSourceNode) {
-      try {
-        this.testToneSourceNode.onended = null
-        this.testToneSourceNode.stop()
-      } catch {
-        // already stopped
-      }
-      try {
-        this.testToneSourceNode.disconnect()
-      } catch {
-        // already disconnected
-      }
-      this.testToneSourceNode = null
-    }
-    this.testToneStartContextTime = null
-    this.testToneStartSourceFrame = 0
-    if (this.testToneNormalizationBypassNode) {
-      this.disconnectSourceRouting(this.testToneNormalizationBypassNode)
-      try {
-        this.testToneNormalizationBypassNode.disconnect()
-      } catch {
-        // already disconnected
-      }
-      this.testToneNormalizationBypassNode = null
-    }
-  }
-
-  /** Halt the publish loop and the host's local metronome. */
-  stopParallaxTestTone(): void {
-    this.testTonePublishGeneration += 1
-    this.stopTestToneSource()
-  }
-
-  private deinterleaveParallaxChunk(chunk: ParallaxAudioChunk): Float32Array[] {
-    const interleaved = new Float32Array(chunk.pcmData)
-    const channels = Math.max(1, Math.min(8, chunk.channels))
-    const channelData = Array.from({ length: channels }, () => new Float32Array(chunk.frameCount))
-    for (let frameIndex = 0; frameIndex < chunk.frameCount; frameIndex++) {
-      for (let channelIndex = 0; channelIndex < channels; channelIndex++) {
-        channelData[channelIndex][frameIndex] = interleaved[(frameIndex * channels) + channelIndex] ?? 0
-      }
-    }
-    return channelData
-  }
-
   async setSourceSpeakerRoutingMap(map: SourceSpeakerRoutingMap | null): Promise<void> {
     this.sourceSpeakerRoutingMap = normalizeSourceSpeakerRoutingMap(map)
 
@@ -4269,9 +2650,6 @@ export class AudioEngine {
     await this.ensureAdaptiveUpmixer()
 
     if (this.rebuildRemoteStreamRoutingIfActive()) {
-      return
-    }
-    if (this.rebuildParallaxSinkRoutingIfActive()) {
       return
     }
 
@@ -4298,7 +2676,6 @@ export class AudioEngine {
     if (!logicalLayoutChanged) return
 
     if (this.rebuildRemoteStreamRoutingIfActive()) return
-    if (this.rebuildParallaxSinkRoutingIfActive()) return
     if (this._playbackState === 'playing' && this.audioBuffer) {
       await this.seek(this.currentTime)
     }
@@ -4471,9 +2848,6 @@ export class AudioEngine {
     if (this.rebuildRemoteStreamRoutingIfActive()) {
       return
     }
-    if (this.rebuildParallaxSinkRoutingIfActive()) {
-      return
-    }
 
     if (this._playbackState === 'playing' && this.audioBuffer) {
       await this.seek(this.currentTime)
@@ -4490,9 +2864,6 @@ export class AudioEngine {
     this.applyChannelRoutingPreferences(this.audioBuffer?.numberOfChannels)
 
     if (this.rebuildRemoteStreamRoutingIfActive()) {
-      return
-    }
-    if (this.rebuildParallaxSinkRoutingIfActive()) {
       return
     }
 
@@ -4512,9 +2883,6 @@ export class AudioEngine {
     await this.ensureAdaptiveUpmixer()
 
     if (this.rebuildRemoteStreamRoutingIfActive()) {
-      return
-    }
-    if (this.rebuildParallaxSinkRoutingIfActive()) {
       return
     }
 
@@ -4902,9 +3270,6 @@ export class AudioEngine {
     if (this.rebuildRemoteStreamRoutingIfActive()) {
       return
     }
-    if (this.rebuildParallaxSinkRoutingIfActive()) {
-      return
-    }
 
     if (this._playbackState === 'playing' && this.audioBuffer) {
       await this.seek(this.currentTime)
@@ -4934,9 +3299,6 @@ export class AudioEngine {
     await this.ensureAdaptiveUpmixer()
 
     if (this.rebuildRemoteStreamRoutingIfActive()) {
-      return
-    }
-    if (this.rebuildParallaxSinkRoutingIfActive()) {
       return
     }
 
@@ -4969,10 +3331,6 @@ export class AudioEngine {
       this.normalizationGainNode.gain.value = 1.0
       this.spatialInputNode = this.context.createGain()
       this.spatialInputNode.gain.value = 1.0
-      this.analysisNormalizationGainNode = this.context.createGain()
-      this.analysisNormalizationGainNode.gain.value = 1.0
-      this.analysisDelayNode = this.context.createDelay(ANALYSIS_DELAY_MAX_SEC)
-      this.analysisDelayNode.delayTime.value = this.analysisDelayMs / 1000
 
       // Preamp node (after metering worklet, before EQ filters)
       this.preampNode = this.context.createGain()
@@ -4993,28 +3351,11 @@ export class AudioEngine {
       // Load and create AudioWorklet for real-time analysis
       if (!this.workletLoaded) {
         try {
-          await this.context.audioWorklet.addModule('./oscilloscope-worklet.js')
+          await this.context.audioWorklet.addModule('./audio-worklet.js')
           this.workletLoaded = true
         } catch (err) {
           console.error('Failed to load audio worklet:', err)
         }
-      }
-
-      if (this.workletLoaded) {
-        this.workletNode = new AudioWorkletNode(this.context, 'oscilloscope-processor')
-
-        // Set up worklet message handler
-        this.workletNode.port.onmessage = (event: MessageEvent) => {
-          const { channels, left, right } = event.data ?? {}
-          if (Array.isArray(channels) && channels.length > 0) {
-            this.queueVisualizerSamples(channels)
-            return
-          }
-          if (left && right && left.length > 0) {
-            this.queueVisualizerSamples([left, right])
-          }
-        }
-        this.syncStandardVisualizerStreaming()
       }
 
       if (this.remoteStreamChunkUnsubscribe === null) {
@@ -5029,20 +3370,14 @@ export class AudioEngine {
         })
       }
 
-      if (this.workletNode && this.analysisNormalizationGainNode && this.analysisDelayNode) {
-        this.analysisTapSinkNode = this.context.createGain()
-        this.analysisTapSinkNode.gain.value = 0
-      }
-
       this.rebuildStandardAnalysisGraphRouting()
 
       // Keep stereo behavior for stereo sinks. Enable explicit/discrete routing on multichannel sinks.
       this.applyChannelRoutingPreferences(this.audioBuffer?.numberOfChannels)
-      this.applyAnalysisRoutingPreferences(this.audioBuffer?.numberOfChannels)
     } else if (Number.isFinite(options.sampleRate) && Number(options.sampleRate) > 0) {
       const requestedSampleRate = Math.max(8_000, Math.round(Number(options.sampleRate)))
       if (!options.allowSampleRateMismatch && Math.abs(this.context.sampleRate - requestedSampleRate) > 1) {
-        throw new Error(`Parallax sink requires ${requestedSampleRate} Hz, but the active AudioContext is ${Math.round(this.context.sampleRate)} Hz.`)
+        throw new Error(`Playback requires ${requestedSampleRate} Hz, but the active AudioContext is ${Math.round(this.context.sampleRate)} Hz.`)
       }
     }
   }
@@ -5224,31 +3559,11 @@ export class AudioEngine {
     return this.computeNormalizationForAnalysis(analysis)
   }
 
-  private applyParallaxSinkNormalization(): void {
-    const sinkState = this.parallaxSinkState
-    if (!sinkState) return
-
-    const gainDb = sinkState.normalizationMode === 'off'
-      ? 0
-      : this.clampGainDb(sinkState.normalizationGainDb)
-
-    sinkState.normalizationGainDb = gainDb
-    this.normalizationApproximate = false
-    this.applyGainState({
-      gainDb,
-      linearGain: this.toLinearGain(gainDb),
-      mode: sinkState.normalizationMode
-    })
-  }
-
   private applyGainState(gainState: GainState): void {
     this._normalizationGainDb = gainState.gainDb
     this._normalizationMode = gainState.mode
     if (this.normalizationGainNode) {
       this.normalizationGainNode.gain.value = gainState.linearGain
-    }
-    if (this.analysisNormalizationGainNode) {
-      this.analysisNormalizationGainNode.gain.value = gainState.linearGain
     }
   }
 
@@ -5292,11 +3607,11 @@ export class AudioEngine {
   }
 
   private scheduleNormalizationTransition(targetLinearGain: number, transitionTime: number): void {
-    if (!this.context || !this.normalizationGainNode || !this.analysisNormalizationGainNode) return
+    if (!this.context || !this.normalizationGainNode) return
 
     const now = this.context.currentTime
     const currentLinearGain = this.getCurrentNormalizationLinearGain()
-    const params = [this.normalizationGainNode.gain, this.analysisNormalizationGainNode.gain]
+    const params = [this.normalizationGainNode.gain]
 
     for (const param of params) {
       param.cancelScheduledValues(now)
@@ -5306,11 +3621,11 @@ export class AudioEngine {
   }
 
   private restoreCurrentNormalizationGainNow(): void {
-    if (!this.context || !this.normalizationGainNode || !this.analysisNormalizationGainNode) return
+    if (!this.context || !this.normalizationGainNode) return
 
     const now = this.context.currentTime
     const currentLinearGain = this.getCurrentNormalizationLinearGain()
-    const params = [this.normalizationGainNode.gain, this.analysisNormalizationGainNode.gain]
+    const params = [this.normalizationGainNode.gain]
 
     for (const param of params) {
       param.cancelScheduledValues(now)
@@ -5344,10 +3659,6 @@ export class AudioEngine {
         force: true,
         markComplete: this.remoteStreamState.sourceEnded
       })
-      return
-    }
-    if (this.parallaxSinkState) {
-      this.applyParallaxSinkNormalization()
       return
     }
     if (!enabled) {
@@ -5395,10 +3706,6 @@ export class AudioEngine {
       })
       return
     }
-    if (this.parallaxSinkState) {
-      this.applyParallaxSinkNormalization()
-      return
-    }
     if (this._normalizationEnabled && this.audioBuffer) {
       this.applyNormalization()
       this.ensureCurrentLoudnessAnalysis()
@@ -5416,19 +3723,6 @@ export class AudioEngine {
 
   getNormalizationMode(): GainApplicationMode {
     return this._normalizationMode
-  }
-
-  // §21 Gapless sink handoff. The pre-buffered next track + its normalization, for building the
-  // pre-announced next stream's info. Normalization falls back to current if not yet computed.
-  getNextAudioBuffer(): AudioBuffer | null {
-    return this.nextBuffer
-  }
-
-  getNextNormalization(): { gainDb: number; mode: GainApplicationMode } {
-    if (this.nextNormalizationGainDb != null && this.nextNormalizationMode != null) {
-      return { gainDb: this.nextNormalizationGainDb, mode: this.nextNormalizationMode }
-    }
-    return { gainDb: this._normalizationGainDb, mode: this._normalizationMode }
   }
 
   setCurrentReplayGainDb(replayGainDb: number | null): void {
@@ -5451,10 +3745,6 @@ export class AudioEngine {
         force: true,
         markComplete: this.remoteStreamState.sourceEnded
       })
-      return
-    }
-    if (this.parallaxSinkState) {
-      this.applyParallaxSinkNormalization()
       return
     }
 
@@ -5500,10 +3790,6 @@ export class AudioEngine {
         force: true,
         markComplete: this.remoteStreamState.sourceEnded
       })
-      return
-    }
-    if (this.parallaxSinkState) {
-      this.applyParallaxSinkNormalization()
       return
     }
 
@@ -5568,14 +3854,6 @@ export class AudioEngine {
           this.remoteStreamState.sampleRate - this.getAdaptiveUpmixLatencySeconds()
       )
     }
-    if (this.parallaxSinkState) {
-      if (this.parallaxSinkState.sampleRate <= 0) return 0
-      return Math.max(
-        0,
-        this.parallaxSinkState.currentFrame / this.parallaxSinkState.sampleRate -
-          this.getAdaptiveUpmixLatencySeconds()
-      )
-    }
     if (!this.context || this._playbackState === 'stopped' || this._playbackState === 'loading') return 0
     if (this._playbackState === 'paused') return this.pauseTime
     return Math.max(0, this.context.currentTime - this.startTime - this.getAdaptiveUpmixLatencySeconds())
@@ -5587,9 +3865,6 @@ export class AudioEngine {
     }
     if (this.remoteStreamState) {
       return this.remoteStreamState.durationSeconds
-    }
-    if (this.parallaxSinkState) {
-      return this.parallaxSinkState.durationSeconds
     }
     return this.audioBuffer?.duration ?? 0
   }
@@ -5623,9 +3898,6 @@ export class AudioEngine {
     if (this.remoteStreamState) {
       return this.remoteStreamState.channels
     }
-    if (this.parallaxSinkState) {
-      return this.parallaxSinkState.channels
-    }
     return this.audioBuffer?.numberOfChannels ?? null
   }
 
@@ -5658,47 +3930,13 @@ export class AudioEngine {
     remoteBufferedSeconds: number
     remoteBufferedFrames: number
     remoteAnalyzedFrames: number
-    parallaxSinkActive: boolean
-    parallaxSinkStreamId: string | null
-    parallaxSinkBufferedFrames: number
-    parallaxSinkUnderruns: number
     normalizationApproximate: boolean
-    visualizerConsumerCount: number
-    activeVisualizerScopes: ScopeKind[]
-    activeMiniVisualizerModes: Array<'spectrum' | 'oscilloscope'>
-    pendingOscilloscopeChunks: number
-    pendingSpectrumChunks: number
-    pendingSpectrogramChunks: number
-    pendingVectorscopeChunks: number
-    pendingVUMeterChunks: number
-    pendingLUFSMeterChunks: number
-    pendingWaveformChunks: number
-    pendingMiniVisualizerChunks: number
-    pendingVisualizerChunksTotal: number
   } {
     const currentBufferBytes = this.getDecodedAudioBufferBytes(this.audioBuffer)
     const nextBufferBytes = this.getDecodedAudioBufferBytes(this.nextBuffer)
-    const activeVisualizerScopes = SCOPE_KINDS.filter((scope) => this.hasVisualizerDemand(scope))
-    const activeMiniVisualizerModes: Array<'spectrum' | 'oscilloscope'> = []
-    if (this.hasMiniVisualizerDemand('spectrum')) {
-      activeMiniVisualizerModes.push('spectrum')
-    }
-    if (this.hasMiniVisualizerDemand('oscilloscope')) {
-      activeMiniVisualizerModes.push('oscilloscope')
-    }
     const gaplessTargetDeltaSeconds = this.context && this.scheduledEndTime > 0
       ? Math.max(0, this.scheduledEndTime - this.context.currentTime)
       : null
-    const pendingVisualizerChunksTotal =
-      this.pendingOscilloscopeSamples.length +
-      this.pendingSpectrumSamples.length +
-      this.pendingSpectrogramSamples.length +
-      this.pendingVectorscopeSamples.length +
-      this.pendingVUMeterSamples.length +
-      this.pendingLUFSMeterSamples.length +
-      this.pendingWaveformSamples.length +
-      this.pendingMiniVisualizerChunks.length
-
     return {
       playbackOutputMode: this.playbackOutputMode,
       bitPerfectActive: this.isBitPerfectActive(),
@@ -5719,23 +3957,7 @@ export class AudioEngine {
       remoteBufferedSeconds: this.getRemoteBufferedSeconds(),
       remoteBufferedFrames: this.remoteStreamState?.bufferedFrames ?? 0,
       remoteAnalyzedFrames: this.remoteStreamState?.analyzedFrames ?? 0,
-      parallaxSinkActive: this.parallaxSinkState !== null,
-      parallaxSinkStreamId: this.parallaxSinkState?.streamId ?? null,
-      parallaxSinkBufferedFrames: this.parallaxSinkState?.bufferedFrames ?? 0,
-      parallaxSinkUnderruns: this.parallaxSinkState?.underruns ?? 0,
       normalizationApproximate: this.normalizationApproximate,
-      visualizerConsumerCount: this.visualizerConsumerDemand.size,
-      activeVisualizerScopes,
-      activeMiniVisualizerModes,
-      pendingOscilloscopeChunks: this.pendingOscilloscopeSamples.length,
-      pendingSpectrumChunks: this.pendingSpectrumSamples.length,
-      pendingSpectrogramChunks: this.pendingSpectrogramSamples.length,
-      pendingVectorscopeChunks: this.pendingVectorscopeSamples.length,
-      pendingVUMeterChunks: this.pendingVUMeterSamples.length,
-      pendingLUFSMeterChunks: this.pendingLUFSMeterSamples.length,
-      pendingWaveformChunks: this.pendingWaveformSamples.length,
-      pendingMiniVisualizerChunks: this.pendingMiniVisualizerChunks.length,
-      pendingVisualizerChunksTotal
     }
   }
 
@@ -6138,7 +4360,7 @@ export class AudioEngine {
       }
 
       try {
-        await btContext.audioWorklet.addModule('./oscilloscope-worklet.js')
+        await btContext.audioWorklet.addModule('./audio-worklet.js')
       } catch {
         return {
           ok: false,
@@ -7148,95 +5370,6 @@ export class AudioEngine {
     return Math.max(0, Math.min(5000, ms))
   }
 
-  // Canonical per-endpoint output-latency estimator used by every Parallax scheduling site (host
-  // local playback, sink initial anchor, sink hard re-sync). Single estimator policy: outputLatency
-  // + baseLatency. They are *components* of the render→DAC path and sum (baseLatency = destination
-  // node to audio subsystem, outputLatency = audio subsystem to device). The alternative —
-  // (ctx.currentTime − getOutputTimestamp().contextTime) — measures the same total directly but is
-  // jittery without filtering and is kept only as a diagnostic in `getOutputLatencyMetrics()`. Do
-  // NOT add the two estimators together; that's the double-count trap.
-  //
-  // Manual per-endpoint advance trim hooks here (positive = play this endpoint earlier). §14.1.1
-  // wires `parallaxSinkAdvanceMs` to the host-pushed per-sink trim; the field defaults to 0 so
-  // unset trims behave exactly like before this feature landed.
-  private getParallaxEndpointLatencySeconds(): number {
-    return this.getParallaxEndpointLatencyMs() / 1000
-  }
-
-  // Public canonical estimator — same value the three scheduling sites subtract. Consumers that
-  // need this for *consistency with scheduling* (the drift loop's target, host timeline anchors
-  // expressed in acoustic time) must use this method rather than re-summing `outputLatency +
-  // baseLatency` from `getOutputLatencyMetrics()`. Otherwise the per-sink trim would shift
-  // scheduling but not the drift target — the loop would slew to undo the trim.
-  getParallaxEndpointLatencyMs(): number {
-    const ctx = this.context
-    if (!ctx) return 0
-    const outMs = this.normalizeReportedLatencyMs((ctx as AudioContext & { outputLatency?: number }).outputLatency)
-    const baseMs = this.normalizeReportedLatencyMs((ctx as AudioContext & { baseLatency?: number }).baseLatency)
-    const autoMs = (outMs ?? 0) + (baseMs ?? 0)
-    return autoMs + this.parallaxSinkAdvanceMs
-  }
-
-  // §14.1.1 — host pushes per-sink trim via `sink-trim-update` events. The drift loop and snap
-  // target both consume `getParallaxEndpointLatencyMs()` so they see the new value on the next
-  // 1 Hz tick; small changes discharge via slew, larger changes may produce one snap.
-  setParallaxSinkAdvanceMs(ms: number): void {
-    if (!Number.isFinite(ms)) return
-    this.parallaxSinkAdvanceMs = ms
-  }
-
-  // §14.1.1 — public getter so the sink renderer can echo the currently-applied trim back into the
-  // periodic telemetry payload, letting the host UI display the live-effective value (and detect
-  // any mismatch between what it pushed and what the sink is actually running).
-  getParallaxSinkAdvanceMs(): number {
-    return this.parallaxSinkAdvanceMs
-  }
-
-  // §14.1.1 / §15.4 fallback path — Chromium's AudioContext.sinkId is the *device id currently
-  // assigned via setSinkId*, which returns `''` for the system default route and may be empty
-  // during context initialization. The renderer normalizes `''` → `'default'` so the storage key
-  // is stable; pre-context returns `''` to let callers know to wait. Codex's constraint (b) says
-  // the *primary* identity source is `audioSettingsStore.selectedDeviceId` (user intent), so this
-  // is only consulted when settings are unset.
-  getOutputDeviceId(): string {
-    const ctx = this.context as (AudioContext & { sinkId?: string }) | null
-    if (!ctx) return ''
-    const raw = (ctx.sinkId ?? '').trim()
-    if (!raw) return 'default'
-    return raw
-  }
-
-  // Fail-loud guard at every Parallax scheduling site. After auto output-latency compensation
-  // `mappedStartContextTime` should sit at or after `ctx.currentTime`; if it drops noticeably
-  // negative, the acoustic-timeline invariant has been violated (stale anchor, bad clock offset,
-  // arithmetic error in the scheduling math). Previously such cases were silently clamped via
-  // `Math.max(ctx.currentTime, ...)`, which masked the -2543-frame sentinel that turned up in the
-  // CSV. We still clamp at the call site so playback keeps going, but a console.warn surfaces the
-  // context so the bug is impossible to miss in the next CSV trace.
-  private assertParallaxScheduledLead(
-    site: string,
-    scheduledLeadMs: number,
-    context: {
-      targetAcousticHostTimeMs?: number
-      localLatencyMs: number
-      mappedStartContextTime: number
-      ctxNow: number
-    }
-  ): void {
-    if (scheduledLeadMs >= -50) return
-    console.warn(
-      `[parallax] ${site}: scheduled lead is strongly negative (${scheduledLeadMs.toFixed(2)} ms) — `
-        + `acoustic-timeline invariant violated, clamping to ctx.currentTime. context:`,
-      {
-        scheduledLeadMs,
-        ctxNow: context.ctxNow,
-        mappedStartContextTime: context.mappedStartContextTime,
-        localLatencyMs: context.localLatencyMs,
-        targetAcousticHostTimeMs: context.targetAcousticHostTimeMs ?? null
-      }
-    )
-  }
-
   private getContextClockSnapshot(ctx: AudioContext): { contextTime: number; performanceTime: number } {
     const fallback = {
       contextTime: ctx.currentTime,
@@ -7282,7 +5415,6 @@ export class AudioEngine {
       await this.initNativeAudio()
       this.nativeCapabilities = await window.nativeAudioAPI.setOutputDevice(deviceId)
       await this.refreshNativeSnapshot()
-      this.notifyTrackChange()
       return
     }
 
@@ -7312,76 +5444,6 @@ export class AudioEngine {
         : this.nativeCapabilities.bitPerfectAvailable
     }
     return this.context !== null && this.workletLoaded
-  }
-
-  get worklet(): AudioWorkletNode | null {
-    if (this.isNativeExclusiveMode()) {
-      return null
-    }
-    return this.workletNode
-  }
-
-  // Latest audio data from worklet (for visualizers)
-  getLatestLeftChannel(): Float32Array {
-    return this.latestLeftChannel
-  }
-
-  getLatestRightChannel(): Float32Array {
-    return this.latestRightChannel
-  }
-
-  getLatestMonoChannel(): Float32Array {
-    return this.latestMonoChannel
-  }
-
-  // Flush all pending oscilloscope samples (prevents sample loss from worklet timing)
-  flushPendingOscilloscopeSamples(): Float32Array[] {
-    return this.pendingOscilloscopeSamples.drain()
-  }
-
-  // Flush all pending mono chunks for spectrum processing.
-  flushPendingSpectrumSamples(): Float32Array[] {
-    return this.pendingSpectrumSamples.drain()
-  }
-
-  // Flush all pending stereo chunks for mid/side spectrum processing.
-  flushPendingSpectrumStereoSamples(): { left: Float32Array; right: Float32Array }[] {
-    return this.pendingSpectrumStereoSamples.drain()
-  }
-
-  // Flush all pending mono chunks for spectrogram processing.
-  flushPendingSpectrogramSamples(): Float32Array[] {
-    return this.pendingSpectrogramSamples.drain()
-  }
-
-  // Flush all pending stereo chunks for vectorscope processing.
-  flushPendingVectorscopeSamples(): { left: Float32Array; right: Float32Array }[] {
-    return this.pendingVectorscopeSamples.drain()
-  }
-
-  // Flush all pending multichannel chunks for VU meter processing.
-  flushPendingVUMeterSamples(): MultichannelAudioChunk[] {
-    return this.pendingVUMeterSamples.drain()
-  }
-
-  // Flush all pending stereo chunks for LUFS meter processing.
-  flushPendingLUFSMeterSamples(): { left: Float32Array; right: Float32Array }[] {
-    return this.pendingLUFSMeterSamples.drain()
-  }
-
-  // Flush all pending mono chunks for scrolling waveform processing.
-  flushPendingWaveformSamples(): Float32Array[] {
-    return this.pendingWaveformSamples.drain()
-  }
-
-  // Flush all pending stereo chunks for stereo/multiband waveform processing.
-  flushPendingWaveformStereoSamples(): { left: Float32Array; right: Float32Array }[] {
-    return this.pendingWaveformStereoSamples.drain()
-  }
-
-  // Flush all pending chunks for mini-player real-time visualizer stream.
-  flushPendingMiniVisualizerChunks(): { left: Float32Array; mono: Float32Array }[] {
-    return this.pendingMiniVisualizerChunks.drain()
   }
 
   get hasNextBuffered(): boolean {
@@ -7452,7 +5514,9 @@ export class AudioEngine {
     // interleaved IPC payload before loudness resolution can keep this async
     // load alive, avoiding a full-track duplicate throughout that wait.
     if (!Object.isFrozen(pcm)) {
+      const interleavedPcm = pcm.interleavedPcm
       pcm.interleavedPcm = new ArrayBuffer(0)
+      releaseArrayBuffer(interleavedPcm)
     }
     const pcmDeinterleaveMs = performance.now() - deinterleaveStartedAt
     return {
@@ -7605,7 +5669,6 @@ export class AudioEngine {
       this.clearNextBuffer()
       this.cancelActiveIamfDecodes()
       await this.clearRemoteStreamState(true)
-      this.clearParallaxSinkState()
       this.assertCurrentLoadOperation(loadOperation)
       // Clear current decoded buffer so failed decode cannot replay stale audio.
       this.audioBuffer = null
@@ -7645,9 +5708,6 @@ export class AudioEngine {
       this.currentBufferTrackPath = options.trackPath ?? null
       this.applyChannelRoutingPreferences(this.audioBuffer.numberOfChannels)
 
-      // Notify visualizers of track change (reset their state for fresh pitch detection)
-      this.notifyTrackChange()
-
       this.applyNormalization()
 
       this._playbackState = 'stopped'
@@ -7679,7 +5739,7 @@ export class AudioEngine {
   /**
    * Loads a complete native float32 decode through the same AudioBuffer path
    * as loadAudioData. Only compressed decoding changes; routing, DSP,
-   * Parallax, visualizers, seeking, and gapless playback remain unchanged.
+   * seeking, and gapless playback remain unchanged.
    */
   private async loadPcmDataForOperation(
     pcm: CompleteFloat32Pcm,
@@ -7699,7 +5759,6 @@ export class AudioEngine {
       this.clearNextBuffer()
       this.cancelActiveIamfDecodes()
       await this.clearRemoteStreamState(true)
-      this.clearParallaxSinkState()
       this.assertCurrentLoadOperation(loadOperation)
       this.audioBuffer = null
       this.currentWaveformRequestId = null
@@ -7737,8 +5796,6 @@ export class AudioEngine {
       this.currentNormalizationAnalysis = normalizationAnalysis
       this.currentBufferTrackPath = options.trackPath ?? null
       this.applyChannelRoutingPreferences(this.audioBuffer.numberOfChannels)
-
-      this.notifyTrackChange()
       this.applyNormalization()
 
       this._playbackState = 'stopped'
@@ -7807,7 +5864,7 @@ export class AudioEngine {
     }
 
     // Decoding is intentionally separate from a playback load operation. The
-    // currently playing source and Parallax publisher stay untouched until a
+    // currently playing source stays untouched until a
     // complete, still-current PCM result is ready to commit.
     const pipelineStartedAt = performance.now()
     const decodeOperation = this.beginCurrentPcmDecodeOperation()
@@ -8146,7 +6203,6 @@ export class AudioEngine {
     this.nextSourceNode = this.context.createBufferSource()
     this.nextSourceNode.buffer = this.nextBuffer
     this.connectSourceWithRouting(this.nextSourceNode, this.nextBuffer.numberOfChannels)
-    this.connectSourceToAnalysisTap(this.nextSourceNode, this.nextBuffer.numberOfChannels)
 
     // Schedule to start exactly when current track ends
     this.nextSourceNode.start(this.scheduledEndTime)
@@ -8238,9 +6294,6 @@ export class AudioEngine {
 
     this.isGaplessTransition = false
 
-    // Notify visualizers of track change (reset their state for fresh pitch detection)
-    this.notifyTrackChange()
-
     // Emit events for the track change
     this.emit('durationChange', this.audioBuffer.duration)
     this.emit('gaplessTransition')
@@ -8282,7 +6335,6 @@ export class AudioEngine {
     const newSource = this.context.createBufferSource()
     newSource.buffer = nextBuffer
     this.connectSourceWithRouting(newSource, nextBuffer.numberOfChannels)
-    this.connectSourceToAnalysisTap(newSource, nextBuffer.numberOfChannels)
     newSource.onended = () => this.handleStandardSourceEnded(newSource)
 
     const now = this.context.currentTime
@@ -8341,7 +6393,6 @@ export class AudioEngine {
     const transitionedBuffer = this.audioBuffer
     const emitTransition = () => {
       if (this.sourceNode !== newSource || this.audioBuffer !== transitionedBuffer) return
-      this.notifyTrackChange()
       this.emit('durationChange', transitionedBuffer.duration)
       this.emit('gaplessTransition')
       this.emit('bufferReady', transitionedBuffer, {
@@ -8430,7 +6481,6 @@ export class AudioEngine {
         this.assertCurrentLoadOperation(playLoadGeneration)
         this._playbackState = this.nativeSnapshot.playbackState as PlaybackState
         this.emit('stateChange', this._playbackState)
-        this.syncNativeScopePolling()
         return
       } catch (error) {
         if (playLoadGeneration === this.loadGeneration) {
@@ -8510,7 +6560,6 @@ export class AudioEngine {
     this.sourceNode = this.context.createBufferSource()
     this.sourceNode.buffer = this.audioBuffer
     this.connectSourceWithRouting(this.sourceNode, this.audioBuffer.numberOfChannels)
-    this.connectSourceToAnalysisTap(this.sourceNode, this.audioBuffer.numberOfChannels)
 
     // Handle track end
     const playingSource = this.sourceNode
@@ -8550,7 +6599,7 @@ export class AudioEngine {
     if (this.playbackFadeScheduled) this.schedulePlaybackFade(1)
   }
 
-  // Hold the live gain before a reversal; future Parallax starts retain their onset time.
+  // Hold the live gain before a reversal; future starts retain their onset time.
   // Only playback fades use this helper. Skip click suppression and DSP ramps are independent.
   private schedulePlaybackFade(target: number, startAt?: number, from?: number): void {
     if (!this.context || !this.fadeGainNode) return
@@ -8568,8 +6617,7 @@ export class AudioEngine {
       return
     }
     // Preserve the existing schedules: fresh sources start from silence at onset, while
-    // reversals and sink/tone recovery hold the live value before ramping. Parallax callers
-    // already clamp onset to their timeline; do not move it to a later clock sample here.
+    // reversals and sink/tone recovery hold the live value before ramping.
     if (from !== undefined) {
       gain.setValueAtTime(from, onset)
     } else {
@@ -8592,7 +6640,6 @@ export class AudioEngine {
       const pauseLoadGeneration = this.loadGeneration
       const lifecycleSuppression = this.beginNativeLifecycleSuppression()
       this.consumeRetainedNativeLoadSuppression()
-      this.stopNativeScopePolling()
       return window.nativeAudioAPI.pause().then((snapshot) => {
         if (pauseLoadGeneration !== this.loadGeneration) return
         this.nativeSnapshot = snapshot
@@ -8600,7 +6647,6 @@ export class AudioEngine {
         this.emit('nativeOutputStatusChange', snapshot.outputStatus)
         this._playbackState = snapshot.playbackState as PlaybackState
         this.emit('stateChange', this._playbackState)
-        this.syncNativeScopePolling()
       }).catch((error) => {
         this.emit('error', error instanceof Error ? error : new Error('Failed to pause native playback'))
       }).finally(() => {
@@ -8672,7 +6718,6 @@ export class AudioEngine {
       this.currentBufferTrackPath = null
       this.nextBufferTrackPath = null
       this.stopTimeUpdate()
-      this.stopNativeScopePolling()
       return window.nativeAudioAPI.stop().then((snapshot) => {
         if (stopLoadGeneration !== this.loadGeneration) return
         this.nativeSnapshot = snapshot
@@ -8681,8 +6726,6 @@ export class AudioEngine {
         this._playbackState = snapshot.playbackState as PlaybackState
         this.emit('stateChange', this._playbackState)
         this.emit('timeUpdate', 0)
-        this.notifyTrackChange()
-        this.syncNativeScopePolling()
       }).catch((error) => {
         this.emit('error', error instanceof Error ? error : new Error('Failed to stop native playback'))
       }).finally(() => {
@@ -8697,13 +6740,7 @@ export class AudioEngine {
       this._playbackState = 'stopped'
       this.emit('stateChange', this._playbackState)
       this.emit('timeUpdate', 0)
-      this.notifyTrackChange()
       this.stopTimeUpdate()
-      return
-    }
-
-    if (this.parallaxSinkState) {
-      this.stopParallaxSinkPlayback()
       return
     }
 
@@ -8795,7 +6832,6 @@ export class AudioEngine {
       this.sourceNode = this.context.createBufferSource()
       this.sourceNode.buffer = this.audioBuffer
       this.connectSourceWithRouting(this.sourceNode, this.audioBuffer.numberOfChannels)
-      this.connectSourceToAnalysisTap(this.sourceNode, this.audioBuffer.numberOfChannels)
 
       const seekSource = this.sourceNode
       seekSource.onended = () => this.handleStandardSourceEnded(seekSource)
@@ -8832,7 +6868,6 @@ export class AudioEngine {
           this.adoptNativePlaybackSequence(this.nativeSnapshot)
           this._playbackState = this.nativeSnapshot.playbackState as PlaybackState
           this.emit('timeUpdate', this.nativeSnapshot.currentTime)
-          this.notifyTrackChange()
         }
       } finally {
         this.nativeSeekPromise = null
@@ -9015,8 +7050,6 @@ export class AudioEngine {
     this.eqFilters = []
   }
 
-  // Audio analysis is now handled by AudioWorklet -> Native C++
-  // Visualizers should listen to worklet.port messages instead
 
   // Private helpers
   private stopSource(): void {
@@ -9067,18 +7100,6 @@ export class AudioEngine {
     }
     void this.clearRemoteStreamState(true)
     this.stopTimeUpdate()
-    this.stopNativeScopePolling()
-    if (this.lastNativeVisualizerTapDemand !== null) {
-      void window.nativeAudioAPI.setVisualizerTapDemand({
-        oscilloscope: false,
-        spectrum: false,
-        vectorscope: false,
-        vumeter: false,
-      }).catch(() => {
-        // Ignore teardown errors.
-      })
-      this.lastNativeVisualizerTapDemand = null
-    }
     if (this.nativeEventUnsubscribe) {
       this.nativeEventUnsubscribe()
       this.nativeEventUnsubscribe = null
@@ -9119,21 +7140,7 @@ export class AudioEngine {
       this.eqAnalysisDelayNode = null
     }
 
-    if (this.workletNode) {
-      this.workletNode.disconnect()
-      this.workletNode = null
-    }
     this.disconnectRemoteStreamNode()
-    this.disconnectParallaxSinkNode()
-    this.parallaxSinkState = null
-    if (this.analysisTapSinkNode) {
-      try { this.analysisTapSinkNode.disconnect() } catch { /* ignore */ }
-      this.analysisTapSinkNode = null
-    }
-    if (this.analysisDelayNode) {
-      try { this.analysisDelayNode.disconnect() } catch { /* ignore */ }
-      this.analysisDelayNode = null
-    }
 
     this.stopSpeakerTestTone()
     this.disconnectHardwareOutputRouting()
@@ -9169,7 +7176,6 @@ export class AudioEngine {
 
     this.gainNode = null
     this.normalizationGainNode = null
-    this.analysisNormalizationGainNode = null
     this.analysisDelayMs = 0
     this._normalizationGainDb = 0
     this._normalizationMode = 'off'
@@ -9188,19 +7194,6 @@ export class AudioEngine {
     this.currentBufferTrackPath = null
     this.nextBufferTrackPath = null
     this.remoteStreamState = null
-    this.latestLeftChannel = new Float32Array(0)
-    this.latestRightChannel = new Float32Array(0)
-    this.latestMonoChannel = new Float32Array(0)
-    this.pendingOscilloscopeSamples.clear()
-    this.pendingSpectrumSamples.clear()
-    this.pendingSpectrumStereoSamples.clear()
-    this.pendingSpectrogramSamples.clear()
-    this.pendingVectorscopeSamples.clear()
-    this.pendingVUMeterSamples.clear()
-    this.pendingLUFSMeterSamples.clear()
-    this.pendingWaveformSamples.clear()
-    this.pendingWaveformStereoSamples.clear()
-    this.pendingMiniVisualizerChunks.clear()
     this.eventListeners.clear()
   }
 }

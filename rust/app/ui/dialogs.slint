@@ -1,0 +1,187 @@
+import { ScrollView, ComboBox } from "std-widgets.slint";
+import { Theme, Label, Mono, IconButton, Button, Field, Cover } from "widgets.slint";
+import { Dialog, DialogKind, Finder } from "state.slint";
+
+component TagField inherits HorizontalLayout {
+    in property <string> name;
+    in property <int> place;
+    spacing: 12px;
+    Label { width: 90px; text: root.name; color: Theme.secondary; }
+    Field {
+        horizontal-stretch: 1;
+        placeholder: Dialog.hints[root.place];
+        text: Dialog.values[root.place];
+        edited(text) => { Dialog.values[root.place] = text; }
+        accepted => { Dialog.accept(); }
+    }
+}
+
+component TagsForm inherits VerticalLayout {
+    spacing: 8px;
+    for name[place] in ["Title", "Artist", "Album", "Album artist", "Genre", "Year", "Track", "Disc"]: TagField { name: name; place: place; }
+    HorizontalLayout {
+        spacing: 12px;
+        Label { width: 90px; text: "Cover"; color: Theme.secondary; }
+        Label { horizontal-stretch: 1; min-width: 0px; text: Dialog.cover == "" ? "Unchanged" : Dialog.cover; color: Theme.tertiary; }
+        Button { text: "Choose…"; hint: "Choose a picture for the cover"; clicked => { Dialog.choose-cover(); } }
+    }
+}
+
+component RulesForm inherits VerticalLayout {
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Label { text: "Keep the tracks that match"; }
+        Button { text: "All"; hint: "A track must match every rule"; active: !Dialog.any; clicked => { Dialog.any = false; } }
+        Button { text: "Any"; hint: "One matching rule is enough"; active: Dialog.any; clicked => { Dialog.any = true; } }
+        Label { text: "of these rules."; }
+    }
+    ScrollView {
+        height: 190px;
+        VerticalLayout {
+            alignment: start;
+            spacing: 8px;
+            padding-right: 12px;
+            for rule[index] in Dialog.rules: HorizontalLayout {
+                spacing: 8px;
+                height: 34px;
+                ComboBox {
+                    width: 150px;
+                    model: Dialog.fields;
+                    current-index: rule.field;
+                    selected => { Dialog.set-rule-field(index, self.current-index); }
+                }
+                ComboBox {
+                    width: 150px;
+                    model: rule.operators;
+                    current-index: rule.operator;
+                    selected => { Dialog.set-rule-operator(index, self.current-index); }
+                }
+                if rule.valued: Field {
+                    horizontal-stretch: 1;
+                    text: rule.value;
+                    edited(text) => { Dialog.set-rule-value(index, text); }
+                }
+                if !rule.valued: Rectangle { horizontal-stretch: 1; }
+                IconButton { width: 30px; icon-size: 12px; icon: @image-url("icons/close.svg"); label: "Remove this rule"; clicked => { Dialog.remove-rule(index); } }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button { text: "Add a rule"; hint: "Add a condition to the list"; clicked => { Dialog.add-rule(); } }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        height: 34px;
+        Label { text: "Sort by"; }
+        ComboBox { width: 150px; model: Dialog.fields; current-index <=> Dialog.sort; }
+        Button { text: Dialog.descending ? "Descending" : "Ascending"; hint: "Reverse the order"; clicked => { Dialog.descending = !Dialog.descending; } }
+        Rectangle { horizontal-stretch: 1; }
+        Label { text: "At most"; }
+        Field { width: 70px; placeholder: "all"; text <=> Dialog.limit; }
+        Label { text: "tracks"; }
+    }
+}
+
+export component DialogLayer inherits Rectangle {
+    background: #000000a0;
+    // Keeps clicks from the page below.
+    TouchArea { scroll-event => { accept } }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { Dialog.kind = DialogKind.none; return accept; }
+            if event.text == Key.Return { Dialog.accept(); return accept; }
+            accept
+        }
+    }
+    init => { keys.focus(); }
+    Rectangle {
+        width: Dialog.kind == DialogKind.rules ? 640px : 460px;
+        height: content.preferred-height;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.panel;
+        content := VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            Label { text: Dialog.title; font-size: 17px; font-weight: 600; }
+            if Dialog.message != "": Label { text: Dialog.message; color: Theme.secondary; wrap: word-wrap; overflow: clip; }
+            if Dialog.kind == DialogKind.name || Dialog.kind == DialogKind.rules: Field {
+                placeholder: "Name";
+                text <=> Dialog.name;
+                accepted => { Dialog.accept(); }
+                init => { self.take-focus(); }
+            }
+            if Dialog.kind == DialogKind.tags: TagsForm { }
+            if Dialog.kind == DialogKind.rules: RulesForm { }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                Button { text: "Cancel"; hint: "Close without changing anything"; clicked => { Dialog.kind = DialogKind.none; } }
+                Button { text: Dialog.action; hint: Dialog.action + " (Enter)"; active: true; clicked => { Dialog.accept(); } }
+            }
+        }
+    }
+}
+
+export component FinderLayer inherits Rectangle {
+    background: #00000080;
+    TouchArea {
+        clicked => { Finder.open = false; }
+        scroll-event => { accept }
+    }
+    Rectangle {
+        y: clamp((root.height - self.height) / 2, 8px, 70px);
+        width: 600px;
+        height: content.preferred-height;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.panel;
+        // Over the area that closes on a click.
+        TouchArea { }
+        FocusScope {
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape { Finder.open = false; return accept; }
+                if event.text == Key.DownArrow { Finder.selected = min(Finder.selected + 1, Finder.results.length - 1); return accept; }
+                if event.text == Key.UpArrow { Finder.selected = max(Finder.selected - 1, 0); return accept; }
+                if event.text == Key.Return { Finder.choose(Finder.selected); return accept; }
+                reject
+            }
+            content := VerticalLayout {
+                padding: 14px;
+                spacing: 2px;
+                query := Field {
+                    height: 42px;
+                    placeholder: "Find a track, an album, an artist, a playlist…";
+                    edited(text) => { Finder.search(text); }
+                    init => { Finder.search(""); self.take-focus(); }
+                }
+                if query.text != "" && Finder.results.length == 0: Label { height: 40px; text: "Nothing found"; color: Theme.tertiary; horizontal-alignment: center; }
+                for found[index] in Finder.results: Rectangle {
+                    height: 42px;
+                    border-radius: 8px;
+                    background: Finder.selected == index ? Theme.accent.with-alpha(0.16) : touch.has-hover ? Theme.tint.with-alpha(0.05) : transparent;
+                    touch := TouchArea { mouse-cursor: pointer; clicked => { Finder.choose(index); } }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        Cover { y: 4px; width: 34px; height: 34px; art: found.art; }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Label { text: found.title; }
+                            if found.subtitle != "": Label { text: found.subtitle; color: Theme.tertiary; font-size: 11px; }
+                        }
+                        Mono { text: found.kind; }
+                    }
+                }
+            }
+        }
+    }
+}

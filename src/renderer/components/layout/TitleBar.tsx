@@ -1,13 +1,7 @@
 import { useState, useEffect } from 'react'
 import type { AppBuildInfo } from '../../../types/appBuildInfo'
-import { useUpdateStore } from '../../stores/updateStore'
-import { useLocalApiSettingsStore } from '../../stores/localApiSettingsStore'
-import ParallaxPresencePill from './ParallaxPresencePill'
-import PhoneSyncPresencePill from './PhoneSyncPresencePill'
-import { usePhoneRemoteSettingsStore } from '../../stores/phoneRemoteSettingsStore'
 import { useUIStore } from '../../stores/uiStore'
 import { useAstraActivity } from '../../hooks/useAstraActivity'
-import { useMediaQuery } from '../../hooks/useMediaQuery'
 import {
   captureTitleBarPerformanceSample,
   createEmptyTitleBarPerformanceSample,
@@ -21,7 +15,6 @@ import AstraLogo from '../icons/AstraLogo'
 const ASTRA_SUPPORT_URL = 'https://ko-fi.com/boof2015'
 const FPS_SAMPLE_INTERVAL_MS = 1000
 const FPS_SAMPLE_WINDOW_MS = 200
-const ANALYZER_RAIL_COLLAPSE_QUERY = '(max-width: 1040px)'
 
 function formatMemoryMb(memoryMb: number | null, options: { zeroAsZeroMb?: boolean } = {}): string {
   if (memoryMb === null || !Number.isFinite(memoryMb)) return '\u2014'
@@ -59,12 +52,12 @@ function formatFailedPids(pids: readonly number[]): string {
   return pids.length > 4 ? `${shown}, +${pids.length - 4} more` : shown
 }
 
-function TitleBarActivityFallback({ rackVisible }: { rackVisible: boolean }) {
+function TitleBarActivity() {
   const activity = useAstraActivity()
 
   return (
     <span
-      className={`titlebar-activity-fallback ${rackVisible ? 'is-rack-visible' : 'is-rack-hidden'}`.trim()}
+      className="titlebar-activity"
       title={activity.note}
       aria-label={`Astra activity: ${activity.note}`}
     >
@@ -85,24 +78,10 @@ export default function TitleBar() {
     createEmptyTitleBarPerformanceSample
   )
   const [fps, setFps] = useState(0)
-  const updateAvailable = useUpdateStore((s) => s.updateAvailable)
-  const openReleasesPage = useUpdateStore((s) => s.openReleasesPage)
-  const localApiStatus = useLocalApiSettingsStore((s) => s.status)
-  const phoneRemoteStatus = usePhoneRemoteSettingsStore((s) => s.status)
-  const initLocalApi = useLocalApiSettingsStore((s) => s.init)
-  const initPhoneRemote = usePhoneRemoteSettingsStore((s) => s.init)
   const activityIndicatorExperimentEnabled = useUIStore((s) => s.activityIndicatorExperimentEnabled)
-  const isAnalyzerRackVisible = useUIStore((s) => s.isAnalyzerRackVisible)
-  const analyzerRailCollapsed = useMediaQuery(ANALYZER_RAIL_COLLAPSE_QUERY)
   const platform = window.electronAPI?.platform ?? 'linux'
   const isMac = platform === 'darwin'
   const showTitlebarActivityIndicator = activityIndicatorExperimentEnabled
-    && (!isAnalyzerRackVisible || analyzerRailCollapsed)
-
-  useEffect(() => {
-    void initLocalApi()
-    void initPhoneRemote()
-  }, [initLocalApi, initPhoneRemote])
 
   useEffect(() => {
     let isMounted = true
@@ -234,9 +213,6 @@ export default function TitleBar() {
   }, [])
 
   const handleMinimize = () => window.electronAPI?.minimize()
-  const handleOpenUpdate = () => {
-    void openReleasesPage()
-  }
   const handleMaximize = async () => {
     window.electronAPI?.maximize()
     const maximized = await window.electronAPI?.isMaximized()
@@ -281,22 +257,6 @@ export default function TitleBar() {
   const appBuildTooltip = appBuildInfo?.commitHash
     ? `Astra ${appVersionLabel}\nCommit: ${appBuildInfo.commitHash}${appBuildInfo.isDirty ? '\nWorking tree was dirty when this build started.' : ''}`
     : undefined
-  const apiIndicatorLabel = localApiStatus?.active
-    ? localApiStatus.controlsEnabled ? 'API+CTL' : 'API'
-    : null
-  const apiIndicatorTitle = localApiStatus
-    ? localApiStatus.controlsEnabled
-      ? `Local API active with controls on ${localApiStatus.baseUrl}`
-      : `Local API active on ${localApiStatus.baseUrl}`
-    : 'Local API status unavailable'
-  const pwaIndicatorLabel = phoneRemoteStatus?.active ? 'PWA' : null
-  const pwaIndicatorTitle = phoneRemoteStatus
-    ? phoneRemoteStatus.controllerUrl
-      ? phoneRemoteStatus.controlsEnabled
-        ? `Phone remote active with controls on ${phoneRemoteStatus.controllerUrl}`
-        : `Phone remote active in read-only mode on ${phoneRemoteStatus.controllerUrl}`
-      : `Phone remote active on port ${phoneRemoteStatus.port}`
-    : 'Phone remote status unavailable'
   const rendererTitle = `Interface process private memory (includes JS heap and decoded audio): ${formattedRendererPrivateMemory}.`
   const rendererJsTitle = `JS heap used by Astra's code in the interface process: ${formattedRendererJsMemory}.`
   const bufferMemoryTitle = `Decoded audio held for playback. Current track: ${formattedCurrentBufferMemory}. Next track (gapless): ${formattedNextBufferMemory}.`
@@ -347,7 +307,7 @@ export default function TitleBar() {
         </button>
         <span>Astra</span>
         {showTitlebarActivityIndicator && (
-          <TitleBarActivityFallback rackVisible={isAnalyzerRackVisible} />
+          <TitleBarActivity />
         )}
         {appVersionLabel && (
           <span className="titlebar-version" title={appBuildTooltip}>
@@ -366,30 +326,6 @@ export default function TitleBar() {
       <div className="titlebar-spacer" />
 
       <div className="titlebar-right">
-        {/* §18 — Parallax presence pill. Mounted unconditionally; renders null when neither host
-            nor sink mode is active. Sibling to the API/PWA pills per share §18.1. */}
-        <ParallaxPresencePill />
-        {/* Library-sync events (conflicts, completions) — same presence-pill language. */}
-        <PhoneSyncPresencePill />
-        {apiIndicatorLabel && (
-          <span className="titlebar-api-pill" title={apiIndicatorTitle}>
-            <span className="titlebar-api-pill-dot" aria-hidden="true" />
-            <span>{apiIndicatorLabel}</span>
-          </span>
-        )}
-        {pwaIndicatorLabel && (
-          <span className="titlebar-api-pill" title={pwaIndicatorTitle}>
-            <span className="titlebar-api-pill-dot" aria-hidden="true" />
-            <span>{pwaIndicatorLabel}</span>
-          </span>
-        )}
-        {phoneRemoteStatus?.hardwareActive && (
-          <span className="titlebar-api-pill" title="Astra hardware connections active">
-            <span className="titlebar-api-pill-dot" aria-hidden="true" />
-            <span>HDWR</span>
-          </span>
-        )}
-
         <div
           className="titlebar-stats-shell"
           tabIndex={0}
@@ -453,21 +389,6 @@ export default function TitleBar() {
             )}
           </div>
         </div>
-
-        {updateAvailable && (
-          <button
-            className="titlebar-button titlebar-button-update"
-            onClick={handleOpenUpdate}
-            aria-label="Download update"
-            title="Update available - open downloads"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 3v11" />
-              <polyline points="7 11 12 16 17 11" />
-              <path d="M5 21h14v-5" />
-            </svg>
-          </button>
-        )}
 
         {/* Windows/Linux: custom window controls */}
         {!isMac && (

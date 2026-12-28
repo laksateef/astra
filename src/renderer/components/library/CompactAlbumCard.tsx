@@ -1,7 +1,7 @@
 import { memo, type CSSProperties } from 'react'
 import { highlightSearchMatch } from '../../utils/searchHighlight'
 import type { AlbumPlaybackTarget } from '../../utils/libraryCardPlayback'
-import type { HomePlaybackControlState } from '../home/HomePlaybackControl'
+import type { PlaybackControlState } from './PlaybackGlyph'
 import LibraryCardPlaybackControl from './LibraryCardPlaybackControl'
 import AlbumArtwork from './AlbumArtwork'
 import HoverRevealText from '../common/HoverRevealText'
@@ -17,16 +17,15 @@ export interface CompactAlbumRecord extends AlbumPlaybackTarget {
 interface CompactAlbumCardProps {
   album: CompactAlbumRecord
   density: 'grid' | 'discography'
-  playback: HomePlaybackControlState
+  playback: PlaybackControlState
   onOpen: (album: CompactAlbumRecord) => void
   onPlay: (album: CompactAlbumRecord) => void
   onContextMenu: (album: CompactAlbumRecord, x: number, y: number) => void
   searchQuery?: string
-  controllerIndex?: number
   style?: CSSProperties
 }
 
-function CompactAlbumCard({ album, density, playback, onOpen, onPlay, onContextMenu, searchQuery = '', controllerIndex, style }: CompactAlbumCardProps) {
+function CompactAlbumCard({ album, density, playback, onOpen, onPlay, onContextMenu, searchQuery = '', style }: CompactAlbumCardProps) {
   const reveal = useHoverRevealCard(`${album.identity_key}:${searchQuery}`)
   return (
     <article
@@ -44,11 +43,6 @@ function CompactAlbumCard({ album, density, playback, onOpen, onPlay, onContextM
         className="compact-album-open"
         aria-label={`Open ${album.album} by ${album.artist}`}
         title={reveal.reducedMotion ? `${album.album} — ${album.artist}` : undefined}
-        data-controller-focusable="true"
-        data-controller-context="true"
-        data-controller-key={`album:${album.identity_key}`}
-        data-controller-index={controllerIndex}
-        data-controller-action="open"
         onClick={() => onOpen(album)}
       >
         <span className="compact-album-artwork">
@@ -66,9 +60,6 @@ function CompactAlbumCard({ album, density, playback, onOpen, onPlay, onContextM
           title={`${album.album} by ${album.artist}`}
           state={playback}
           onPlay={() => onPlay(album)}
-          controllerKey={`album:${album.identity_key}`}
-          controllerIndex={controllerIndex}
-          contextMenu
         />
       </span>
       {album.is_new && (

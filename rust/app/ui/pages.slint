@@ -1,0 +1,623 @@
+import { ScrollView, ListView, ComboBox } from "std-widgets.slint";
+import { Theme, HintArea, Label, Mono, IconButton, Button, Slider, PlayButton, Cover, Stars, Heart, ScrollingText } from "widgets.slint";
+import { Player, Words, Preferences, Shelf, Stats, Info, Ranked, Bar, Shortcuts } from "state.slint";
+import { TrackLine } from "library.slint";
+
+component Title inherits Text {
+    color: Theme.text;
+    font-size: 22px;
+    font-weight: 600;
+}
+
+export component LyricsView inherits Rectangle {
+    in property <length> font-size: 22px;
+    property <length> line-height: root.font-size * 2;
+    clip: true;
+
+    // Centers the current line, and lets the wheel look around until the next one.
+    property <length> target: Words.current < 0 ? root.height * 0.3 : root.height / 2 - (Words.current + 0.5) * root.line-height;
+    property <length> looked;
+    property <int> current: Words.current;
+    changed current => { root.looked = 0px; }
+
+    if Words.lines.length > 0: TouchArea {
+        scroll-event(event) => {
+            root.looked = clamp(
+                root.looked + event.delta-y,
+                -root.target - Words.lines.length * root.line-height + root.height / 2,
+                root.height / 2 - root.target
+            );
+            accept
+        }
+        Rectangle {
+            y: root.target + root.looked;
+            height: Words.lines.length * root.line-height;
+            animate y { duration: 260ms; easing: ease-out; }
+            for line[index] in Words.lines: Text {
+                y: index * root.line-height;
+                x: 32px;
+                width: parent.width - 64px;
+                height: root.line-height;
+                // Only the lines near the view need drawing.
+                visible: abs(index * root.line-height / 1px + parent.y / 1px - root.height / 2px) < root.height / 1px;
+                property <bool> in-words: index == Words.current && Words.words.length > 0;
+                text: self.in-words ? "" : line.text == "" ? "♪" : line.text;
+                color: index == Words.current ? Theme.text : touch.has-hover ? Theme.secondary : Theme.tint.with-alpha(0.33);
+                font-size: root.font-size;
+                font-weight: index == Words.current ? 600 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: no-wrap;
+                overflow: elide;
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Player.seek-to(line.at); }
+                }
+                if in-words: Rectangle {
+                    // A line that is too long gets smaller, since words cannot be cut.
+                    whole := Text { visible: false; text: line.text; font-size: root.font-size; font-weight: 600; wrap: no-wrap; }
+                    property <length> fitting: root.font-size * min(1, self.width / max(1px, whole.preferred-width));
+                    HorizontalLayout {
+                        alignment: center;
+                        for word[place] in Words.words: Text {
+                            text: word;
+                            color: place < Words.sung ? Theme.accent : Theme.text;
+                            animate color { duration: 120ms; }
+                            font-size: fitting;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            wrap: no-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if Words.lines.length == 0 && Words.plain != "": ScrollView {
+        VerticalLayout {
+            padding: 28px;
+            Text {
+                text: Words.plain;
+                color: Theme.secondary;
+                font-size: root.font-size * 0.75;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if Words.lines.length == 0 && Words.plain == "": Label {
+        width: 100%;
+        height: 100%;
+        text: Words.message;
+        color: Theme.tertiary;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+/// The lyrics as text, with the times set while listening.
+export component LyricsPage inherits VerticalLayout {
+    HorizontalLayout {
+        height: 64px;
+        padding: 16px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Label { text: Player.title; font-weight: 600; }
+            Mono { text: Words.source; }
+        }
+        if Words.lines.length > 0: HorizontalLayout {
+            spacing: 4px;
+            Button { text: "−0.1 s"; hint: "Show the lyrics 0.1 s earlier"; clicked => { Words.shift(-0.1); } }
+            Mono { width: 56px; text: (Words.offset > 0 ? "+" : "") + round(Words.offset * 10) / 10 + " s"; horizontal-alignment: center; }
+            Button { text: "+0.1 s"; hint: "Show the lyrics 0.1 s later"; clicked => { Words.shift(0.1); } }
+        }
+        Button { text: "Import…"; hint: "Load the lyrics from a file"; enabled: Player.has-track; clicked => { Words.import(); } }
+        Button { text: "Refresh"; hint: "Look for the lyrics again"; enabled: Player.has-track; clicked => { Words.refresh(); } }
+        Button { text: "Own window"; hint: "Show the lyrics in a separate window"; active: Player.lyrics-open; clicked => { Player.toggle-lyrics-window(); } }
+    }
+    Rectangle { height: 1px; background: Theme.border; }
+    LyricsView { vertical-stretch: 1; }
+}
+
+export component QueuePanel inherits Rectangle {
+    background: Theme.panel;
+    Rectangle { x: 0; width: 1px; background: Theme.border; }
+    VerticalLayout {
+        HorizontalLayout {
+            height: 52px;
+            padding: 9px;
+            padding-left: 16px;
+            spacing: 8px;
+            Mono { horizontal-stretch: 1; text: "QUEUE · " + Shelf.queue-length; color: Theme.text; }
+            IconButton {
+                y: 9px;
+                icon: @image-url("icons/locate.svg");
+                label: "Show the playing track in the queue";
+                enabled: Shelf.queue-length > 0;
+                clicked => {
+                    list.content-y = clamp(list.visible-height / 2 - (Shelf.queue-at + 0.5) * 48px, min(0px, list.visible-height - Shelf.queue-length * 48px), 0px);
+                }
+            }
+            Button { y: 10px; text: "Save"; hint: "Save the queue as a playlist"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-save(); } }
+            Button { y: 10px; text: "Clear"; hint: "Empty the queue"; enabled: Shelf.queue-length > 0; clicked => { Shelf.queue-clear(); } }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        list := ListView {
+            vertical-stretch: 1;
+            for track[index] in Shelf.queue: TrackLine {
+                compact: true;
+                movable: true;
+                track: track;
+                index: index;
+                activated => { Shelf.queue-play(index); }
+                move-to(place) => { Shelf.queue-move(index, place); }
+            }
+        }
+    }
+}
+
+component InfoRow inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+    spacing: 10px;
+    Label { width: 84px; text: root.name; color: Theme.tertiary; font-size: 12px; vertical-alignment: top; }
+    Label { horizontal-stretch: 1; min-width: 0px; text: root.value; font-size: 12px; wrap: char-wrap; overflow: clip; }
+}
+
+export component InfoPanel inherits Rectangle {
+    background: Theme.panel;
+    Rectangle { x: 0; width: 1px; background: Theme.border; }
+    ScrollView {
+        x: 1px;
+        width: parent.width - 1px;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            alignment: start;
+            Mono { text: "NOW PLAYING"; color: Theme.text; height: 20px; }
+            Cover { width: 266px; height: 266px; art: Player.art; }
+            Label { text: Player.has-track ? Player.title : "Nothing playing"; font-size: 16px; font-weight: 600; wrap: word-wrap; overflow: clip; }
+            for fact in Info.facts: InfoRow { name: fact.name; value: fact.value; }
+            if Player.has-track: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Button { text: "Show in folder"; hint: "Open the folder that holds this file"; clicked => { Info.show-file(); } }
+                Button { text: "Edit tags…"; hint: "Change the title, artist, album, cover…"; clicked => { Info.edit-tags(); } }
+            }
+        }
+    }
+}
+
+component RankList inherits Rectangle {
+    in property <string> title;
+    in property <[Ranked]> rows;
+    horizontal-stretch: 1;
+    min-width: 200px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+        alignment: start;
+        Mono { text: root.title; height: 20px; }
+        for row in root.rows: HorizontalLayout {
+            height: 44px;
+            spacing: 10px;
+            Cover { y: 4px; width: 36px; height: 36px; art: row.art; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 3px;
+                Label { text: row.title; }
+                if row.subtitle != "": Label { text: row.subtitle; color: Theme.tertiary; font-size: 11px; }
+                Rectangle {
+                    height: 2px;
+                    Rectangle { x: 0; width: parent.width * row.share; background: Theme.accent; border-radius: 1px; }
+                }
+            }
+            Mono { text: row.value; color: Theme.secondary; }
+        }
+    }
+}
+
+export component StatsPage inherits ScrollView {
+    init => { Stats.refresh(Stats.range, Stats.by-time); }
+    VerticalLayout {
+        padding: 28px;
+        spacing: 18px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 8px;
+            Title { text: "Listening stats"; horizontal-stretch: 1; }
+            for name[index] in ["7 days", "30 days", "1 year", "All"]: Button {
+                text: name;
+                active: Stats.range == index;
+                    hint: index == 3 ? "Since the beginning" : "The last " + name;
+                clicked => { Stats.refresh(index, Stats.by-time); }
+            }
+            Rectangle { width: 8px; }
+            Button { text: "Plays"; hint: "Count the plays"; active: !Stats.by-time; clicked => { Stats.refresh(Stats.range, false); } }
+            Button { text: "Time"; hint: "Count the listening time"; active: Stats.by-time; clicked => { Stats.refresh(Stats.range, true); } }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            for total in Stats.totals: Rectangle {
+                horizontal-stretch: 1;
+                height: 84px;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.panel;
+                VerticalLayout {
+                    padding: 16px;
+                    alignment: center;
+                    spacing: 6px;
+                    Label { text: total.value; font-size: 20px; font-weight: 600; }
+                    Label { text: total.name; color: Theme.tertiary; font-size: 12px; }
+                }
+            }
+        }
+        if Stats.empty: Label { text: "Nothing was played in this period."; color: Theme.tertiary; }
+        if !Stats.empty: Rectangle {
+            height: 190px;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 3px;
+                for bar in Stats.activity: Rectangle {
+                    horizontal-stretch: 1;
+                    hover := TouchArea { }
+                    Rectangle {
+                        y: 124px - self.height;
+                        height: max(1px, bar.share * 104px);
+                        border-radius: 2px;
+                        background: hover.has-hover ? Theme.text : bar.share > 0 ? Theme.accent : Theme.tint.with-alpha(0.12);
+                    }
+                    if hover.has-hover: Mono { y: 0; x: clamp((parent.width - self.width) / 2, -parent.x, 9999px); width: self.preferred-width; text: bar.value; color: Theme.text; }
+                    Mono { y: 134px; x: (parent.width - self.width) / 2; width: self.preferred-width; text: bar.label; font-size: 10px; }
+                }
+            }
+        }
+        if !Stats.empty: HorizontalLayout {
+            spacing: 12px;
+            RankList { title: "TOP TRACKS"; rows: Stats.tracks; }
+            RankList { title: "TOP ARTISTS"; rows: Stats.artists; }
+            RankList { title: "TOP ALBUMS"; rows: Stats.albums; }
+        }
+    }
+}
+
+/// The shape of the playing track, to move in it. Its picture is drawn for the size of one of
+/// them at a time.
+export component Waveform inherits Rectangle {
+    /// The one on screen: full screen covers that of the window.
+    in property <bool> live: true;
+    function fit() { if root.live { Player.waveform-size(bars.width, bars.height); } }
+    changed live => { root.fit(); }
+    property <float> shown: seek.pressed ? clamp(seek.mouse-x / seek.width, 0, 1)
+        : Player.duration > 0 ? clamp(Player.position / Player.duration, 0, 1) : 0;
+    accessible-role: slider;
+    accessible-label: "Seek";
+    accessible-value: root.shown;
+
+    bars := Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        changed width => { root.fit(); }
+        changed height => { root.fit(); }
+        init => { root.fit(); }
+        if Player.waveform.width > 0: Image {
+            width: 100%;
+            height: 100%;
+            source: Player.waveform;
+            image-fit: fill;
+            colorize: Theme.tint.with-alpha(0.23);
+        }
+        if Player.waveform.width > 0: Rectangle {
+            x: 0;
+            width: root.shown * root.width;
+            height: 100%;
+            clip: true;
+            Image {
+                x: 0;
+                width: root.width;
+                height: root.height;
+                source: Player.waveform;
+                image-fit: fill;
+                colorize: Theme.accent;
+            }
+        }
+        if Player.waveform.width == 0: Rectangle {
+            height: 3px;
+            border-radius: 1.5px;
+            background: Theme.tint.with-alpha(0.17);
+            Rectangle { x: 0; width: root.shown * root.width; border-radius: 1.5px; background: Theme.accent; }
+        }
+        if Player.has-track: Rectangle {
+            x: clamp(root.shown * root.width, 0px, root.width - 2px);
+            width: 2px;
+            background: Theme.tint;
+        }
+    }
+    seek := TouchArea {
+        enabled: Player.has-track;
+        mouse-cursor: pointer;
+        clicked => { Player.seek(clamp(self.mouse-x / self.width, 0, 1)); }
+    }
+}
+
+export component FullscreenPage inherits Rectangle {
+    property <length> room: root.width - (Shelf.info-open ? 348px : 0px);
+    property <length> side: clamp(root.height - 450px, 80px, min(root.room * 0.38, root.height * 0.52));
+    background: Theme.background;
+    Rectangle { background: @linear-gradient(160deg, Theme.accent.with-alpha(0.32) 0%, Theme.accent.with-alpha(0.06) 60%, transparent 100%); }
+    TouchArea { double-clicked => { Player.toggle-fullscreen(); } }
+    VerticalLayout {
+        padding: 36px;
+        spacing: 24px;
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 48px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 22px;
+                HorizontalLayout {
+                    alignment: center;
+                    Cover { width: root.side; height: root.side; art: Player.large-art; }
+                }
+                Label { text: Player.has-track ? Player.title : "Nothing playing"; font-size: 30px; font-weight: 600; horizontal-alignment: center; }
+                Label { text: Player.album == "" ? Player.artist : Player.artist + " • " + Player.album; font-size: 17px; color: Theme.secondary; horizontal-alignment: center; }
+                Mono { text: Player.details; font-size: 13px; color: Theme.secondary; horizontal-alignment: center; }
+                Label { text: Player.up-next == "" ? "" : "Up next: " + Player.up-next; color: Theme.tertiary; horizontal-alignment: center; }
+            }
+            if Words.lines.length > 0 || Words.plain != "": LyricsView { width: root.room * 0.46; font-size: 26px; }
+            if Shelf.info-open: ScrollView {
+                width: 300px;
+                VerticalLayout {
+                    padding-right: 12px;
+                    spacing: 12px;
+                    alignment: center;
+                    for fact in Info.facts: InfoRow { name: fact.name; value: fact.value; }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 72px;
+            spacing: 14px;
+            Mono { width: 50px; text: Player.elapsed; horizontal-alignment: right; }
+            Waveform { horizontal-stretch: 1; }
+            Mono { width: 50px; text: "-" + Player.remaining; }
+        }
+        HorizontalLayout {
+            height: 60px;
+            alignment: center;
+            spacing: 14px;
+            Heart { y: 17px; active: Player.favorite; size: 20px; clicked => { Player.toggle-favorite(); } }
+            IconButton { y: 13px; icon: @image-url("icons/shuffle.svg"); label: "Shuffle"; active: Player.shuffle; clicked => { Player.toggle-shuffle(); } }
+            IconButton { y: 13px; icon-size: 24px; icon: @image-url("icons/previous.svg"); label: "Previous"; clicked => { Player.previous(); } }
+            PlayButton { width: 60px; height: 60px; playing: Player.playing; enabled: Player.has-track; clicked => { Player.toggle-play(); } }
+            IconButton { y: 13px; icon-size: 24px; icon: @image-url("icons/next.svg"); label: "Next"; clicked => { Player.next(); } }
+            IconButton {
+                y: 13px;
+                icon: Player.repeat == 2 ? @image-url("icons/repeat-one.svg") : @image-url("icons/repeat.svg");
+                label: "Repeat";
+                hint: Player.repeat == 0 ? "Repeat: off" : Player.repeat == 1 ? "Repeat: all" : "Repeat: this track";
+                active: Player.repeat > 0;
+                clicked => { Player.cycle-repeat(); }
+            }
+            IconButton { y: 13px; icon: @image-url("icons/info.svg"); label: "Track information"; active: Shelf.info-open; clicked => { Shelf.info-open = !Shelf.info-open; } }
+            IconButton { y: 13px; icon: @image-url("icons/fullscreen.svg"); label: "Leave full screen"; active: true; clicked => { Player.toggle-fullscreen(); } }
+        }
+    }
+}
+
+/// A setting with its explanation on the left and what changes it on the right.
+component Setting inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> about;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        min-width: 90px;
+        alignment: center;
+        spacing: 4px;
+        Label { text: root.name; }
+        if root.about != "": Label { text: root.about; color: Theme.tertiary; font-size: 12px; wrap: word-wrap; overflow: clip; }
+    }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout { spacing: 6px; alignment: end; @children }
+    }
+}
+
+component Switch inherits Button {
+    in property <bool> on;
+    text: root.on ? "Enabled" : "Disabled";
+    active: root.on;
+    hint: root.on ? "Turn off" : "Turn on";
+}
+
+component Section inherits Rectangle {
+    in property <string> title;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        Mono { text: root.title; letter-spacing: 1px; height: 16px; }
+        @children
+    }
+}
+
+export component SettingsPage inherits ScrollView {
+    init => { Preferences.refresh-devices(); }
+    VerticalLayout {
+        padding: 28px;
+        spacing: 18px;
+        alignment: start;
+        Title { text: "Settings"; }
+        Section {
+            title: "LIBRARY";
+            for folder[index] in Preferences.folders: HorizontalLayout {
+                spacing: 12px;
+                Label { horizontal-stretch: 1; min-width: 0px; text: folder; }
+                Button {
+                    text: "Remove"; hint: "Take this folder out of the library; the files stay on the disk";
+                    enabled: !Shelf.scanning;
+                    clicked => { Preferences.remove-folder(index); }
+                }
+            }
+            if Preferences.folders.length == 0: Label { text: "No music folder yet."; color: Theme.tertiary; }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Button { text: "Add folder…"; hint: "Add a music folder to the library"; active: true; enabled: !Shelf.scanning; clicked => { Preferences.add-folder(); } }
+                Button {
+                    text: Shelf.scanning ? "Scanning…" : "Scan again"; hint: "Look for new and changed files";
+                    enabled: !Shelf.scanning && Preferences.folders.length > 0;
+                    clicked => { Preferences.rescan(); }
+                }
+            }
+        }
+        Section {
+            title: "APPEARANCE";
+            Setting {
+                name: "Theme";
+                for name[index] in Preferences.themes: Button {
+                    text: name;
+                    active: Preferences.theme == index;
+                    hint: "Use the " + name + " theme";
+                    clicked => { Preferences.choose-theme(index); }
+                }
+            }
+            Setting {
+                name: "Accent color";
+                for swatch[index] in Preferences.accents: Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 13px;
+                    background: swatch.tint;
+                    border-width: swatch.active ? 3px : 0px;
+                    border-color: Theme.text;
+                    accessible-role: button;
+                    accessible-label: swatch.name;
+                    accessible-action-default => { Preferences.choose-accent(index); }
+                    HintArea { hint: swatch.name; clicked => { Preferences.choose-accent(index); } }
+                }
+            }
+            Setting {
+                name: "Accent from the cover";
+                about: "Follows the colors of the album being played.";
+                Switch { on: Preferences.accent-from-cover; clicked => { Preferences.toggle-accent-from-cover(); } }
+            }
+        }
+        Section {
+            title: "PLAYBACK";
+            Setting {
+                name: "Output device";
+                about: "The sample rate of each track is used when the device accepts it.";
+                ComboBox {
+                    width: 290px;
+                    model: Preferences.devices;
+                    current-index: Preferences.device;
+                    selected => { Preferences.choose-device(self.current-index); }
+                }
+                Button { text: "Refresh"; hint: "Look for connected devices again"; clicked => { Preferences.refresh-devices(); } }
+            }
+            Setting {
+                name: "Volume normalization";
+                about: Preferences.gain == "" ? "Evens out the loudness, from ReplayGain tags or by measuring the file." : Preferences.gain;
+                for name[index] in ["Off", "Track", "Album"]: Button {
+                    text: name;
+                    active: Preferences.normalization == index;
+                    hint: ["Leave the loudness as it is", "Same loudness for every track", "Keep the differences inside an album"][index];
+                    clicked => { Preferences.choose-normalization(index); }
+                }
+            }
+            if Preferences.normalization > 0: Setting {
+                name: "Loudness target";
+                about: "Lower leaves more room for quiet music; −14 LUFS is common for streaming.";
+                Slider {
+                    width: 180px;
+                    label: "Loudness target";
+                    value: (Preferences.loudness-target + 24) / 14;
+                    moved(value) => { Preferences.set-loudness-target(round(value * 14 - 24)); }
+                }
+                Mono { width: 70px; text: Preferences.loudness-target + " LUFS"; horizontal-alignment: right; }
+            }
+            Setting {
+                name: "Spatial audio for headphones";
+                about: "Places the music on speakers around you. Surround also spreads stereo to the back.";
+                for name[index] in ["Off", "Speakers", "Surround"]: Button {
+                    text: name;
+                    active: Preferences.spatial == index;
+                    hint: ["Plain stereo", "As if from speakers in front of you", "Spread around you"][index];
+                    clicked => { Preferences.choose-spatial(index); }
+                }
+            }
+            if Preferences.spatial > 0: Setting {
+                name: "Angle of the front speakers";
+                Slider {
+                    width: 180px;
+                    label: "Angle of the front speakers";
+                    value: (Preferences.spatial-angle - 10) / 80;
+                    moved(value) => { Preferences.set-spatial-angle(round(value * 16) * 5 + 10); }
+                }
+                Mono { width: 70px; text: Preferences.spatial-angle + "°"; horizontal-alignment: right; }
+            }
+            Setting {
+                name: "Safety limiter";
+                about: "Lowers peaks that the normalization would make clip.";
+                Switch { on: Preferences.limiter; clicked => { Preferences.toggle-limiter(); } }
+            }
+            Setting {
+                name: "Fade in and out";
+                about: "A short fade when playback starts and pauses.";
+                Switch { on: Preferences.fade; clicked => { Preferences.toggle-fade(); } }
+            }
+        }
+        Section {
+            title: "LYRICS";
+            Setting {
+                name: "Online lyrics lookup";
+                about: "Looks in XLRCDB, then sends the title, artist, album and length of the track to LRCLIB.";
+                Switch { on: Preferences.online-lyrics; clicked => { Preferences.toggle-online-lyrics(); } }
+            }
+        }
+        Section {
+            title: "KEYBOARD";
+            for shortcut[index] in Shortcuts.list: HorizontalLayout {
+                spacing: 6px;
+                Label { horizontal-stretch: 1; text: shortcut.name; }
+                if shortcut.changed: Button { text: "Reset"; hint: "Go back to the default keys"; clicked => { Shortcuts.reset(index); } }
+                Button {
+                    min-width: 130px;
+                    text: Shortcuts.waiting == index ? "Press the keys…" : shortcut.keys == "" ? "None" : shortcut.keys; hint: "Click, then press the new keys";
+                    active: Shortcuts.waiting == index;
+                    clicked => { Shortcuts.change(index); }
+                }
+            }
+            Label { text: "While choosing keys, Escape cancels and Delete leaves the action without a shortcut."; color: Theme.tertiary; font-size: 12px; }
+        }
+        Section {
+            title: "ABOUT";
+            Label { text: "Astra light, native version " + Preferences.version; }
+            Label { text: "Interface made with Slint. Licensed under GPL-3.0."; color: Theme.tertiary; font-size: 12px; }
+        }
+    }
+}

@@ -1,0 +1,325 @@
+import { Palette } from "std-widgets.slint";
+import { Theme, Label, Mono, HintLayer, IconButton, PlayButton, Slider, ScrollingText, Cover, Stars, Heart } from "widgets.slint";
+import { Player, Shelf, Words, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts } from "state.slint";
+import { LibraryPage } from "library.slint";
+import { LyricsPage, LyricsView, QueuePanel, InfoPanel, StatsPage, Waveform, FullscreenPage, SettingsPage } from "pages.slint";
+import { DialogLayer, FinderLayer } from "dialogs.slint";
+
+export { Theme, Player, Shelf, Words, Preferences, Status, Frame, Page, Tab, Sort, TrackRow, Group, GroupRow, BranchKind, LyricLine, GroupSort, DetailKind, Fact, Swatch, Stats, Ranked, Bar, Info, Dialog, DialogKind, Rule, Finder, Found, Shortcut, Shortcuts }
+
+component Meter inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+    spacing: 6px;
+    Mono { text: root.name; font-size: 12px; }
+    Mono { text: root.value; font-size: 13px; color: Theme.text; }
+}
+
+component TitleBar inherits Rectangle {
+    height: 36px;
+    TouchArea {
+        // The press moves the window; a second one toggles its size.
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { Frame.drag(); }
+        }
+        double-clicked => { Frame.toggle-maximize(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        spacing: 8px;
+        Image { y: 11px; width: 14px; height: 14px; source: @image-url("icons/logo.svg"); colorize: Theme.accent; }
+        Mono { text: "ASTRA"; color: Theme.secondary; letter-spacing: 1.5px; }
+        Label {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: Status.notice;
+            color: #fbbf24;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+        Meter { name: "CPU"; value: Status.cpu; }
+        Rectangle { width: 4px; }
+        Meter { name: "MEM"; value: Status.memory; }
+        Rectangle { width: 4px; }
+        IconButton { y: 2px; height: 32px; icon-size: 15px; icon: @image-url("icons/minimize.svg"); label: "Minimize"; clicked => { Frame.minimize(); } }
+        IconButton { y: 2px; height: 32px; icon-size: 14px; icon: @image-url("icons/maximize.svg"); label: "Maximize"; clicked => { Frame.toggle-maximize(); } }
+        IconButton { y: 2px; height: 32px; icon-size: 16px; icon: @image-url("icons/close.svg"); label: "Close"; clicked => { Frame.close(); } }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}
+
+component SideBar inherits Rectangle {
+    width: 56px;
+    background: Theme.chrome;
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        IconButton {
+            width: 36px;
+            height: 36px;
+            icon: @image-url("icons/library.svg");
+            label: "Library";
+            active: Shelf.page == Page.library && Shelf.tab != Tab.playlists;
+            clicked => {
+                if Shelf.page == Page.library && Shelf.tab == Tab.playlists { Shelf.open-tab(Tab.tracks); }
+                Shelf.page = Page.library;
+            }
+        }
+        IconButton {
+            width: 36px;
+            height: 36px;
+            icon: @image-url("icons/playlist.svg");
+            label: "Playlists";
+            active: Shelf.page == Page.library && Shelf.tab == Tab.playlists;
+            clicked => { Shelf.page = Page.library; Shelf.open-tab(Tab.playlists); }
+        }
+        IconButton {
+            width: 36px;
+            height: 36px;
+            icon: @image-url("icons/search.svg");
+            label: "Find anything";
+            clicked => { Finder.open = true; }
+        }
+        IconButton {
+            width: 36px;
+            height: 36px;
+            icon: @image-url("icons/heart.svg");
+            label: "Favorites";
+            clicked => { Shelf.page = Page.library; Shelf.open-favorites(); }
+        }
+        for item in [
+            { icon: @image-url("icons/lyrics.svg"), label: "Lyrics", page: Page.lyrics },
+            { icon: @image-url("icons/stats.svg"), label: "Listening stats", page: Page.stats },
+        ]: IconButton {
+            width: 36px;
+            height: 36px;
+            icon: item.icon;
+            label: item.label;
+            active: Shelf.page == item.page;
+            clicked => { Shelf.page = item.page; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        IconButton {
+            width: 36px;
+            height: 36px;
+            icon: @image-url("icons/settings.svg");
+            label: "Settings";
+            active: Shelf.page == Page.settings;
+            clicked => { Shelf.page = Page.settings; }
+        }
+    }
+}
+
+component Transport inherits Rectangle {
+    height: 104px;
+    background: Theme.chrome;
+    Rectangle { y: 0; height: 1px; background: Theme.border; }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 16px;
+        spacing: 16px;
+        HorizontalLayout {
+            width: 260px;
+            spacing: 12px;
+            Cover { width: 76px; height: 76px; art: Player.art; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 3px;
+                info := TouchArea {
+                    height: names.preferred-height;
+                    names := VerticalLayout {
+                        spacing: 5px;
+                        ScrollingText { text: Player.has-track ? Player.title : "Nothing playing"; tint: Theme.text; font-size: 14px; font-weight: 600; scrolling: info.has-hover; }
+                        ScrollingText { text: Player.artist; scrolling: info.has-hover; }
+                    }
+                }
+                HorizontalLayout {
+                    height: 20px;
+                    spacing: 6px;
+                    if Player.has-track: Heart { width: 16px; y: -3px; active: Player.favorite; clicked => { Player.toggle-favorite(); } }
+                    if Player.has-track: Stars { y: 1px; star: 12px; rating: Player.rating; rate(value) => { Player.rate(value); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Mono { text: Player.quality; font-size: 10px; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            IconButton { y: 21px; icon-size: 16px; icon: @image-url("icons/shuffle.svg"); label: "Shuffle"; active: Player.shuffle; clicked => { Player.toggle-shuffle(); } }
+            IconButton { y: 21px; icon: @image-url("icons/previous.svg"); label: "Previous"; enabled: Player.has-track; clicked => { Player.previous(); } }
+            PlayButton { y: 17px; width: 42px; height: 42px; playing: Player.playing; enabled: Player.has-track; clicked => { Player.toggle-play(); } }
+            IconButton { y: 21px; icon: @image-url("icons/next.svg"); label: "Next"; enabled: Player.has-track; clicked => { Player.next(); } }
+            IconButton {
+                y: 21px;
+                icon-size: 16px;
+                icon: Player.repeat == 2 ? @image-url("icons/repeat-one.svg") : @image-url("icons/repeat.svg");
+                label: "Repeat";
+                hint: Player.repeat == 0 ? "Repeat: off" : Player.repeat == 1 ? "Repeat: all" : "Repeat: this track";
+                active: Player.repeat > 0;
+                clicked => { Player.cycle-repeat(); }
+            }
+        }
+        Mono { text: Player.elapsed; width: 44px; horizontal-alignment: right; }
+        Waveform { live: !Player.fullscreen; horizontal-stretch: 1; min-width: 80px; y: 23px; height: 58px; }
+        Mono { text: "-" + Player.remaining; width: 50px; }
+        HorizontalLayout {
+            spacing: 2px;
+            IconButton { y: 21px; icon: Player.muted ? @image-url("icons/muted.svg") : @image-url("icons/volume.svg"); label: "Mute"; hint: Player.muted ? "Turn the sound back on" : "Mute"; clicked => { Player.toggle-mute(); } }
+            Slider { y: 29px; width: 90px; height: 18px; label: "Volume"; value: Player.muted ? 0 : Player.volume; moved(value) => { Player.set-volume(value); } }
+        }
+        HorizontalLayout {
+            spacing: 2px;
+            IconButton { y: 21px; icon-size: 17px; icon: @image-url("icons/info.svg"); label: "Track information"; active: Shelf.info-open; clicked => { Shelf.info-open = !Shelf.info-open; } }
+            IconButton { y: 21px; icon-size: 17px; icon: @image-url("icons/fullscreen.svg"); label: "Full screen"; clicked => { Player.toggle-fullscreen(); } }
+            IconButton { y: 21px; icon: @image-url("icons/mini.svg"); label: "Mini player"; active: Player.mini-open; clicked => { Player.toggle-mini(); } }
+            IconButton { y: 21px; icon: @image-url("icons/lyrics.svg"); label: "Lyrics"; active: Shelf.page == Page.lyrics; clicked => { Shelf.page = Shelf.page == Page.lyrics ? Page.library : Page.lyrics; } }
+            IconButton { y: 21px; icon: @image-url("icons/queue.svg"); label: "Queue"; active: Shelf.queue-open; clicked => { Shelf.queue-open = !Shelf.queue-open; } }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Astra";
+    icon: @image-url("icons/astra.png");
+    no-frame: true;
+    resize-border-width: 5px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 960px;
+    min-height: 560px;
+    background: Theme.background;
+    default-font-family: "Inter";
+    default-font-size: 13px;
+    init => { keys.focus(); }
+    property <ColorScheme> scheme: Theme.light ? ColorScheme.light : ColorScheme.dark;
+    changed scheme => { Palette.color-scheme = root.scheme; }
+    // The keyboard goes back to the window when a dialog closes.
+    property <bool> dialog: Dialog.kind != DialogKind.none || Finder.open;
+    changed dialog => { if !root.dialog { keys.focus(); } }
+    property <int> waiting: Shortcuts.waiting;
+    changed waiting => { if root.waiting >= 0 { keys.focus(); } }
+    property <int> searches: Shortcuts.searches;
+    changed searches => { page.focus-search(); }
+
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if Shortcuts.waiting < 0 {
+                if event.text == Key.Escape && Player.fullscreen { Player.toggle-fullscreen(); return accept; }
+                if event.text == Key.F11 { Player.toggle-fullscreen(); return accept; }
+            }
+            Shortcuts.pressed(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.repeat) ? accept : reject
+        }
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            TitleBar { }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                SideBar { }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    // Kept while hidden, so that its scroll position is too.
+                    page := LibraryPage { x: 0; y: 0; width: 100%; height: 100%; visible: Shelf.page == Page.library; leave => { keys.focus(); } }
+                    if Shelf.page == Page.lyrics: LyricsPage { x: 0; y: 0; width: 100%; height: 100%; }
+                    if Shelf.page == Page.stats: StatsPage { x: 0; y: 0; width: 100%; height: 100%; }
+                    if Shelf.page == Page.settings: SettingsPage { x: 0; y: 0; width: 100%; height: 100%; }
+                }
+                if Shelf.queue-open: QueuePanel { width: 300px; }
+                if Shelf.info-open && (!Shelf.queue-open || root.width >= 1260px): InfoPanel { width: 300px; }
+            }
+            Transport { }
+        }
+        if Player.fullscreen: FullscreenPage { x: 0; y: 0; width: 100%; height: 100%; }
+        if Finder.open: FinderLayer { x: 0; y: 0; width: 100%; height: 100%; }
+        if Dialog.kind != DialogKind.none: DialogLayer { x: 0; y: 0; width: 100%; height: 100%; }
+        HintLayer { x: 0; y: 0; width: 100%; height: 100%; }
+    }
+}
+
+export component MiniWindow inherits Window {
+    title: "Astra Mini Player";
+    icon: @image-url("icons/astra.png");
+    no-frame: true;
+    always-on-top: Frame.pinned;
+    resize-border-width: 4px;
+    preferred-width: 440px;
+    preferred-height: 136px;
+    min-width: 320px;
+    min-height: 116px;
+    max-width: 800px;
+    max-height: 200px;
+    background: Theme.panel;
+    default-font-family: "Inter";
+
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { Frame.drag-mini(); }
+        }
+    }
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        HorizontalLayout {
+            height: 30px;
+            padding-left: 12px;
+            padding-right: 6px;
+            padding-top: 2px;
+            Mono { horizontal-stretch: 1; text: "ASTRA MINI"; font-size: 10px; letter-spacing: 1.2px; color: Theme.accent; }
+            IconButton { width: 28px; height: 28px; icon-size: 14px; icon: @image-url("icons/pin.svg"); label: "Keep above other windows"; active: Frame.pinned; clicked => { Frame.toggle-pin(); } }
+            IconButton { width: 28px; height: 28px; icon-size: 14px; icon: @image-url("icons/close.svg"); label: "Close mini player"; clicked => { Player.toggle-mini(); } }
+        }
+        body := HorizontalLayout {
+            vertical-stretch: 1;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Cover { height: root.height - 50px; width: self.height; art: Player.art; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 5px;
+                ScrollingText { text: Player.has-track ? Player.title : "Nothing playing"; tint: Theme.text; font-size: 15px; font-weight: 600; }
+                ScrollingText { text: Player.album == "" ? Player.artist : Player.artist + " • " + Player.album; }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/previous.svg"); label: "Previous"; enabled: Player.has-track; clicked => { Player.previous(); } } }
+                VerticalLayout { alignment: center; PlayButton { width: 40px; height: 40px; fill: Theme.accent; playing: Player.playing; enabled: Player.has-track; clicked => { Player.toggle-play(); } } }
+                VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/next.svg"); label: "Next"; enabled: Player.has-track; clicked => { Player.next(); } } }
+            }
+        }
+        Slider {
+            height: 20px;
+            label: "Seek";
+            enabled: Player.has-track;
+            value: Player.duration > 0 ? clamp(Player.position / Player.duration, 0, 1) : 0;
+            moved(value) => { Player.seek(value); }
+        }
+    }
+    HintLayer { x: 0; y: 0; width: 100%; height: 100%; }
+}
+
+/// Only the lyrics, to keep beside other windows.
+export component LyricsWindow inherits Window {
+    title: "Astra Lyrics";
+    icon: @image-url("icons/astra.png");
+    preferred-width: 520px;
+    preferred-height: 640px;
+    min-width: 280px;
+    min-height: 160px;
+    background: Theme.background;
+    default-font-family: "Inter";
+    LyricsView { x: 0; y: 0; width: 100%; height: 100%; font-size: clamp(root.width / 22, 15px, 40px); }
+}

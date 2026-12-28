@@ -22,7 +22,6 @@ import { FAVORITES_PLAYLIST_ID } from '../utils/playlistSystem.ts'
 import type { PlayerSessionSnapshot } from '../utils/sessionState.ts'
 import { audioEngine, type StandardPcmLoadOutcome } from '../audio/AudioEngine.ts'
 import { useAudioSettingsStore } from './audioSettingsStore.ts'
-import { useParallaxStore } from './parallaxStore.ts'
 import {
   LOCAL_PCM_WAVEFORM_RESOLUTION,
   STATIC_TRACK_WAVEFORM_RESULT_VERSION,
@@ -468,7 +467,6 @@ async function exerciseStandardPcmRoute(
   const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
   const ownCurrentTime = Object.getOwnPropertyDescriptor(audioEngine, 'currentTime')
   const ownDuration = Object.getOwnPropertyDescriptor(audioEngine, 'duration')
-  const originalParallax = useParallaxStore.getState()
   const stateChangeListeners: Array<(state: string) => void> = []
 
   audioEngine.on = (event, callback) => {
@@ -515,11 +513,6 @@ async function exerciseStandardPcmRoute(
   audioEngine.getPlaybackOutputMode = () => 'standard'
   Object.defineProperty(audioEngine, 'currentTime', { configurable: true, get: () => 0 })
   Object.defineProperty(audioEngine, 'duration', { configurable: true, get: () => 180 })
-  useParallaxStore.setState({
-    status: null,
-    resumeHostPlayback: async () => null,
-    prepareHostPlayback: async () => null
-  })
 
   try {
     usePlayerStore.getState()._cleanupListeners()
@@ -544,11 +537,6 @@ async function exerciseStandardPcmRoute(
     else delete (audioEngine as unknown as Record<string, unknown>).currentTime
     if (ownDuration) Object.defineProperty(audioEngine, 'duration', ownDuration)
     else delete (audioEngine as unknown as Record<string, unknown>).duration
-    useParallaxStore.setState({
-      status: originalParallax.status,
-      resumeHostPlayback: originalParallax.resumeHostPlayback,
-      prepareHostPlayback: originalParallax.prepareHostPlayback
-    })
     useAudioSettingsStore.setState({
       playbackOutputMode: originalSettings.playbackOutputMode,
       normalizationEnabled: originalSettings.normalizationEnabled,
@@ -2194,7 +2182,7 @@ test('starting a new context clears stale Standard prebuffer state before select
 
   try {
     usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
-    assert.ok([...timers.values()].some((timer) => timer.delay === 1_000))
+    assert.ok([...timers.values()].some((timer) => timer.delay === 140_000))
     staleBufferReady = true
 
     const contextStart = usePlayerStore.getState().startPlaybackContextByPaths([selectedPath], 0)
@@ -2312,7 +2300,7 @@ test('gapless prebuffer delay waits until the late handoff window', () => {
   assert.equal(getGaplessPrebufferDelayMs(0, 0), 0)
 })
 
-test('standard local playback schedules eager prebuffering after one second of settling and idle time', async () => {
+test('standard local playback holds the next track back until thirty seconds before the handoff, then waits for idle time', async () => {
   resetStores()
   usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
 
@@ -2382,8 +2370,8 @@ test('standard local playback schedules eager prebuffering after one second of s
     usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
 
     assert.equal(prebufferCalls, 0)
-    const settleTimer = [...scheduledTimers.entries()].find(([, timer]) => timer.delay === 1_000)
-    assert.ok(settleTimer, 'adaptive prebuffering must wait one second before requesting idle work')
+    const settleTimer = [...scheduledTimers.entries()].find(([, timer]) => timer.delay === 140_000)
+    assert.ok(settleTimer, 'the next track must not be decoded while the handoff is far away')
     scheduledTimers.delete(settleTimer[0])
     assert.equal(typeof settleTimer[1].callback, 'function')
     if (typeof settleTimer[1].callback === 'function') settleTimer[1].callback()
@@ -3168,7 +3156,6 @@ test('bit-perfect playback does no eager file or decode work for an IAMF next tr
 
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const originalSettings = useAudioSettingsStore.getState()
-  const originalParallaxStatus = useParallaxStore.getState().status
   const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
   const originalGetBufferMemoryStats = audioEngine.getBufferMemoryStats
   const originalPreBufferNextTrackFromPath = audioEngine.preBufferNextTrackFromPath
@@ -3200,7 +3187,6 @@ test('bit-perfect playback does no eager file or decode work for an IAMF next tr
     disableGaplessPrebufferDev: false,
     normalizationEnabled: false
   })
-  useParallaxStore.setState({ status: null })
   audioEngine.getPlaybackOutputMode = () => 'bitperfect'
   audioEngine.getBufferMemoryStats = async () => {
     memoryStatCalls += 1
@@ -3235,7 +3221,6 @@ test('bit-perfect playback does no eager file or decode work for an IAMF next tr
     audioEngine.getBufferMemoryStats = originalGetBufferMemoryStats
     audioEngine.preBufferNextTrackFromPath = originalPreBufferNextTrackFromPath
     audioEngine.preBufferNext = originalPreBufferNext
-    useParallaxStore.setState({ status: originalParallaxStatus })
     useAudioSettingsStore.setState({
       playbackOutputMode: originalSettings.playbackOutputMode,
       disableGaplessPrebufferDev: originalSettings.disableGaplessPrebufferDev,
@@ -3673,7 +3658,7 @@ test('Standard prebuffering retains the 384 MiB decoded-buffer budget', async ()
   }
 })
 
-test('an eager decode that installs no buffer retries once in the final fifteen-second window', async () => {
+test('an early decode that installs no buffer retries once in the final fifteen-second window', async () => {
   resetStores()
   usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
   const currentTrack = makeTrack('/retry/current.flac', { duration: 180, sourceType: 'local' })
@@ -3725,7 +3710,6 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
   const originalGetBufferMemoryStats = audioEngine.getBufferMemoryStats
   const originalPreBufferNext = audioEngine.preBufferNext
   const originalNeedsLoudness = audioEngine.needsLoudnessAnalysisForLoad
-  const originalPublishHostNextStream = useParallaxStore.getState().publishHostNextStream
   const ownNextBufferedTrackPath = Object.getOwnPropertyDescriptor(audioEngine, 'nextBufferedTrackPath')
   const ownCurrentTime = Object.getOwnPropertyDescriptor(audioEngine, 'currentTime')
   const ownDuration = Object.getOwnPropertyDescriptor(audioEngine, 'duration')
@@ -3736,7 +3720,6 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
   let engineCurrentTime = 10
   let decodeCalls = 0
   let bufferedTrackPath: string | null = null
-  let publishedNextCalls = 0
 
   globalThis.setTimeout = ((callback: TimerHandler, delay = 0) => {
     const id = ++nextTimerId
@@ -3770,17 +3753,13 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
     configurable: true,
     get: () => bufferedTrackPath
   })
-  useParallaxStore.setState({
-    publishHostNextStream: async () => {
-      publishedNextCalls += 1
-    }
-  })
 
   try {
     usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
-    const settleTimer = [...timers.entries()].find(([, timer]) => timer.delay === 1_000)
+    const settleTimer = [...timers.entries()].find(([, timer]) => timer.delay === 140_000)
     assert.ok(settleTimer)
     timers.delete(settleTimer[0])
+    engineCurrentTime = 150
     if (typeof settleTimer[1].callback === 'function') settleTimer[1].callback()
     const idleWork = [...idleCallbacks.entries()].at(0)
     assert.ok(idleWork)
@@ -3789,8 +3768,7 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
     await flushAsyncWork()
     assert.equal(fileReadCalls, 1)
     assert.equal(decodeCalls, 1)
-    assert.equal(bufferedTrackPath, null, 'the eager decode resolved without installing a buffer')
-    assert.equal(publishedNextCalls, 0, 'an uninstalled buffer must not be published as ready')
+    assert.equal(bufferedTrackPath, null, 'the early decode resolved without installing a buffer')
 
     engineCurrentTime = 170
     usePlayerStore.getState()._schedulePreBufferNextTrack()
@@ -3798,7 +3776,6 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
     assert.equal(fileReadCalls, 2)
     assert.equal(decodeCalls, 2)
     assert.equal(bufferedTrackPath, nextTrack.path)
-    assert.equal(publishedNextCalls, 1)
   } finally {
     usePlayerStore.setState({ currentTrack: null, playbackState: 'stopped' })
     usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
@@ -3817,7 +3794,6 @@ test('an eager decode that installs no buffer retries once in the final fifteen-
     audioEngine.getBufferMemoryStats = originalGetBufferMemoryStats
     audioEngine.preBufferNext = originalPreBufferNext
     audioEngine.needsLoudnessAnalysisForLoad = originalNeedsLoudness
-    useParallaxStore.setState({ publishHostNextStream: originalPublishHostNextStream })
     if (ownNextBufferedTrackPath) Object.defineProperty(audioEngine, 'nextBufferedTrackPath', ownNextBufferedTrackPath)
     else delete (audioEngine as unknown as Record<string, unknown>).nextBufferedTrackPath
     if (ownCurrentTime) Object.defineProperty(audioEngine, 'currentTime', ownCurrentTime)
@@ -4600,123 +4576,6 @@ test('an uncached Next supersedes an active Standard load before target metadata
   }
 })
 
-test('a Next supersedes paused resume while Parallax preparation is stalled', async () => {
-  resetStores()
-  usePlayerStore.getState()._schedulePreBufferNextTrack({ invalidatePending: true })
-  const currentTrack = makeTrack('/parallax-resume/a.flac', { sourceType: 'local' })
-  const nextTrack = makeTrack('/parallax-resume/b.flac', { sourceType: 'local' })
-  const currentItem = makeQueueItem(createQueueEntryFromTrack(currentTrack), 'parallax-resume-a', 'context')
-  const nextItem = makeQueueItem(createQueueEntryFromTrack(nextTrack), 'parallax-resume-b', 'context')
-  usePlayerStore.setState({
-    currentTrack,
-    playbackState: 'paused',
-    currentTime: 12,
-    duration: currentTrack.duration,
-    queueItems: [currentItem, nextItem],
-    baseUpcomingQueueIds: [nextItem.queueId],
-    upcomingQueueIds: [nextItem.queueId],
-    currentQueueItemId: currentItem.queueId,
-    playbackHistory: [],
-    restoredTrackNeedsLoad: false,
-    restoredPlaybackTime: null
-  })
-
-  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
-  const diagnostics: Array<{ name: string; details?: Record<string, unknown> | null }> = []
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    value: {
-      location: { search: '' },
-      electronAPI: {
-        diagnostics: {
-          logEvent: async (event: { name: string; details?: Record<string, unknown> | null }) => {
-            diagnostics.push(event)
-          }
-        }
-      }
-    }
-  })
-  const originalSettings = useAudioSettingsStore.getState()
-  useAudioSettingsStore.setState({ playbackOutputMode: 'standard' })
-  const originalLoad = usePlayerStore.getState()._loadAndPlayTrack
-  const originalPlay = audioEngine.play
-  const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
-  const ownNextBufferedTrackPath = Object.getOwnPropertyDescriptor(audioEngine, 'nextBufferedTrackPath')
-  const originalParallax = useParallaxStore.getState()
-  const prepareGate = createDeferred<null>()
-  const loadedPaths: string[] = []
-  let ordinaryPlayCalls = 0
-  let prepareCalls = 0
-  let resume: Promise<void> | null = null
-
-  useParallaxStore.setState({
-    status: null,
-    resumeHostPlayback: async () => null,
-    prepareHostPlayback: async (track) => {
-      assert.equal(track.path, currentTrack.path)
-      prepareCalls += 1
-      return prepareGate.promise
-    }
-  })
-  usePlayerStore.setState({
-    _loadAndPlayTrack: async (track) => {
-      loadedPaths.push(track.path)
-      usePlayerStore.setState({ currentTrack: track, playbackState: 'playing' })
-      return 'loaded'
-    }
-  })
-  audioEngine.play = async () => {
-    ordinaryPlayCalls += 1
-  }
-  audioEngine.getPlaybackOutputMode = () => 'standard'
-  Object.defineProperty(audioEngine, 'nextBufferedTrackPath', {
-    configurable: true,
-    get: () => null
-  })
-
-  try {
-    resume = usePlayerStore.getState().togglePlay()
-    await flushAsyncWork()
-    assert.equal(prepareCalls, 1)
-    assert.equal(ordinaryPlayCalls, 0)
-
-    await usePlayerStore.getState().playNext()
-    assert.deepEqual(loadedPaths, [nextTrack.path])
-    assert.equal(usePlayerStore.getState().currentQueueItemId, nextItem.queueId)
-
-    prepareGate.resolve(null)
-    await resume
-    await flushAsyncWork()
-    assert.equal(ordinaryPlayCalls, 0, 'stale A must not start after Parallax preparation resolves')
-    assert.equal(usePlayerStore.getState().currentTrack?.path, nextTrack.path)
-
-    const resumeCompletion = diagnostics.find((event) => (
-      event.name === 'playback_attempt_completed'
-      && event.details?.intent === 'resume'
-      && event.details?.trackPath === currentTrack.path
-    ))
-    assert.ok(resumeCompletion)
-    assert.equal(resumeCompletion.details?.outcome, 'superseded')
-  } finally {
-    prepareGate.resolve(null)
-    if (resume) await Promise.allSettled([resume])
-    usePlayerStore.setState({ _loadAndPlayTrack: originalLoad })
-    audioEngine.play = originalPlay
-    audioEngine.getPlaybackOutputMode = originalGetPlaybackOutputMode
-    if (ownNextBufferedTrackPath) Object.defineProperty(audioEngine, 'nextBufferedTrackPath', ownNextBufferedTrackPath)
-    else delete (audioEngine as unknown as Record<string, unknown>).nextBufferedTrackPath
-    useParallaxStore.setState({
-      status: originalParallax.status,
-      resumeHostPlayback: originalParallax.resumeHostPlayback,
-      prepareHostPlayback: originalParallax.prepareHostPlayback
-    })
-    useAudioSettingsStore.setState({ playbackOutputMode: originalSettings.playbackOutputMode })
-    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
-    else delete (globalThis as Record<string, unknown>).window
-    resetStores()
-  }
-})
-
 test('Standard local playback uses native PCM without reading or Chromium-decoding the file', async () => {
   const { loadOutcome, metrics } = await exerciseStandardPcmRoute('loaded')
 
@@ -4879,7 +4738,6 @@ test('successful Standard playback emits one complete playback-attempt timing ev
   const originalGetLastLoadTimings = audioEngine.getLastLoadTimings
   const ownCurrentTime = Object.getOwnPropertyDescriptor(audioEngine, 'currentTime')
   const ownDuration = Object.getOwnPropertyDescriptor(audioEngine, 'duration')
-  const originalParallax = useParallaxStore.getState()
   const stateChangeListeners: Array<(state: string) => void> = []
 
   audioEngine.on = (event, callback) => {
@@ -4932,11 +4790,6 @@ test('successful Standard playback emits one complete playback-attempt timing ev
   })
   Object.defineProperty(audioEngine, 'currentTime', { configurable: true, get: () => 0 })
   Object.defineProperty(audioEngine, 'duration', { configurable: true, get: () => 180 })
-  useParallaxStore.setState({
-    status: null,
-    resumeHostPlayback: async () => null,
-    prepareHostPlayback: async () => null
-  })
 
   try {
     usePlayerStore.getState()._cleanupListeners()
@@ -5059,11 +4912,6 @@ test('successful Standard playback emits one complete playback-attempt timing ev
     else delete (audioEngine as unknown as Record<string, unknown>).currentTime
     if (ownDuration) Object.defineProperty(audioEngine, 'duration', ownDuration)
     else delete (audioEngine as unknown as Record<string, unknown>).duration
-    useParallaxStore.setState({
-      status: originalParallax.status,
-      resumeHostPlayback: originalParallax.resumeHostPlayback,
-      prepareHostPlayback: originalParallax.prepareHostPlayback
-    })
     useAudioSettingsStore.setState({
       playbackOutputMode: originalSettings.playbackOutputMode,
       normalizationEnabled: originalSettings.normalizationEnabled
@@ -5129,12 +4977,11 @@ test('Pause after Standard decode stopped-state prevents the pending backend pla
   const ownHasNextBuffered = Object.getOwnPropertyDescriptor(audioEngine, 'hasNextBuffered')
   const ownNextBufferedTrackPath = Object.getOwnPropertyDescriptor(audioEngine, 'nextBufferedTrackPath')
   const ownDuration = Object.getOwnPropertyDescriptor(audioEngine, 'duration')
-  const originalParallax = useParallaxStore.getState()
-  const prepareGate = createDeferred<null>()
+  const loadGate = createDeferred<null>()
   const stateChangeListeners: Array<(state: string) => void> = []
   let backendPlayCalls = 0
   let pauseCalls = 0
-  let prepareCalls = 0
+  let loadCalls = 0
   let transition: Promise<void> | null = null
 
   audioEngine.on = (event, callback) => {
@@ -5142,7 +4989,9 @@ test('Pause after Standard decode stopped-state prevents the pending backend pla
     return () => undefined
   }
   audioEngine.loadAudioData = async () => {
+    loadCalls += 1
     stateChangeListeners[0]?.('stopped')
+    await loadGate.promise
   }
   audioEngine.play = async () => {
     backendPlayCalls += 1
@@ -5159,21 +5008,13 @@ test('Pause after Standard decode stopped-state prevents the pending backend pla
   Object.defineProperty(audioEngine, 'hasNextBuffered', { configurable: true, get: () => false })
   Object.defineProperty(audioEngine, 'nextBufferedTrackPath', { configurable: true, get: () => null })
   Object.defineProperty(audioEngine, 'duration', { configurable: true, get: () => 180 })
-  useParallaxStore.setState({
-    status: null,
-    resumeHostPlayback: async () => null,
-    prepareHostPlayback: async () => {
-      prepareCalls += 1
-      return prepareGate.promise
-    }
-  })
 
   try {
     usePlayerStore.getState()._cleanupListeners()
     usePlayerStore.getState()._initListeners()
     transition = usePlayerStore.getState().playNext()
     await flushAsyncWork()
-    assert.equal(prepareCalls, 1)
+    assert.equal(loadCalls, 1)
     assert.equal(usePlayerStore.getState().currentTrack?.path, targetTrack.path)
     assert.equal(usePlayerStore.getState().playbackState, 'stopped')
 
@@ -5181,13 +5022,13 @@ test('Pause after Standard decode stopped-state prevents the pending backend pla
     assert.equal(pauseCalls, 1)
     assert.equal(usePlayerStore.getState().playbackState, 'paused')
 
-    prepareGate.resolve(null)
+    loadGate.resolve(null)
     await transition
     assert.equal(backendPlayCalls, 0, 'Pause must supersede the load before backend play starts')
     assert.equal(usePlayerStore.getState().currentTrack?.path, targetTrack.path)
     assert.equal(usePlayerStore.getState().playbackState, 'paused')
   } finally {
-    prepareGate.resolve(null)
+    loadGate.resolve(null)
     if (transition) await Promise.allSettled([transition])
     usePlayerStore.getState()._cleanupListeners()
     await flushAsyncWork()
@@ -5205,11 +5046,6 @@ test('Pause after Standard decode stopped-state prevents the pending backend pla
     else delete (audioEngine as unknown as Record<string, unknown>).nextBufferedTrackPath
     if (ownDuration) Object.defineProperty(audioEngine, 'duration', ownDuration)
     else delete (audioEngine as unknown as Record<string, unknown>).duration
-    useParallaxStore.setState({
-      status: originalParallax.status,
-      resumeHostPlayback: originalParallax.resumeHostPlayback,
-      prepareHostPlayback: originalParallax.prepareHostPlayback
-    })
     useAudioSettingsStore.setState({
       playbackOutputMode: originalSettings.playbackOutputMode,
       normalizationEnabled: originalSettings.normalizationEnabled
@@ -5269,12 +5105,11 @@ test('Pause after native load stopped-state prevents the pending device play', a
   const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
   const ownHasNextBuffered = Object.getOwnPropertyDescriptor(audioEngine, 'hasNextBuffered')
   const ownNextBufferedTrackPath = Object.getOwnPropertyDescriptor(audioEngine, 'nextBufferedTrackPath')
-  const originalParallax = useParallaxStore.getState()
-  const prepareGate = createDeferred<null>()
+  const loadGate = createDeferred<null>()
   const stateChangeListeners: Array<(state: string) => void> = []
   let backendPlayCalls = 0
   let pauseCalls = 0
-  let prepareCalls = 0
+  let loadCalls = 0
   let transition: Promise<void> | null = null
 
   audioEngine.on = (event, callback) => {
@@ -5282,7 +5117,9 @@ test('Pause after native load stopped-state prevents the pending device play', a
     return () => undefined
   }
   audioEngine.loadTrackFromPath = async () => {
+    loadCalls += 1
     stateChangeListeners[0]?.('stopped')
+    await loadGate.promise
     return {
       playbackSequence: 1,
       sampleRate: 96_000,
@@ -5303,21 +5140,13 @@ test('Pause after native load stopped-state prevents the pending device play', a
   audioEngine.getPlaybackOutputMode = () => 'bitperfect'
   Object.defineProperty(audioEngine, 'hasNextBuffered', { configurable: true, get: () => false })
   Object.defineProperty(audioEngine, 'nextBufferedTrackPath', { configurable: true, get: () => null })
-  useParallaxStore.setState({
-    status: null,
-    resumeHostPlayback: async () => null,
-    prepareHostPlayback: async () => {
-      prepareCalls += 1
-      return prepareGate.promise
-    }
-  })
 
   try {
     usePlayerStore.getState()._cleanupListeners()
     usePlayerStore.getState()._initListeners()
     transition = usePlayerStore.getState().playNext()
     await flushAsyncWork()
-    assert.equal(prepareCalls, 1)
+    assert.equal(loadCalls, 1)
     assert.equal(usePlayerStore.getState().currentTrack?.path, targetTrack.path)
     assert.equal(usePlayerStore.getState().playbackState, 'stopped')
 
@@ -5325,7 +5154,7 @@ test('Pause after native load stopped-state prevents the pending device play', a
     await flushAsyncWork()
     assert.equal(pauseCalls, 0, 'native pause must remain serialized behind the active transition')
 
-    prepareGate.resolve(null)
+    loadGate.resolve(null)
     await transition
     await flushAsyncWork()
     assert.equal(backendPlayCalls, 0, 'Pause must supersede native load before device play starts')
@@ -5333,7 +5162,7 @@ test('Pause after native load stopped-state prevents the pending device play', a
     assert.equal(usePlayerStore.getState().currentTrack?.path, targetTrack.path)
     assert.equal(usePlayerStore.getState().playbackState, 'paused')
   } finally {
-    prepareGate.resolve(null)
+    loadGate.resolve(null)
     if (transition) await Promise.allSettled([transition])
     await flushAsyncWork()
     usePlayerStore.getState()._cleanupListeners()
@@ -5348,11 +5177,6 @@ test('Pause after native load stopped-state prevents the pending device play', a
     else delete (audioEngine as unknown as Record<string, unknown>).hasNextBuffered
     if (ownNextBufferedTrackPath) Object.defineProperty(audioEngine, 'nextBufferedTrackPath', ownNextBufferedTrackPath)
     else delete (audioEngine as unknown as Record<string, unknown>).nextBufferedTrackPath
-    useParallaxStore.setState({
-      status: originalParallax.status,
-      resumeHostPlayback: originalParallax.resumeHostPlayback,
-      prepareHostPlayback: originalParallax.prepareHostPlayback
-    })
     useAudioSettingsStore.setState({
       playbackOutputMode: originalSettings.playbackOutputMode,
       normalizationEnabled: originalSettings.normalizationEnabled
@@ -6166,7 +5990,6 @@ test('stale lifecycle events cannot double-advance a duplicate-path native targe
   const originalCancelPendingNativeDecode = audioEngine.cancelPendingNativeDecode
   const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
   const ownNextBufferedTrackPath = Object.getOwnPropertyDescriptor(audioEngine, 'nextBufferedTrackPath')
-  const originalParallaxStatus = useParallaxStore.getState().status
   const pauseGate = createDeferred<void>()
   const gaplessListeners: Array<() => void> = []
   const endedListeners: Array<() => void> = []
@@ -6184,7 +6007,6 @@ test('stale lifecycle events cannot double-advance a duplicate-path native targe
   audioEngine.cancelPendingNativeDecode = () => undefined
   audioEngine.getPlaybackOutputMode = () => 'bitperfect'
   Object.defineProperty(audioEngine, 'nextBufferedTrackPath', { configurable: true, get: () => null })
-  useParallaxStore.setState({ status: null })
   usePlayerStore.setState({
     _loadAndPlayTrack: async (track) => {
       loadedTitles.push(track.title)
@@ -6236,7 +6058,6 @@ test('stale lifecycle events cannot double-advance a duplicate-path native targe
     audioEngine.getPlaybackOutputMode = originalGetPlaybackOutputMode
     if (ownNextBufferedTrackPath) Object.defineProperty(audioEngine, 'nextBufferedTrackPath', ownNextBufferedTrackPath)
     else delete (audioEngine as unknown as Record<string, unknown>).nextBufferedTrackPath
-    useParallaxStore.setState({ status: originalParallaxStatus })
     useAudioSettingsStore.setState({ playbackOutputMode: originalSettings.playbackOutputMode })
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
     else delete (globalThis as Record<string, unknown>).window
@@ -6385,8 +6206,6 @@ test('public bit-perfect loadTrack waits behind active native transition and con
   const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
   const ownHasNextBuffered = Object.getOwnPropertyDescriptor(audioEngine, 'hasNextBuffered')
   const ownNextBufferedTrackPath = Object.getOwnPropertyDescriptor(audioEngine, 'nextBufferedTrackPath')
-  const originalParallaxPauseHostPlayback = useParallaxStore.getState().pauseHostPlayback
-  const originalParallaxStopHostPlayback = useParallaxStore.getState().stopHostPlayback
   const transitionGate = createDeferred<void>()
   const pauseGate = createDeferred<void>()
   const transitionTrack = makeTrack('/public-native-barrier/transition.flac', { sourceType: 'local' })
@@ -6421,10 +6240,6 @@ test('public bit-perfect loadTrack waits behind active native transition and con
   audioEngine.stop = async () => undefined
   Object.defineProperty(audioEngine, 'hasNextBuffered', { configurable: true, get: () => false })
   Object.defineProperty(audioEngine, 'nextBufferedTrackPath', { configurable: true, get: () => null })
-  useParallaxStore.setState({
-    pauseHostPlayback: async () => undefined,
-    stopHostPlayback: async () => undefined
-  })
   usePlayerStore.setState({
     _loadAndPlayTrack: async () => {
       transitionStarted = true
@@ -6493,10 +6308,6 @@ test('public bit-perfect loadTrack waits behind active native transition and con
     else delete (audioEngine as unknown as Record<string, unknown>).hasNextBuffered
     if (ownNextBufferedTrackPath) Object.defineProperty(audioEngine, 'nextBufferedTrackPath', ownNextBufferedTrackPath)
     else delete (audioEngine as unknown as Record<string, unknown>).nextBufferedTrackPath
-    useParallaxStore.setState({
-      pauseHostPlayback: originalParallaxPauseHostPlayback,
-      stopHostPlayback: originalParallaxStopHostPlayback
-    })
     useAudioSettingsStore.setState({ playbackOutputMode: originalSettings.playbackOutputMode })
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
     else delete (globalThis as Record<string, unknown>).window
@@ -6543,7 +6354,6 @@ test('a native resume handshake serializes a following context clear and load', 
   const originalClearNextBuffer = audioEngine.clearNextBuffer
   const originalCancelPendingNativeDecode = audioEngine.cancelPendingNativeDecode
   const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
-  const originalParallax = useParallaxStore.getState()
   const playHandshake = createDeferred<void>()
   const clearHandshake = createDeferred<void>()
   const operationOrder: string[] = []
@@ -6557,11 +6367,6 @@ test('a native resume handshake serializes a following context clear and load', 
     maxNativeOperations = Math.max(maxNativeOperations, activeNativeOperations)
     operationOrder.push(name)
   }
-  useParallaxStore.setState({
-    status: null,
-    resumeHostPlayback: async () => null,
-    prepareHostPlayback: async () => null
-  })
   audioEngine.play = async () => {
     enterOperation('play-handshake')
     try {
@@ -6628,11 +6433,6 @@ test('a native resume handshake serializes a following context clear and load', 
     audioEngine.clearNextBuffer = originalClearNextBuffer
     audioEngine.cancelPendingNativeDecode = originalCancelPendingNativeDecode
     audioEngine.getPlaybackOutputMode = originalGetPlaybackOutputMode
-    useParallaxStore.setState({
-      status: originalParallax.status,
-      resumeHostPlayback: originalParallax.resumeHostPlayback,
-      prepareHostPlayback: originalParallax.prepareHostPlayback
-    })
     useAudioSettingsStore.setState({ playbackOutputMode: originalSettings.playbackOutputMode })
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
     else delete (globalThis as Record<string, unknown>).window
@@ -6663,7 +6463,6 @@ test('a native stable-resume handshake serializes a concurrent seek', async () =
   const originalPlay = audioEngine.play
   const originalSeek = audioEngine.seek
   const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
-  const originalParallax = useParallaxStore.getState()
   const playGate = createDeferred<void>()
   const seekGate = createDeferred<void>()
   const operationOrder: string[] = []
@@ -6696,13 +6495,6 @@ test('a native stable-resume handshake serializes a concurrent seek', async () =
     }
   }
   audioEngine.getPlaybackOutputMode = () => 'bitperfect'
-  useParallaxStore.setState({
-    status: null,
-    resumeHostPlayback: async () => null,
-    prepareHostPlayback: async () => null,
-    prepareHostSeek: async () => null,
-    cancelHostNextStream: async () => undefined
-  })
 
   try {
     resume = usePlayerStore.getState().togglePlay()
@@ -6731,13 +6523,6 @@ test('a native stable-resume handshake serializes a concurrent seek', async () =
     audioEngine.play = originalPlay
     audioEngine.seek = originalSeek
     audioEngine.getPlaybackOutputMode = originalGetPlaybackOutputMode
-    useParallaxStore.setState({
-      status: originalParallax.status,
-      resumeHostPlayback: originalParallax.resumeHostPlayback,
-      prepareHostPlayback: originalParallax.prepareHostPlayback,
-      prepareHostSeek: originalParallax.prepareHostSeek,
-      cancelHostNextStream: originalParallax.cancelHostNextStream
-    })
     useAudioSettingsStore.setState({ playbackOutputMode: originalSettings.playbackOutputMode })
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
     else delete (globalThis as Record<string, unknown>).window
@@ -6775,7 +6560,6 @@ test('a generic native clear-next waits behind a stable-resume handshake', async
   const originalPlay = audioEngine.play
   const originalClearNextBuffer = audioEngine.clearNextBuffer
   const originalGetPlaybackOutputMode = audioEngine.getPlaybackOutputMode
-  const originalParallax = useParallaxStore.getState()
   const playGate = createDeferred<void>()
   const clearGate = createDeferred<void>()
   const operationOrder: string[] = []
@@ -6807,12 +6591,6 @@ test('a generic native clear-next waits behind a stable-resume handshake', async
     }
   }
   audioEngine.getPlaybackOutputMode = () => 'bitperfect'
-  useParallaxStore.setState({
-    status: null,
-    resumeHostPlayback: async () => null,
-    prepareHostPlayback: async () => null,
-    cancelHostNextStream: async () => undefined
-  })
 
   try {
     resume = usePlayerStore.getState().togglePlay()
@@ -6839,12 +6617,6 @@ test('a generic native clear-next waits behind a stable-resume handshake', async
     audioEngine.play = originalPlay
     audioEngine.clearNextBuffer = originalClearNextBuffer
     audioEngine.getPlaybackOutputMode = originalGetPlaybackOutputMode
-    useParallaxStore.setState({
-      status: originalParallax.status,
-      resumeHostPlayback: originalParallax.resumeHostPlayback,
-      prepareHostPlayback: originalParallax.prepareHostPlayback,
-      cancelHostNextStream: originalParallax.cancelHostNextStream
-    })
     useAudioSettingsStore.setState({ playbackOutputMode: originalSettings.playbackOutputMode })
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
     else delete (globalThis as Record<string, unknown>).window
@@ -7337,7 +7109,10 @@ test('gapless prebuffer scheduling is event-driven instead of running on time up
 
     await usePlayerStore.getState().playPrevious()
     assert.equal(engineCurrentTime, 0, 'Previous restarts the current track after three seconds')
-    assert.equal(scheduledTimers, 1, 'an equivalent adaptive prebuffer deadline should be reused')
+    assert.equal(scheduledTimers, 2, 'restarting the track moves the prebuffer deadline')
+
+    await usePlayerStore.getState().seek(0)
+    assert.equal(scheduledTimers, 2, 'an equivalent prebuffer deadline should be reused')
   } finally {
     usePlayerStore.getState()._cleanupListeners()
     globalThis.setTimeout = originalSetTimeout
@@ -7586,7 +7361,7 @@ test('source attribution follows named contexts, explicit selections, and queued
   }
 })
 
-test('listening sessions keep source snapshots across pause and split same-file source changes', async () => {
+test('listening sessions continue across pause and split on same-file source changes', async () => {
   resetStores()
   const checkpoints: Array<Record<string, unknown>> = []
   const status = { generation: 'source-sessions', startedAt: null }
@@ -7626,7 +7401,6 @@ test('listening sessions keep source snapshots across pause and split same-file 
     emit('stateChange', 'paused')
     await flushAsyncWork()
     const sessionKey = checkpoints.at(-1)?.sessionKey
-    assert.deepEqual(checkpoints.at(-1)?.sourceContext, playlistItem.sourceContext)
     now = 10_000
     await usePlayerStore.getState().play()
     now = 15_000
@@ -7640,9 +7414,7 @@ test('listening sessions keep source snapshots across pause and split same-file 
     emit('stateChange', 'paused')
     await flushAsyncWork()
     assert.notEqual(checkpoints.at(-1)?.sessionKey, sessionKey)
-    assert.deepEqual(checkpoints.at(-1)?.sourceContext, trackItem.sourceContext)
     assert.equal(checkpoints.at(-1)?.sessionListenedSeconds, 5)
-    assert.ok(checkpoints.filter((checkpoint) => checkpoint.sessionKey === sessionKey).every((checkpoint) => (checkpoint.sourceContext as { type: string }).type === 'playlist'))
     const nextTrack = makeTrack('/sources/gapless', { origin: 'library', duration: 180 })
     const nextItem = { ...makeQueueItem(createQueueEntryFromTrack(nextTrack), 'source-gapless'), sourceContext: { type: 'genre' as const, genre: 'Electronic' } }
     usePlayerStore.setState({ queueItems: [playlistItem, trackItem, nextItem], upcomingQueueIds: [nextItem.queueId], baseUpcomingQueueIds: [nextItem.queueId] })
@@ -7653,7 +7425,6 @@ test('listening sessions keep source snapshots across pause and split same-file 
     now = 41_000
     emit('timeUpdate', 16)
     await flushAsyncWork()
-    assert.deepEqual(checkpoints.at(-1)?.sourceContext, nextItem.sourceContext)
     assert.equal(checkpoints.at(-1)?.trackPath, nextTrack.path)
 
   } finally {

@@ -22,8 +22,6 @@ import type {
   NativeAudioTrackLoadResult,
   NativeAudioTrackGain,
   NativeAudioTrackMetadata,
-  NativeAudioVisualizerTapDemand,
-  NativeAudioVisualizerChunk
 } from '../types/nativeAudio'
 import { createBitPerfectFormatError } from '../shared/audio/bitPerfectFormatError'
 
@@ -58,9 +56,7 @@ export interface NativeAudioAddonPlayback {
   seek(seconds: number): NativeAudioPlaybackSnapshot
   clearNextTrack(): void
   getPlaybackSnapshot(): NativeAudioPlaybackSnapshot
-  setVisualizerTapDemand(demand: NativeAudioVisualizerTapDemand): void
   drainEvents(): NativeAudioEvent[]
-  flushVisualizerSamples(): NativeAudioVisualizerChunk | null
 }
 
 export interface NativeAudioAddonModule {
@@ -87,8 +83,6 @@ interface NativeAudioControllerApi {
   getPlaybackSnapshot: () => Promise<NativeAudioPlaybackSnapshot>
   getNativeAudioDiagnosticReport: () => Promise<NativeAudioDiagnosticReport>
   getBufferMemoryStats: () => Promise<AudioBufferMemoryStats>
-  setVisualizerTapDemand: (demand: NativeAudioVisualizerTapDemand) => Promise<void>
-  flushVisualizerChunks: () => NativeAudioVisualizerChunk[]
   onEvent: (callback: (event: NativeAudioEvent) => void) => () => void
 }
 
@@ -1591,22 +1585,6 @@ export function createNativeAudioController(
     getBufferMemoryStats: async () => {
       if (!playback) return { ...EMPTY_AUDIO_BUFFER_MEMORY_STATS }
       return buildBufferMemoryStats()
-    },
-
-    setVisualizerTapDemand: async (demand: NativeAudioVisualizerTapDemand) => {
-      const engine = await ensureAvailable()
-      engine.setVisualizerTapDemand({
-        oscilloscope: Boolean(demand.oscilloscope),
-        spectrum: Boolean(demand.spectrum),
-        vectorscope: Boolean(demand.vectorscope),
-        vumeter: Boolean(demand.vumeter),
-      })
-    },
-
-    flushVisualizerChunks: () => {
-      if (!playback) return []
-      const samples = playback.flushVisualizerSamples()
-      return samples && (samples.channels[0]?.length ?? 0) > 0 ? [samples] : []
     },
 
     onEvent: (callback) => {

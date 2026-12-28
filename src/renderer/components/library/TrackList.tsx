@@ -26,11 +26,6 @@ import { ArtistNameLinksContent } from './ArtistNameLinks'
 import CreatePlaylistModal from '../playlists/CreatePlaylistModal'
 import PlaylistCover from '../playlists/PlaylistCover'
 import FixedRowList from '../virtualization/FixedRowList'
-import {
-  CONTROLLER_VIRTUAL_MOVE_EVENT,
-  focusControllerTarget,
-  type ControllerVirtualMoveDetail
-} from '../../utils/controllerFocus'
 import { rankFuzzyMatches } from '../../utils/fuzzySearch'
 import { highlightSearchMatch } from '../../utils/searchHighlight'
 import { buildVirtualSpeakerLayout } from '../../utils/virtualSpeakerLayout'
@@ -213,9 +208,7 @@ interface TrackListRatingProps {
 const TRACK_ROW_HEIGHT_FALLBACK_PX = 48
 const TRACK_DISC_HEADER_HEIGHT_FALLBACK_PX = 30
 const TRACK_LIST_OVERSCAN_COUNT = 4
-// Deliberately its own attribute rather than reusing data-controller-scroll,
-// so moving controller-navigation markers around can never silently break
-// virtualization. Module scope keeps the identity stable for dependency arrays.
+// Module scope keeps the identity stable for dependency arrays.
 const TRACK_LIST_PAGE_SCROLL_SELECTOR = '[data-track-list-scroll-container]'
 const ROOT_TRACK_COLUMN_CLASSES: Readonly<Record<RootTrackColumnId, string>> = {
   title: 'track-col-title',
@@ -598,7 +591,6 @@ function TrackListRowRenderer({
     : trackNumberMode === 'context'
       ? resolveContextTrackNumber(contextTrackNumbers, trackIndex)
       : track.track_number ?? trackIndex + 1
-  const trackInstanceKey = trackInstanceKeys?.[trackIndex] ?? track.path
 
   return (
     <div className="track-list-item" style={style as CSSProperties} {...ariaAttributes}>
@@ -612,10 +604,6 @@ function TrackListRowRenderer({
         } ${isQueueInsertArmed ? 'track-row-queue-armed' : ''} ${isPlaylistDropBefore ? 'track-row-playlist-insert-before' : ''} ${isPlaylistDropAfter ? 'track-row-playlist-insert-after' : ''}`}
         data-track-index={trackIndex}
         data-track-drop-playlist-index={playlistDropEnabled && playlistSourceId !== null ? trackIndex : undefined}
-        data-controller-focusable="true"
-        data-controller-context={isMissingPlaylistEntry && !canRemoveFromPlaylist ? undefined : 'true'}
-        data-controller-key={`track:${trackInstanceKey}`}
-        data-controller-index={trackIndex}
         tabIndex={-1}
         role="button"
         aria-label={`${track.title} by ${track.artist}`}
@@ -939,7 +927,6 @@ export default function TrackList({
     : null)
   const startTrackDrag = useUIStore((state) => state.startTrackDrag)
   const setTrackDragItems = useUIStore((state) => state.setTrackDragItems)
-  const openSignalShare = useUIStore((state) => state.openSignalShare)
   const favorites = useLibraryStore((state) => state.favorites)
   const toggleFavorite = useLibraryStore((state) => state.toggleFavorite)
   const showTracklistBpmKey = useLibraryStore((state) => state.showTracklistBpmKey)
@@ -988,7 +975,7 @@ export default function TrackList({
   const suppressQueueInsertClickRef = useRef(false)
   const suppressQueueInsertClickTimerRef = useRef<number | null>(null)
   const listBodyRef = useRef<HTMLDivElement | null>(null)
-  const controllerGroupRef = useRef<HTMLDivElement | null>(null)
+  const trackListRef = useRef<HTMLDivElement | null>(null)
   const listRef = useRef<ListImperativeAPI>(null)
   const playlistPopupRef = useRef<HTMLDivElement | null>(null)
   const playlistPopupTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -1006,7 +993,7 @@ export default function TrackList({
 
   useLayoutEffect(() => {
     if (!rootTableActive) return
-    const element = controllerGroupRef.current
+    const element = trackListRef.current
     if (!element) return
     const updateWidth = () => {
       const width = Math.max(0, Math.round(element.clientWidth))
@@ -1066,51 +1053,6 @@ export default function TrackList({
     })
     return indexByPath
   }, [tracks, virtualRows])
-
-  useEffect(() => {
-    const group = controllerGroupRef.current
-    if (!group) return
-
-    let frameId = 0
-    const handleVirtualMove = (rawEvent: Event): void => {
-      const event = rawEvent as CustomEvent<ControllerVirtualMoveDetail>
-      const delta = event.detail.direction === 'up' ? -1 : 1
-      const nextTrackIndex = event.detail.currentIndex + delta
-      if (nextTrackIndex < 0 || nextTrackIndex >= tracks.length) return
-      const nextTrack = tracks[nextTrackIndex]
-      const targetVirtualIndex = virtualRows
-        ? (nextTrack ? virtualRowIndexByTrackPath?.get(nextTrack.path) : undefined)
-        : nextTrackIndex
-      if (targetVirtualIndex === undefined) return
-      event.preventDefault()
-
-      listRef.current?.scrollToRow({
-        index: targetVirtualIndex,
-        align: 'center',
-        behavior: 'auto'
-      })
-
-      let attempts = 8
-      const focusMountedRow = (): void => {
-        const row = listBodyRef.current?.querySelector<HTMLElement>(
-          `.track-row[data-track-index="${nextTrackIndex}"]`
-        )
-        if (row) {
-          focusControllerTarget(row)
-          return
-        }
-        attempts -= 1
-        if (attempts > 0) frameId = window.requestAnimationFrame(focusMountedRow)
-      }
-      frameId = window.requestAnimationFrame(focusMountedRow)
-    }
-
-    group.addEventListener(CONTROLLER_VIRTUAL_MOVE_EVENT, handleVirtualMove)
-    return () => {
-      window.cancelAnimationFrame(frameId)
-      group.removeEventListener(CONTROLLER_VIRTUAL_MOVE_EVENT, handleVirtualMove)
-    }
-  }, [tracks, virtualRowIndexByTrackPath, virtualRows])
 
   const clearQueueInsertPointerListeners = useCallback(() => {
     queueInsertPointerCleanupRef.current?.()
@@ -1818,17 +1760,6 @@ export default function TrackList({
     setTrackContextMenu(null)
   }, [openPlaylistPopupForTracks, trackContextMenu])
 
-  const handleContextCreateSignal = useCallback(() => {
-    if (!trackContextMenu || trackContextMenu.tracks.length !== 1) return
-    const track = trackContextMenu.track
-    openSignalShare({
-      artist: track.artist,
-      title: track.title,
-      duration: track.duration
-    })
-    setTrackContextMenu(null)
-  }, [openSignalShare, trackContextMenu])
-
   const handleContextEditMetadata = useCallback(() => {
     if (!trackContextMenu) return
     const localTracks = trackContextMenu.tracks.filter((track) => track.source_type === 'local')
@@ -2370,10 +2301,7 @@ export default function TrackList({
   return (
     <div
       className={`track-list ${pageScroll ? 'track-list-page-scroll' : ''} ${rootTableActive ? 'track-list-root-custom' : ''}`}
-      ref={controllerGroupRef}
-      data-controller-group="tracks"
-      data-controller-axis="vertical"
-      data-controller-virtual="true"
+      ref={trackListRef}
     >
       <div className="track-list-header">
         {canResetDefaultOrder ? (
@@ -2419,9 +2347,6 @@ export default function TrackList({
         ref={listBodyRef}
         data-track-drop-playlist-id={playlistDropEnabled ? playlistSourceId ?? undefined : undefined}
         data-track-drop-playlist-count={playlistDropEnabled && playlistSourceId !== null ? tracks.length : undefined}
-        // In page-scroll mode this element no longer scrolls; leaving the
-        // marker on would make controller page-scroll resolve to it and no-op.
-        data-controller-scroll={pageScroll ? undefined : true}
       >
         {virtualRows ? (
           <List
@@ -2590,20 +2515,6 @@ export default function TrackList({
             </span>
             Add to Playlist...
           </button>
-          {contextMenuTrackCount === 1 && (
-            <button
-              type="button"
-              className="track-context-menu-item"
-              onClick={handleContextCreateSignal}
-            >
-              <span className="track-context-menu-icon" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 12h3l2-6 4 12 3-9 2 3h4" />
-                </svg>
-              </span>
-              Create Astra Signal...
-            </button>
-          )}
           {ratingsEnabled && !contextMenuContainsMissingPlaylistEntry && (
             <div className="track-context-menu-rating">
               <span className="track-context-menu-rating-label">

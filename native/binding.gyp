@@ -1,22 +1,6 @@
 {
   "targets": [
     {
-      "target_name": "macos_notch",
-      "type": "none",
-      "conditions": [["OS=='mac'", {
-        "type": "loadable_module",
-        "sources": ["src/macos_notch.mm"],
-        "include_dirs": ["<!@(node -p \"require('node-addon-api').include\")"],
-        "defines": ["NAPI_DISABLE_CPP_EXCEPTIONS"],
-        "xcode_settings": {
-          "CLANG_CXX_LANGUAGE_STANDARD": "c++17",
-          "CLANG_ENABLE_OBJC_ARC": "YES",
-          "CLANG_CXX_LIBRARY": "libc++"
-        },
-        "link_settings": { "libraries": ["-framework AppKit", "-framework CoreGraphics"] }
-      }]]
-    },
-    {
       "target_name": "track_waveform",
       "cflags!": ["-fno-exceptions"],
       "cflags_cc!": ["-fno-exceptions"],
@@ -172,20 +156,10 @@
       "cflags_cc": ["-std=c++17", "-O3", "-ffast-math"],
       "sources": [
         "src/main.cpp",
-        "src/oscilloscope.cpp",
-        "src/spectrum.cpp",
-        "src/spectrogram.cpp",
-        "src/vectorscope.cpp",
-        "src/multiband.cpp",
-        "src/waveform.cpp",
-        "src/vumeter.cpp",
-        "src/lufsmeter.cpp",
-        "src/dsp_utils.cpp",
         "src/playback_engine.cpp",
         "src/coreaudio_hal_sink.cpp",
         "src/alsa_hw_sink.cpp",
         "src/wasapi_exclusive_sink.cpp",
-        "src/parallax_loopback.cpp",
         "src/process_memory.cpp"
       ],
       "include_dirs": [

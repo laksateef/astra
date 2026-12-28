@@ -7,8 +7,6 @@ export async function navigateInputBack(): Promise<boolean> {
   if (ui.activeView === 'library') {
     const library = useLibraryStore.getState()
     if (library.selectedAlbum || library.selectedArtist || library.selectedGenre || library.selectedYear !== null) {
-      const shouldAlsoReturnToPreviousView =
-        library.selectionHistory.length === 0 && library.selectionOrigin === 'home'
       const prepared = await library.prepareSelection({ kind: 'history', direction: 'back' })
       if (!prepared) return false
 
@@ -16,9 +14,6 @@ export async function navigateInputBack(): Promise<boolean> {
       await runViewTransition(() => {
         handled = useLibraryStore.getState().commitPreparedSelection(prepared)
       }, 'library-context-backward')
-      if (handled && shouldAlsoReturnToPreviousView) {
-        useUIStore.getState().navigateViewBack()
-      }
       return handled
     }
   }

@@ -1,8 +1,6 @@
-// Listening stats ride inside the settings transfer file (renderer/utils/settingsTransfer.ts)
-// as a pre-serialized compact JSON string under `values.encoded`. That indirection is
-// deliberate: the settings file is pretty-printed with 2-space indent, which would inflate
-// tens of thousands of session rows past the 10 MB fs:writeTextFile cap. Nesting a compact
-// string costs ~3% for quote escaping and keeps the rest of the file readable.
+// Compact payload format for listening stats. The public listening import file
+// (./listeningImportFile.ts) is converted to these payloads before it is merged into the
+// library, so every import goes through one merge path.
 //
 // Rows are tuples referencing a shared track dictionary rather than self-describing objects,
 // because sessions replay a small distinct track set — the dictionary is the dominant size

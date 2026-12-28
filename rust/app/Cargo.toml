@@ -1,0 +1,27 @@
+[package]
+name = "astra-native"
+version = "0.1.0"
+description = "Astra light with a native interface"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+astra-core = { path = "../core" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+async-channel = "2"
+futures-lite = "2"
+mpris-server = "0.9"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+
+[build-dependencies]
+slint-build = "1.19"

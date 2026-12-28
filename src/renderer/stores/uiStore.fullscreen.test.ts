@@ -9,7 +9,7 @@ const initialMetadataState = useMetadataEditorStore.getState()
 const initialLyricsState = useLyricsEditorStore.getState()
 
 beforeEach(() => {
-  useUIStore.setState({ isFullscreen: false, isAnalyzerEditMode: false })
+  useUIStore.setState({ isFullscreen: false })
   useMetadataEditorStore.getState().closePanel()
   useLyricsEditorStore.getState().closePanel()
 })
@@ -21,20 +21,17 @@ afterEach(() => {
 })
 
 function openAllPanels() {
-  useUIStore.getState().openAnalyzerEditMode()
   useMetadataEditorStore.getState().openPanel({ trackPaths: ['/music/track.flac'] })
   useLyricsEditorStore.getState().openPanel({ trackPaths: ['/music/track.flac'] })
 }
 
 function assertPanelsClosed() {
-  assert.equal(useUIStore.getState().isAnalyzerEditMode, false)
   assert.equal(useMetadataEditorStore.getState().panelRequest, null)
   assert.equal(useLyricsEditorStore.getState().panelRequest, null)
 }
 
-for (const panel of ['analyzer', 'metadata', 'lyrics', 'all'] as const) {
+for (const panel of ['metadata', 'lyrics', 'all'] as const) {
   test(`fullscreen entry closes ${panel} panels and exit does not restore them`, () => {
-    if (panel === 'analyzer' || panel === 'all') useUIStore.getState().openAnalyzerEditMode()
     if (panel === 'metadata' || panel === 'all') {
       useMetadataEditorStore.getState().openPanel({ trackPaths: ['/music/track.flac'] })
     }
@@ -51,7 +48,6 @@ for (const panel of ['analyzer', 'metadata', 'lyrics', 'all'] as const) {
     assertPanelsClosed()
 
     openAllPanels()
-    assert.equal(useUIStore.getState().isAnalyzerEditMode, true)
     assert.ok(useMetadataEditorStore.getState().panelRequest)
     assert.ok(useLyricsEditorStore.getState().panelRequest)
   })
@@ -141,7 +137,6 @@ test('fullscreen exit bypasses editor guards and leaves other panel state unchan
   useUIStore.getState().setFullscreen(false)
 
   assert.equal(useUIStore.getState().isFullscreen, false)
-  assert.equal(useUIStore.getState().isAnalyzerEditMode, true)
   assert.equal(useMetadataEditorStore.getState(), metadataState)
   assert.equal(useLyricsEditorStore.getState(), lyricsState)
 })

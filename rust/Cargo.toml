@@ -1,0 +1,15 @@
+[workspace]
+members = ["core", "app"]
+resolver = "2"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+
+# Release code with quick rebuilds, to try the interface.
+[profile.fast]
+inherits = "release"
+codegen-units = 16
+lto = false
+incremental = true

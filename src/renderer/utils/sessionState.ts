@@ -1,5 +1,5 @@
 import type { PlaybackSourceContext } from '../../types/playbackSource'
-import { normalizePlaybackSourceContext } from '../../shared/home/playbackSources'
+import { normalizePlaybackSourceContext } from '../../shared/playback/playbackSources'
 import {
   ASTRA_SESSION_POSITION_CHECKPOINT_STORAGE_KEY,
   ASTRA_SESSION_STATE_STORAGE_KEY
@@ -12,7 +12,7 @@ export const SESSION_STATE_SCHEMA_VERSION = 1
 export const SESSION_POSITION_CHECKPOINT_KIND = 'astra-session-position-checkpoint'
 export const SESSION_POSITION_CHECKPOINT_SCHEMA_VERSION = 1
 
-export type SessionAppView = 'home' | 'library' | 'stats' | 'graph' | 'eq' | 'settings' | 'playlist'
+export type SessionAppView = 'library' | 'stats' | 'graph' | 'eq' | 'settings' | 'playlist'
 export type SessionTrackSortKey = 'title' | 'artist' | 'album' | 'year' | 'genre' | 'duration' | 'bpm' | 'musical_key' | 'added' | 'rating' | 'codec' | 'play_count'
 export type SessionSortDirection = 'asc' | 'desc'
 export type SessionViewMode = 'tracks' | 'albums' | 'artists' | 'genres' | 'years' | 'folders'
@@ -248,9 +248,8 @@ export function normalizeAppView(value: unknown): SessionAppView {
     || value === 'eq'
     || value === 'settings'
     || value === 'playlist'
-    || value === 'home'
     ? value
-    : 'home'
+    : 'library'
 }
 
 function normalizeViewMode(value: unknown): SessionViewMode {

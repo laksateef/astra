@@ -963,8 +963,6 @@ export default function PlaylistView() {
             {sidebarPinnedPlaylists.length > 0 ? (
               <div
                 className="playlist-dashboard-pinned-rail"
-                data-controller-group="playlist-pinned"
-                data-controller-axis="horizontal"
               >
                 {sidebarPinnedPlaylists.map((entry, index) => {
                   const isDragging = draggedPinnedPlaylistId === entry.id
@@ -1013,9 +1011,6 @@ export default function PlaylistView() {
                         type="button"
                         className="playlist-dashboard-pinned-open"
                         onClick={() => void handleOpenPlaylist(entry.id)}
-                        data-controller-focusable="true"
-                        data-controller-context="true"
-                        data-controller-key={`pinned-playlist:${entry.id}`}
                         aria-label={`Open ${entry.name}`}
                         data-sidebar-drop-target={isTrackDropAvailable ? 'playlist' : undefined}
                         data-sidebar-drop-playlist-id={isTrackDropAvailable ? entry.id : undefined}
@@ -1096,8 +1091,6 @@ export default function PlaylistView() {
             {allPlaylists.length > 0 && visibleBrowserPlaylists.length > 0 ? (
             <div
               className="playlist-dashboard-grid"
-              data-controller-group="playlist-browser"
-              data-controller-axis="grid"
             >
               {visibleBrowserPlaylists.map((entry) => {
                 const isPinned = sidebarPinnedPlaylistIdSet.has(entry.id)
@@ -1125,9 +1118,6 @@ export default function PlaylistView() {
                     type="button"
                     className="playlist-dashboard-card-open"
                     onClick={() => void handleOpenPlaylist(entry.id)}
-                    data-controller-focusable="true"
-                    data-controller-context="true"
-                    data-controller-key={`playlist:${entry.id}`}
                     aria-label={`Open ${entry.name}`}
                     data-sidebar-drop-target={isTrackDropAvailable ? 'playlist' : undefined}
                     data-sidebar-drop-playlist-id={isTrackDropAvailable ? entry.id : undefined}

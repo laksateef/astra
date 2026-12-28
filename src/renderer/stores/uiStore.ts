@@ -11,63 +11,26 @@ import {
 } from '../../types/miniPlayer.ts'
 import type { UIScaleShortcutAction } from '../../types/uiScale'
 import { TRANSPORT_INFO_LINE_MODE_STORAGE_KEY } from '../constants/settingsStorageKeys'
-import { HOME_LAYOUT_STORAGE_KEY, HOME_SKY_TIME_STORAGE_KEY, PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_STORAGE_KEY } from '../constants/settingsStorageKeys'
+import { PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_STORAGE_KEY } from '../constants/settingsStorageKeys'
 import { runAppViewTransition, type AppViewTransitionDirection } from '../utils/viewTransitions.ts'
 import { normalizeAppView, type SessionTrackSortState, type UISessionSnapshot } from '../utils/sessionState'
-import type { SignalShareTarget } from '../utils/signalShare'
-import {
-  DEFAULT_HOME_LAYOUT_PREFERENCE,
-  DEFAULT_HOME_SKY_TIME_PREFERENCE,
-  moveHomeModule,
-  normalizeHomeLayoutPreference,
-  normalizeHomeSkyTimePreference,
-  setHomeSkyTimeModePreference,
-  setHomeModuleVisible,
-  type HomeLayoutPreference,
-  type HomeModuleId,
-  type HomeSkyTimeMode,
-  type HomeSkyTimePreference
-} from '../utils/homePreferences'
 
-export type AppView = 'home' | 'library' | 'stats' | 'graph' | 'eq' | 'settings' | 'playlist'
+export type AppView = 'library' | 'stats' | 'graph' | 'eq' | 'settings' | 'playlist'
 export type WaveformTimeDisplayMode = MiniPlayerTimeDisplayMode
-export type HomeGreetingTextMode = 'messages' | 'clock' | 'binary-clock' | 'off'
 export type JumpToPlayingDestination = 'smart-source' | 'library-tracks' | 'album' | 'artist' | 'queue'
 export type TransportInfoLineMode = 'output' | 'album' | 'hidden'
-export const DEFAULT_ANALYZER_HEIGHT_PX = 196
-export const MIN_ANALYZER_HEIGHT_PX = 144
-export const MAX_ANALYZER_HEIGHT_PX = 320
-export const ANALYZER_HEIGHT_STORAGE_KEY = 'astra-analyzer-height-px'
-export const ANALYZER_RACK_VISIBILITY_STORAGE_KEY = 'astra-show-analyzer-rack'
 export const MIN_UI_SCALE_PERCENT = 80
 export const DEFAULT_UI_SCALE_PERCENT = 100
 export const MAX_UI_SCALE_PERCENT = 125
 export const UI_SCALE_STEP_PERCENT = 5
 export const UI_SCALE_STORAGE_KEY = 'astra-ui-scale-percent-v1'
-export const HOME_GREETING_TEXT_MODE_STORAGE_KEY = 'astra-home-greeting-text-mode-v1'
-export const DEFAULT_HOME_GREETING_TEXT_MODE: HomeGreetingTextMode = 'messages'
 export const DEFAULT_PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_ENABLED = true
 export const ACTIVITY_INDICATOR_EXPERIMENT_STORAGE_KEY = 'astra-experimental-activity-indicator-enabled-v1'
-export const CONTROLLER_SUPPORT_EXPERIMENT_STORAGE_KEY = 'astra-experimental-controller-support-enabled-v1'
 export const JUMP_TO_PLAYING_DESTINATION_STORAGE_KEY = 'astra-jump-to-playing-destination-v1'
 export const DEFAULT_JUMP_TO_PLAYING_DESTINATION: JumpToPlayingDestination = 'smart-source'
 export const DEFAULT_TRANSPORT_INFO_LINE_MODE: TransportInfoLineMode = 'output'
-// §14.1.4 — persisted preference: open the Zone Display layout at launch. The session-state
-// `isZoneDisplayActive` derives its initial value from this OR the `--zone` launch flag, and
-// "Library" clears the session flag without touching the persisted preference.
-export const OPEN_ZONE_DISPLAY_ON_LAUNCH_STORAGE_KEY = 'astra-open-zone-display-on-launch-v1'
-// Parallax is an experimental feature gated behind a master reveal toggle (in the Experimental
-// settings section). When on, a dedicated "Parallax" settings section appears in the sidebar.
-// `parallaxSetupComplete` tracks whether the guided first-run flow has been finished/dismissed,
-// so returning users land directly on the management view.
-export const PARALLAX_EXPERIMENT_ENABLED_STORAGE_KEY = 'astra-experimental-parallax-enabled-v1'
-export const PARALLAX_SETUP_COMPLETE_STORAGE_KEY = 'astra-parallax-setup-complete-v1'
-// §14.1.4 — friendly zone name for this speaker, shown on the Zone Display (now-playing footer +
-// idle dashboard heading). Renderer-local override; empty string means "fall back to the OS
-// hostname". Persisted here (not main) since it's a display-only label for this surface.
-export const PARALLAX_ZONE_NAME_STORAGE_KEY = 'astra-parallax-zone-name-v1'
 
-const APP_VIEW_MOTION_ORDER: AppView[] = ['home', 'library', 'stats', 'graph', 'eq', 'playlist', 'settings']
+const APP_VIEW_MOTION_ORDER: AppView[] = ['library', 'stats', 'graph', 'eq', 'playlist', 'settings']
 
 export function resolveAppViewTransitionDirection(
   sourceView: AppView | null | undefined,
@@ -234,17 +197,6 @@ function areTrackDragDropTargetsEqual(
 
 export const WAVEFORM_TIME_DISPLAY_MODE_STORAGE_KEY = 'astra-waveform-time-display-mode'
 
-export function normalizeAnalyzerHeightPx(value: unknown): number {
-  if (value == null) return DEFAULT_ANALYZER_HEIGHT_PX
-  if (typeof value === 'string' && value.trim().length === 0) return DEFAULT_ANALYZER_HEIGHT_PX
-
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) return DEFAULT_ANALYZER_HEIGHT_PX
-
-  const snapped = Math.round(numeric / 4) * 4
-  return Math.min(MAX_ANALYZER_HEIGHT_PX, Math.max(MIN_ANALYZER_HEIGHT_PX, snapped))
-}
-
 export function normalizeUIScalePercent(value: unknown): number {
   if (value == null) return DEFAULT_UI_SCALE_PERCENT
   if (typeof value === 'string' && value.trim().length === 0) return DEFAULT_UI_SCALE_PERCENT
@@ -263,12 +215,6 @@ export function getNextUIScalePercent(currentPercent: number, action: UIScaleSho
     ? UI_SCALE_STEP_PERCENT
     : -UI_SCALE_STEP_PERCENT
   return normalizeUIScalePercent(currentPercent + delta)
-}
-
-export function normalizeHomeGreetingTextMode(value: unknown): HomeGreetingTextMode {
-  return value === 'clock' || value === 'binary-clock' || value === 'off' || value === 'messages'
-    ? value
-    : DEFAULT_HOME_GREETING_TEXT_MODE
 }
 
 export function normalizeJumpToPlayingDestination(value: unknown): JumpToPlayingDestination {
@@ -300,38 +246,6 @@ function persistWaveformTimeDisplayModePreference(mode: WaveformTimeDisplayMode)
   }
 }
 
-function readAnalyzerHeightPreference(): number {
-  try {
-    return normalizeAnalyzerHeightPx(localStorage.getItem(ANALYZER_HEIGHT_STORAGE_KEY))
-  } catch {
-    return DEFAULT_ANALYZER_HEIGHT_PX
-  }
-}
-
-function persistAnalyzerHeightPreference(heightPx: number): void {
-  try {
-    localStorage.setItem(ANALYZER_HEIGHT_STORAGE_KEY, String(normalizeAnalyzerHeightPx(heightPx)))
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
-function readAnalyzerRackVisibilityPreference(): boolean {
-  try {
-    return localStorage.getItem(ANALYZER_RACK_VISIBILITY_STORAGE_KEY) !== '0'
-  } catch {
-    return true
-  }
-}
-
-function persistAnalyzerRackVisibilityPreference(visible: boolean): void {
-  try {
-    localStorage.setItem(ANALYZER_RACK_VISIBILITY_STORAGE_KEY, visible ? '1' : '0')
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
 function readUIScalePreference(): number {
   try {
     return normalizeUIScalePercent(localStorage.getItem(UI_SCALE_STORAGE_KEY))
@@ -343,22 +257,6 @@ function readUIScalePreference(): number {
 function persistUIScalePreference(percent: number): void {
   try {
     localStorage.setItem(UI_SCALE_STORAGE_KEY, String(normalizeUIScalePercent(percent)))
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
-function readHomeGreetingTextModePreference(): HomeGreetingTextMode {
-  try {
-    return normalizeHomeGreetingTextMode(localStorage.getItem(HOME_GREETING_TEXT_MODE_STORAGE_KEY))
-  } catch {
-    return DEFAULT_HOME_GREETING_TEXT_MODE
-  }
-}
-
-function persistHomeGreetingTextModePreference(mode: HomeGreetingTextMode): void {
-  try {
-    localStorage.setItem(HOME_GREETING_TEXT_MODE_STORAGE_KEY, normalizeHomeGreetingTextMode(mode))
   } catch {
     // Ignore storage failures and continue with in-memory preference.
   }
@@ -382,31 +280,6 @@ function persistPlaylistOverviewAdaptiveHeaderPreference(enabled: boolean): void
   }
 }
 
-function readJsonPreference(key: string): unknown {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
-  }
-}
-
-function persistJsonPreference(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // Ignore storage failures and retain the in-memory preference.
-  }
-}
-
-function readHomeSkyTimePreference(): HomeSkyTimePreference {
-  return normalizeHomeSkyTimePreference(readJsonPreference(HOME_SKY_TIME_STORAGE_KEY))
-}
-
-function readHomeLayoutPreference(): HomeLayoutPreference {
-  return normalizeHomeLayoutPreference(readJsonPreference(HOME_LAYOUT_STORAGE_KEY))
-}
-
 function readActivityIndicatorExperimentPreference(): boolean {
   try {
     return localStorage.getItem(ACTIVITY_INDICATOR_EXPERIMENT_STORAGE_KEY) === '1'
@@ -418,22 +291,6 @@ function readActivityIndicatorExperimentPreference(): boolean {
 function persistActivityIndicatorExperimentPreference(enabled: boolean): void {
   try {
     localStorage.setItem(ACTIVITY_INDICATOR_EXPERIMENT_STORAGE_KEY, enabled ? '1' : '0')
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
-function readControllerSupportExperimentPreference(): boolean {
-  try {
-    return localStorage.getItem(CONTROLLER_SUPPORT_EXPERIMENT_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function persistControllerSupportExperimentPreference(enabled: boolean): void {
-  try {
-    localStorage.setItem(CONTROLLER_SUPPORT_EXPERIMENT_STORAGE_KEY, enabled ? '1' : '0')
   } catch {
     // Ignore storage failures and continue with in-memory preference.
   }
@@ -471,101 +328,12 @@ function persistTransportInfoLineModePreference(mode: TransportInfoLineMode): vo
   }
 }
 
-function readOpenZoneDisplayOnLaunchPreference(): boolean {
-  try {
-    return localStorage.getItem(OPEN_ZONE_DISPLAY_ON_LAUNCH_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function persistOpenZoneDisplayOnLaunchPreference(enabled: boolean): void {
-  try {
-    localStorage.setItem(OPEN_ZONE_DISPLAY_ON_LAUNCH_STORAGE_KEY, enabled ? '1' : '0')
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
-function readParallaxExperimentEnabledPreference(): boolean {
-  try {
-    return localStorage.getItem(PARALLAX_EXPERIMENT_ENABLED_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function persistParallaxExperimentEnabledPreference(enabled: boolean): void {
-  try {
-    localStorage.setItem(PARALLAX_EXPERIMENT_ENABLED_STORAGE_KEY, enabled ? '1' : '0')
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
-function readParallaxSetupCompletePreference(): boolean {
-  try {
-    return localStorage.getItem(PARALLAX_SETUP_COMPLETE_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function persistParallaxSetupCompletePreference(complete: boolean): void {
-  try {
-    localStorage.setItem(PARALLAX_SETUP_COMPLETE_STORAGE_KEY, complete ? '1' : '0')
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
-function readParallaxZoneNamePreference(): string {
-  try {
-    return localStorage.getItem(PARALLAX_ZONE_NAME_STORAGE_KEY) ?? ''
-  } catch {
-    return ''
-  }
-}
-
-function persistParallaxZoneNamePreference(name: string): void {
-  try {
-    if (name) localStorage.setItem(PARALLAX_ZONE_NAME_STORAGE_KEY, name)
-    else localStorage.removeItem(PARALLAX_ZONE_NAME_STORAGE_KEY)
-  } catch {
-    // Ignore storage failures and continue with in-memory preference.
-  }
-}
-
-function readLaunchInZoneModeFlag(): boolean {
-  // §14.1.4 — `--zone` launch flag (forwarded by main as `electronAPI.parallax.launchInZoneMode`).
-  // Single-launch override; does NOT mutate the persisted preference.
-  try {
-    return window.electronAPI?.parallax?.launchInZoneMode === true
-  } catch {
-    return false
-  }
-}
-
 const initialWaveformTimeDisplayMode = readWaveformTimeDisplayModePreference()
-const initialAnalyzerHeightPx = readAnalyzerHeightPreference()
-const initialAnalyzerRackVisible = readAnalyzerRackVisibilityPreference()
 const initialUIScalePercent = readUIScalePreference()
-const initialHomeGreetingTextMode = readHomeGreetingTextModePreference()
 const initialPlaylistOverviewAdaptiveHeaderEnabled = readPlaylistOverviewAdaptiveHeaderPreference()
-const initialHomeSkyTimePreference = readHomeSkyTimePreference()
-const initialHomeLayoutPreference = readHomeLayoutPreference()
 const initialActivityIndicatorExperimentEnabled = readActivityIndicatorExperimentPreference()
-const initialControllerSupportEnabled = readControllerSupportExperimentPreference()
 const initialJumpToPlayingDestination = readJumpToPlayingDestinationPreference()
 const initialTransportInfoLineMode = readTransportInfoLineModePreference()
-const initialOpenZoneDisplayOnLaunch = readOpenZoneDisplayOnLaunchPreference()
-const initialParallaxExperimentEnabled = readParallaxExperimentEnabledPreference()
-const initialParallaxSetupComplete = readParallaxSetupCompletePreference()
-const initialParallaxZoneName = readParallaxZoneNamePreference()
-const initialZoneDisplayLaunchFlag = readLaunchInZoneModeFlag()
-// Session state: zone display is active at startup if the preference is on OR `--zone` was passed.
-// "Library" escape sets this back to false without touching the preference.
-const initialIsZoneDisplayActive = initialOpenZoneDisplayOnLaunch || initialZoneDisplayLaunchFlag
 const MAX_VIEW_HISTORY_ENTRIES = 50
 let nextLibraryTrackRevealRequestId = 0
 let nextPlaylistTrackRevealRequestId = 0
@@ -584,22 +352,10 @@ interface UIStore {
   showLyricsShelf: boolean
   lyricsShelfExpanded: boolean
   fullscreenLyricsVisible: boolean
-  isAnalyzerEditMode: boolean
-  isAnalyzerRackVisible: boolean
   isFullscreen: boolean
-  openZoneDisplayOnLaunch: boolean
-  parallaxExperimentEnabled: boolean
-  parallaxSetupComplete: boolean
-  parallaxZoneName: string
-  isZoneDisplayActive: boolean
-  analyzerHeightPx: number
   uiScalePercent: number
-  homeGreetingTextMode: HomeGreetingTextMode
   playlistOverviewAdaptiveHeaderEnabled: boolean
-  homeSkyTimePreference: HomeSkyTimePreference
-  homeLayoutPreference: HomeLayoutPreference
   activityIndicatorExperimentEnabled: boolean
-  controllerSupportEnabled: boolean
   jumpToPlayingDestination: JumpToPlayingDestination
   transportInfoLineMode: TransportInfoLineMode
   waveformTimeDisplayMode: WaveformTimeDisplayMode
@@ -614,7 +370,6 @@ interface UIStore {
   trackDragCommittedNavigation: TrackDragCommittedNavigation | null
   sidebarPlaylistCreateRequest: SidebarPlaylistCreateRequest | null
   collectionQueueMenu: CollectionQueueMenuRequest | null
-  signalShareTarget: SignalShareTarget | null
   setActiveView: (view: AppView) => void
   replaceActiveView: (view: AppView) => void
   commitTransientView: (origin: TrackDragOriginSnapshot) => void
@@ -629,37 +384,13 @@ interface UIStore {
   closeLyricsShelf: () => void
   setFullscreenLyricsVisible: (visible: boolean) => void
   toggleFullscreenLyricsVisible: () => void
-  openAnalyzerEditMode: () => void
-  closeAnalyzerEditMode: () => void
-  toggleAnalyzerEditMode: () => void
-  showAnalyzerRack: () => void
-  hideAnalyzerRack: () => void
-  toggleAnalyzerRack: () => void
   registerFullscreenEntryGuard: (guard: () => boolean) => () => void
   setFullscreen: (fs: boolean) => void
-  setOpenZoneDisplayOnLaunch: (enabled: boolean) => void
-  setParallaxExperimentEnabled: (enabled: boolean) => void
-  setParallaxSetupComplete: (complete: boolean) => void
-  setParallaxZoneName: (name: string) => void
-  exitZoneDisplayForSession: () => void
-  enterZoneDisplay: () => void
-  setAnalyzerHeightPx: (heightPx: number) => void
-  resetAnalyzerHeightPx: () => void
-  resetAnalyzerRackPreferences: () => void
   setUIScalePercent: (percent: number) => void
   resetUIScalePercent: () => void
-  setHomeGreetingTextMode: (mode: HomeGreetingTextMode) => void
-  resetHomeGreetingTextMode: () => void
   setPlaylistOverviewAdaptiveHeaderEnabled: (enabled: boolean) => void
   resetPlaylistOverviewAdaptiveHeaderEnabled: () => void
-  setHomeSkyTimeMode: (mode: HomeSkyTimeMode, now?: Date) => void
-  setHomeSkyFixedMinutes: (minutes: number) => void
-  resetHomeSkyTimePreference: () => void
-  setHomeModuleVisible: (moduleId: HomeModuleId, visible: boolean) => void
-  moveHomeModule: (moduleId: HomeModuleId, targetIndex: number) => void
-  resetHomeLayoutPreference: () => void
   setActivityIndicatorExperimentEnabled: (enabled: boolean) => void
-  setControllerSupportEnabled: (enabled: boolean) => void
   setJumpToPlayingDestination: (destination: JumpToPlayingDestination) => void
   resetJumpToPlayingDestination: () => void
   setTransportInfoLineMode: (mode: TransportInfoLineMode) => void
@@ -697,14 +428,12 @@ interface UIStore {
   clearSidebarPlaylistCreateRequest: () => void
   openCollectionQueueMenu: (request: CollectionQueueMenuRequest) => void
   closeCollectionQueueMenu: () => void
-  openSignalShare: (target: SignalShareTarget) => void
-  closeSignalShare: () => void
   getSessionSnapshot: () => UISessionSnapshot
   restoreSession: (snapshot: UISessionSnapshot) => void
 }
 
 export const useUIStore = create<UIStore>((set, get) => ({
-  activeView: 'home',
+  activeView: 'library',
   viewBackHistory: [],
   viewForwardHistory: [],
   showQueue: false,
@@ -713,22 +442,10 @@ export const useUIStore = create<UIStore>((set, get) => ({
   showLyricsShelf: false,
   lyricsShelfExpanded: false,
   fullscreenLyricsVisible: false,
-  isAnalyzerEditMode: false,
-  isAnalyzerRackVisible: initialAnalyzerRackVisible,
   isFullscreen: false,
-  openZoneDisplayOnLaunch: initialOpenZoneDisplayOnLaunch,
-  parallaxExperimentEnabled: initialParallaxExperimentEnabled,
-  parallaxSetupComplete: initialParallaxSetupComplete,
-  parallaxZoneName: initialParallaxZoneName,
-  isZoneDisplayActive: initialIsZoneDisplayActive,
-  analyzerHeightPx: initialAnalyzerHeightPx,
   uiScalePercent: initialUIScalePercent,
-  homeGreetingTextMode: initialHomeGreetingTextMode,
   playlistOverviewAdaptiveHeaderEnabled: initialPlaylistOverviewAdaptiveHeaderEnabled,
-  homeSkyTimePreference: initialHomeSkyTimePreference,
-  homeLayoutPreference: initialHomeLayoutPreference,
   activityIndicatorExperimentEnabled: initialActivityIndicatorExperimentEnabled,
-  controllerSupportEnabled: initialControllerSupportEnabled,
   jumpToPlayingDestination: initialJumpToPlayingDestination,
   transportInfoLineMode: initialTransportInfoLineMode,
   waveformTimeDisplayMode: initialWaveformTimeDisplayMode,
@@ -743,7 +460,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
   trackDragCommittedNavigation: null,
   sidebarPlaylistCreateRequest: null,
   collectionQueueMenu: null,
-  signalShareTarget: null,
   setActiveView: (view) => {
     const sourceView = pendingActiveView ?? get().activeView
     if (sourceView === view) return
@@ -868,28 +584,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
   toggleFullscreenLyricsVisible: () => set((state) => ({
     fullscreenLyricsVisible: !state.fullscreenLyricsVisible
   })),
-  openAnalyzerEditMode: () => set({ isAnalyzerEditMode: true }),
-  closeAnalyzerEditMode: () => set({ isAnalyzerEditMode: false }),
-  toggleAnalyzerEditMode: () => set((s) => ({ isAnalyzerEditMode: !s.isAnalyzerEditMode })),
-  showAnalyzerRack: () => {
-    persistAnalyzerRackVisibilityPreference(true)
-    set({ isAnalyzerRackVisible: true })
-  },
-  hideAnalyzerRack: () => {
-    persistAnalyzerRackVisibilityPreference(false)
-    set({
-      isAnalyzerRackVisible: false,
-      isAnalyzerEditMode: false,
-    })
-  },
-  toggleAnalyzerRack: () => set((s) => {
-    const nextVisible = !s.isAnalyzerRackVisible
-    persistAnalyzerRackVisibilityPreference(nextVisible)
-    return {
-      isAnalyzerRackVisible: nextVisible,
-      isAnalyzerEditMode: nextVisible ? s.isAnalyzerEditMode : false,
-    }
-  }),
   registerFullscreenEntryGuard: (guard) => {
     fullscreenEntryGuards.add(guard)
     return () => { fullscreenEntryGuards.delete(guard) }
@@ -908,46 +602,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
 
     useMetadataEditorStore.getState().closePanel()
     useLyricsEditorStore.getState().closePanel()
-    set({ isAnalyzerEditMode: false, isFullscreen: true })
-  },
-  setOpenZoneDisplayOnLaunch: (enabled) => {
-    persistOpenZoneDisplayOnLaunchPreference(enabled)
-    set({ openZoneDisplayOnLaunch: enabled })
-  },
-  setParallaxExperimentEnabled: (enabled) => {
-    const normalized = Boolean(enabled)
-    persistParallaxExperimentEnabledPreference(normalized)
-    set({ parallaxExperimentEnabled: normalized })
-  },
-  setParallaxSetupComplete: (complete) => {
-    const normalized = Boolean(complete)
-    persistParallaxSetupCompletePreference(normalized)
-    set({ parallaxSetupComplete: normalized })
-  },
-  setParallaxZoneName: (name) => {
-    const normalized = typeof name === 'string' ? name.trim().slice(0, 60) : ''
-    persistParallaxZoneNamePreference(normalized)
-    set({ parallaxZoneName: normalized })
-  },
-  exitZoneDisplayForSession: () => set({ isZoneDisplayActive: false }),
-  enterZoneDisplay: () => set({ isZoneDisplayActive: true }),
-  setAnalyzerHeightPx: (heightPx) => {
-    const nextHeightPx = normalizeAnalyzerHeightPx(heightPx)
-    persistAnalyzerHeightPreference(nextHeightPx)
-    set({ analyzerHeightPx: nextHeightPx })
-  },
-  resetAnalyzerHeightPx: () => {
-    persistAnalyzerHeightPreference(DEFAULT_ANALYZER_HEIGHT_PX)
-    set({ analyzerHeightPx: DEFAULT_ANALYZER_HEIGHT_PX })
-  },
-  resetAnalyzerRackPreferences: () => {
-    persistAnalyzerRackVisibilityPreference(true)
-    persistAnalyzerHeightPreference(DEFAULT_ANALYZER_HEIGHT_PX)
-    set({
-      isAnalyzerRackVisible: true,
-      isAnalyzerEditMode: false,
-      analyzerHeightPx: DEFAULT_ANALYZER_HEIGHT_PX,
-    })
+    set({isFullscreen: true })
   },
   setUIScalePercent: (percent) => {
     const nextScalePercent = normalizeUIScalePercent(percent)
@@ -958,15 +613,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
     persistUIScalePreference(DEFAULT_UI_SCALE_PERCENT)
     set({ uiScalePercent: DEFAULT_UI_SCALE_PERCENT })
   },
-  setHomeGreetingTextMode: (mode) => {
-    const nextMode = normalizeHomeGreetingTextMode(mode)
-    persistHomeGreetingTextModePreference(nextMode)
-    set({ homeGreetingTextMode: nextMode })
-  },
-  resetHomeGreetingTextMode: () => {
-    persistHomeGreetingTextModePreference(DEFAULT_HOME_GREETING_TEXT_MODE)
-    set({ homeGreetingTextMode: DEFAULT_HOME_GREETING_TEXT_MODE })
-  },
   setPlaylistOverviewAdaptiveHeaderEnabled: (enabled) => {
     const normalized = Boolean(enabled)
     persistPlaylistOverviewAdaptiveHeaderPreference(normalized)
@@ -976,48 +622,10 @@ export const useUIStore = create<UIStore>((set, get) => ({
     persistPlaylistOverviewAdaptiveHeaderPreference(DEFAULT_PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_ENABLED)
     set({ playlistOverviewAdaptiveHeaderEnabled: DEFAULT_PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_ENABLED })
   },
-  setHomeSkyTimeMode: (mode, now = new Date()) => set((state) => {
-    const nextPreference = setHomeSkyTimeModePreference(state.homeSkyTimePreference, mode, now)
-    persistJsonPreference(HOME_SKY_TIME_STORAGE_KEY, nextPreference)
-    return { homeSkyTimePreference: nextPreference }
-  }),
-  setHomeSkyFixedMinutes: (minutes) => set((state) => {
-    const nextPreference = normalizeHomeSkyTimePreference({
-      mode: state.homeSkyTimePreference.mode,
-      fixedMinutes: minutes
-    })
-    persistJsonPreference(HOME_SKY_TIME_STORAGE_KEY, nextPreference)
-    return { homeSkyTimePreference: nextPreference }
-  }),
-  resetHomeSkyTimePreference: () => {
-    const nextPreference = { ...DEFAULT_HOME_SKY_TIME_PREFERENCE }
-    persistJsonPreference(HOME_SKY_TIME_STORAGE_KEY, nextPreference)
-    set({ homeSkyTimePreference: nextPreference })
-  },
-  setHomeModuleVisible: (moduleId, visible) => set((state) => {
-    const nextPreference = setHomeModuleVisible(state.homeLayoutPreference, moduleId, visible)
-    persistJsonPreference(HOME_LAYOUT_STORAGE_KEY, nextPreference)
-    return { homeLayoutPreference: nextPreference }
-  }),
-  moveHomeModule: (moduleId, targetIndex) => set((state) => {
-    const nextPreference = moveHomeModule(state.homeLayoutPreference, moduleId, targetIndex)
-    persistJsonPreference(HOME_LAYOUT_STORAGE_KEY, nextPreference)
-    return { homeLayoutPreference: nextPreference }
-  }),
-  resetHomeLayoutPreference: () => {
-    const nextPreference = normalizeHomeLayoutPreference(DEFAULT_HOME_LAYOUT_PREFERENCE)
-    persistJsonPreference(HOME_LAYOUT_STORAGE_KEY, nextPreference)
-    set({ homeLayoutPreference: nextPreference })
-  },
   setActivityIndicatorExperimentEnabled: (enabled) => {
     const normalized = Boolean(enabled)
     persistActivityIndicatorExperimentPreference(normalized)
     set({ activityIndicatorExperimentEnabled: normalized })
-  },
-  setControllerSupportEnabled: (enabled) => {
-    const normalized = Boolean(enabled)
-    persistControllerSupportExperimentPreference(normalized)
-    set({ controllerSupportEnabled: normalized })
   },
   setJumpToPlayingDestination: (destination) => {
     const normalized = normalizeJumpToPlayingDestination(destination)
@@ -1180,14 +788,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
     }
   }),
   closeCollectionQueueMenu: () => set({ collectionQueueMenu: null }),
-  openSignalShare: (target) => set({
-    signalShareTarget: {
-      artist: String(target.artist ?? ''),
-      title: String(target.title ?? ''),
-      duration: Number(target.duration)
-    }
-  }),
-  closeSignalShare: () => set({ signalShareTarget: null }),
   getSessionSnapshot: () => {
     const state = get()
     return {
@@ -1218,7 +818,6 @@ export const useUIStore = create<UIStore>((set, get) => ({
       pendingSettingsSection: null,
       playlistNavigationRestoreRequest: null,
       collectionQueueMenu: null,
-      signalShareTarget: null,
       sidebarPlaylistCreateRequest: null,
       trackDrag: null,
       trackDragCommittedNavigation: null

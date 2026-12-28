@@ -48,7 +48,7 @@ function loadRemoteStreamProcessor(): WorkletProcessorConstructor {
     }
   }
 
-  const source = readFileSync(new URL('../public/oscilloscope-worklet.js', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../public/audio-worklet.js', import.meta.url), 'utf8')
   runInNewContext(source, {
     AudioWorkletProcessor: TestAudioWorkletProcessor,
     registerProcessor: (name: string, processor: WorkletProcessorConstructor) => processors.set(name, processor),

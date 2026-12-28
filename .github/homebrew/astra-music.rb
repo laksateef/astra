@@ -5,7 +5,7 @@ cask "astra-music" do
   url "https://github.com/Boof2015/astra/releases/download/v#{version}-beta/Astra-#{version}-beta-Mac-arm64.dmg",
       verified: "github.com/Boof2015/astra/"
   name "Astra"
-  desc "Music player with gapless playback, parametric EQ, and real-time DSP visualizers"
+  desc "Music player with gapless playback, parametric EQ, and spatial audio"
   homepage "https://astramusic.dev/"
 
   livecheck do

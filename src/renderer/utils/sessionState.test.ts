@@ -204,7 +204,7 @@ test('session snapshot normalization tolerates corrupt fields and strips artwork
 
   assert.ok(snapshot)
   assert.equal(snapshot.savedAt, 0)
-  assert.equal(snapshot.ui?.activeView, 'home')
+  assert.equal(snapshot.ui?.activeView, 'library')
   assert.equal(snapshot.ui?.fullscreenLyricsVisible, false)
   assert.deepEqual(snapshot.library?.selectedSourceFilters, ['local'])
   assert.equal(snapshot.library?.selectedGenre, 'Electronic')

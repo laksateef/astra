@@ -30,5 +30,10 @@ yarn-error.log*
 # notes
 .local-plans/
 Untitled-1.md
-PARALLAX_HANDOFF.md
 share
+
+# Tauri prototype
+tauri/dist/
+tauri/src-tauri/target/
+/rust/target/
+tauri/src-tauri/gen/

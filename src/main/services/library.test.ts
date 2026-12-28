@@ -7,11 +7,9 @@ import { pathToFileURL } from 'url'
 import { createRequire } from 'module'
 import * as library from './library.ts'
 import { resolveAlbumFixtureTracks, type ResolveAlbumFixtureTrack } from '../../shared/library/__fixtures__/resolveAlbums.ts'
-import type { StatsTransferTrackTuple } from '../../shared/stats/statsTransfer.ts'
 import {
   createDefaultDynamicPlaylistRules,
   normalizeDynamicPlaylistRules,
-  serializeDynamicPlaylistRules,
   type DynamicPlaylistRulesV2,
   type DynamicPlaylistCondition,
   type DynamicPlaylistRulesV1,
@@ -275,90 +273,6 @@ async function setupLegacyPlaycountLibrary(t: test.TestContext): Promise<string>
 
   return dir
 }
-
-test('Home dashboard defaults to 30 releases with stable ordering, bounds, and exclusions', async (t) => {
-  const userDataDir = await setupEmptyLibrary(t)
-  const day = 24 * 60 * 60 * 1000
-  const now = Date.now()
-  const albumName = (index: number) => `Home Album ${String(index).padStart(2, '0')}`
-  withDirectLibraryDb(userDataDir, (directDb) => {
-    const insert = directDb.prepare(`
-      INSERT INTO tracks (
-        path, title, artist, album, duration, format, added_at, modified_at,
-        play_count, last_played_at, is_available
-      ) VALUES (?, ?, 'Home Artist', ?, 180, 'flac', ?, ?, 1, ?, ?)
-    `)
-    for (let index = 0; index <= 80; index += 1) {
-      insert.run(
-        `/home/track-${index}.flac`, `Home Track ${index}`, albumName(index),
-        now - (200 + index) * day, now, now - (120 + index) * day,
-        index === 80 ? 0 : 1
-      )
-    }
-  })
-
-  const defaultDashboard = library.getHomeDashboard()
-  const expectedRecentAlbums = Array.from({ length: 30 }, (_, index) => albumName(index))
-  assert.deepEqual(defaultDashboard.recent_releases.map((entry) => entry.album), expectedRecentAlbums)
-  assert.deepEqual(defaultDashboard.newly_added_releases.map((entry) => entry.album), expectedRecentAlbums)
-  assert.equal(defaultDashboard.rediscover_releases.length, 30)
-
-  const excludedRelease = defaultDashboard.rediscover_releases[0]!
-  const query = { excludedReleaseIdentityKeys: [excludedRelease.identity_key] }
-  const dashboard = library.getHomeDashboard(query)
-  assert.deepEqual(library.getHomeDashboard(query), dashboard)
-  assert.equal(dashboard.rediscover_releases.length, 30)
-  const recentKeys = new Set(dashboard.recent_releases.map((entry) => entry.identity_key))
-  for (const row of [dashboard.recent_releases, dashboard.rediscover_releases, dashboard.newly_added_releases]) {
-    assert.equal(new Set(row.map((entry) => entry.identity_key)).size, 30)
-    assert.ok(row.every((entry) => entry.available_track_count > 0 && entry.album !== albumName(80)))
-  }
-  assert.ok(dashboard.rediscover_releases.every((entry) => (
-    !recentKeys.has(entry.identity_key) && entry.identity_key !== excludedRelease.identity_key
-  )))
-  assert.deepEqual(library.getHomeDashboard({
-    ...query, jumpBackInReleaseLimit: 100, rediscoverLimit: 100, newlyAddedLimit: 100
-  }), dashboard)
-  assert.deepEqual(library.getHomeDashboard({
-    ...query, jumpBackInReleaseLimit: NaN, rediscoverLimit: Infinity, newlyAddedLimit: NaN
-  }), dashboard)
-  const smaller = library.getHomeDashboard({
-    jumpBackInReleaseLimit: 6.9, rediscoverLimit: 12.9, newlyAddedLimit: 12.9
-  })
-  assert.equal(smaller.recent_releases.length, 30)
-  assert.equal(smaller.rediscover_releases.length, 12)
-  assert.equal(smaller.newly_added_releases.length, 12)
-  assert.ok(smaller.rediscover_releases.every((entry) => !expectedRecentAlbums.slice(0, 6).includes(entry.album)))
-  const minimums = library.getHomeDashboard({
-    jumpBackInReleaseLimit: -1, rediscoverLimit: -1, newlyAddedLimit: -1
-  })
-  assert.equal(minimums.rediscover_releases.length, 8)
-  assert.equal(minimums.newly_added_releases.length, 8)
-})
-
-test('Home dashboard leaves empty and smaller eligible collections short', async (t) => {
-  const userDataDir = await setupEmptyLibrary(t)
-  const empty = library.getHomeDashboard()
-  assert.deepEqual(empty.recent_releases, [])
-  assert.deepEqual(empty.rediscover_releases, [])
-  assert.deepEqual(empty.newly_added_releases, [])
-
-  withDirectLibraryDb(userDataDir, (directDb) => {
-    const insert = directDb.prepare(`
-      INSERT INTO tracks (
-        path, title, artist, album, duration, format, added_at, modified_at,
-        play_count, last_played_at, is_available
-      ) VALUES (?, 'Home Track', 'Home Artist', ?, 180, 'flac', 1, 1, ?, ?, ?)
-    `)
-    insert.run('/home/recent.flac', 'Recent', 1, 2, 1)
-    insert.run('/home/unplayed.flac', 'Unplayed', 0, null, 1)
-    insert.run('/home/unavailable.flac', 'Unavailable', 0, null, 0)
-  })
-  const dashboard = library.getHomeDashboard()
-  assert.deepEqual(dashboard.recent_releases.map((entry) => entry.album), ['Recent'])
-  assert.deepEqual(dashboard.rediscover_releases.map((entry) => entry.album), ['Unplayed'])
-  assert.deepEqual(new Set(dashboard.newly_added_releases.map((entry) => entry.album)), new Set(['Recent', 'Unplayed']))
-})
 
 test('playcount migration adds fresh aggregate fields without backfilling recent history', async (t) => {
   await setupLegacyPlaycountLibrary(t)
@@ -1705,8 +1619,6 @@ test('subsonic sync helpers import starred tracks and server playlists', async (
   const playlist = library.getPlaylists().find((entry) => entry.name === 'Server Mix')
   assert.ok(playlist)
   assert.equal(playlist.track_count, 3)
-  assert.equal(library.getCompanionApiPlaylistTarget(playlist.id)?.remote_source_id, source.id)
-  assert.equal(library.isCompanionApiPlaylistWritable(playlist.id), false)
   assert.deepEqual(library.getPlaylistTracks(playlist.id).map((track) => track.path), [firstPath, secondPath, firstPath])
 
   const updatedSummary = await library.syncSubsonicRemotePlaylists(source.id, [
@@ -1729,56 +1641,6 @@ test('subsonic sync helpers import starred tracks and server playlists', async (
   const removedSummary = await library.syncSubsonicRemotePlaylists(source.id, [], { persist: false })
   assert.deepEqual(removedSummary, { created: 0, updated: 0, removed: 1 })
   assert.equal(library.getPlaylists().some((entry) => entry.id === playlist.id), false)
-})
-
-test('desktop-mobile playlist replacement preserves repeated synced occurrences', async (t) => {
-  await setupSeededLibrary(t)
-  const track = library.getAllTracks()[0]
-  assert.ok(track)
-
-  const result = library.replaceSyncedPlaylist({
-    syncUid: 'duplicate-sync-playlist',
-    name: 'Synced Repeats',
-    kind: 'normal',
-    dynamicRules: null,
-    createdAt: 1_000,
-    updatedAt: 2_000,
-    entries: [0, 1].map((position) => ({
-      title: track.title,
-      artist: track.artist,
-      album: track.album,
-      durationSeconds: track.duration,
-      position,
-      addedAt: 1_000 + position,
-      sourcePath: track.path
-    }))
-  }, library.createTrackMetadataMatcher())
-
-  assert.deepEqual(result, { status: 'created', entriesMatched: 2, entriesFallback: 0 })
-  const synced = library.getSyncPlaylistsState().playlists.find((playlist) => playlist.syncUid === 'duplicate-sync-playlist')
-  assert.ok(synced)
-  assert.deepEqual(synced.entries?.map((entry) => entry.sourcePath), [track.path, track.path])
-  assert.deepEqual(synced.entries?.map((entry) => entry.position), [0, 1])
-})
-
-test('companion API writes accept only locally owned normal playlists', async (t) => {
-  await setupSeededLibrary(t)
-  const trackPaths = library.getAllTracks().slice(0, 2).map((track) => track.path)
-  assert.equal(trackPaths.length, 2)
-
-  const normal = await library.createPlaylist('Companion Normal')
-  await library.addToPlaylist(normal.id, trackPaths)
-  assert.equal(library.isCompanionApiPlaylistWritable(normal.id), true)
-  assert.equal(await library.moveCompanionApiPlaylistTrack(normal.id, trackPaths[1], 0), true)
-  assert.deepEqual(library.getPlaylistTracks(normal.id).map((track) => track.path), [trackPaths[1], trackPaths[0]])
-
-  const dynamic = await library.createDynamicPlaylist(
-    'Companion Dynamic',
-    createDefaultDynamicPlaylistRules()
-  )
-  assert.equal(library.getCompanionApiPlaylistTarget(dynamic.id)?.kind, 'dynamic')
-  assert.equal(library.isCompanionApiPlaylistWritable(dynamic.id), false)
-  assert.equal(await library.moveCompanionApiPlaylistTrack(dynamic.id, trackPaths[0], 0), false)
 })
 
 test('local scans and subfolder counts ignore AppleDouble audio sidecars', async (t) => {
@@ -3952,8 +3814,6 @@ test('mergeLocalDuplicateTracks preserves duplicate user data on the explicit Ke
     directDb.prepare("INSERT INTO track_loudness (track_path, loudness_lufs, method, analyzed_at) VALUES (?, -14, 'ebur128', 1)").run(removedPath)
     directDb.prepare('INSERT INTO recently_played (track_path, played_at) VALUES (?, 1000)').run(removedPath)
     const removedTrack = directDb.prepare('SELECT id FROM tracks WHERE path = ?').get(removedPath) as { id: number }
-    directDb.prepare('INSERT INTO home_playback_sources (source_key, source_json, track_id, last_played_at) VALUES (?, ?, ?, ?)')
-      .run(`track:${removedTrack.id}`, JSON.stringify({ type: 'track', trackPath: removedPath }), removedTrack.id, 2000)
     directDb.prepare(`
       INSERT INTO listening_sessions (
         generation, session_key, track_id, track_path, title, artist, album,
@@ -3967,7 +3827,6 @@ test('mergeLocalDuplicateTracks preserves duplicate user data on the explicit Ke
   await library.addToPlaylist(playlist.id, [removedPath, keepPath])
 
   assert.deepEqual(await library.mergeLocalDuplicateTracks(keepPath, [removedPath]), [removedPath])
-  assert.deepEqual(library.getHomeDashboard().recent_sources.map((entry) => entry.source), [{ type: 'track', trackPath: keepPath }])
   assert.deepEqual(getStoredTrackPaths(userDataDir), [keepPath])
   const merged = withDirectLibraryDb(userDataDir, (directDb) => ({
     track: directDb.prepare('SELECT id, play_count, last_played_at, added_at FROM tracks WHERE path = ?').get(keepPath) as {
@@ -4279,59 +4138,6 @@ async function seedListeningSession(
   })
 }
 
-test('stats transfer round trips into the same library without changing anything', async (t) => {
-  await setupSeededLibrary(t)
-
-  await library.setTrackRatingForPaths(['subsonic://1/teen-1'], 4.5)
-  await library.addFavoritePaths(['subsonic://1/split-a'])
-  const generation = library.getListeningHistoryStatus().generation
-  await seedListeningSession(generation, {
-    sessionKey: 'round-trip',
-    trackPath: 'subsonic://1/teen-1',
-    startedAt: 1_700_000_000_000,
-    listenedSeconds: 60
-  })
-
-  const before = {
-    playCount: library.getTrackByPath('subsonic://1/teen-1')?.play_count,
-    lastPlayedAt: library.getTrackByPath('subsonic://1/teen-1')?.last_played_at,
-    ratings: library.getTrackRatingEntries(),
-    favorites: library.getFavorites().map((track) => track.path),
-    dashboard: library.getListeningStatsDashboard({
-      range: 'all',
-      rankingMetric: 'plays',
-      artistBrowseMode: 'canonical',
-      now: 1_700_000_100_000
-    })
-  }
-
-  const bundle = library.exportListeningStatsTransfer({ includeHistory: true })
-  const result = await library.applyListeningStatsTransfer({
-    counts: bundle.counts.encoded,
-    history: bundle.history?.encoded
-  })
-
-  assert.equal(result.countsApplied, true)
-  assert.equal(result.historyApplied, true)
-  assert.equal(result.playCountsUpdated, 0, 'a same-library import should change no play counts')
-  assert.equal(result.sessionsInserted, 0)
-  assert.equal(result.sessionsMerged, 1)
-
-  assert.equal(library.getTrackByPath('subsonic://1/teen-1')?.play_count, before.playCount)
-  assert.equal(library.getTrackByPath('subsonic://1/teen-1')?.last_played_at, before.lastPlayedAt)
-  assert.deepEqual(library.getTrackRatingEntries(), before.ratings)
-  assert.deepEqual(library.getFavorites().map((track) => track.path), before.favorites)
-
-  const after = library.getListeningStatsDashboard({
-    range: 'all',
-    rankingMetric: 'plays',
-    artistBrowseMode: 'canonical',
-    now: 1_700_000_100_000
-  })
-  assert.equal(after.summary.listenedSeconds, before.dashboard.summary.listenedSeconds)
-  assert.equal(after.summary.qualifiedPlays, before.dashboard.summary.qualifiedPlays)
-})
-
 test('play counts from another install add to the local count', async (t) => {
   await setupSeededLibrary(t)
 
@@ -4427,12 +4233,6 @@ test('a local play after an import adds to the imported total', async (t) => {
     listenedSeconds: 60
   })
   assert.equal(library.getTrackByPath('subsonic://1/teen-1')?.play_count, 11)
-
-  // Re-exporting now carries both origins, so the other machine can take our play back.
-  const bundle = library.exportListeningStatsTransfer()
-  const payload = JSON.parse(bundle.counts.encoded) as { origins: string[] }
-  assert.equal(payload.origins.length, 2)
-  assert.ok(payload.origins.includes('remote-install'))
 })
 
 test('imported ratings apply only when newer than the local rating', async (t) => {
@@ -4464,11 +4264,10 @@ test('imported ratings apply only when newer than the local rating', async (t) =
 })
 
 test('imported favorites union with the earliest added_at and clear stale tombstones', async (t) => {
-  await setupSeededLibrary(t)
+  const dir = await setupSeededLibrary(t)
 
   await library.addFavoritePaths(['subsonic://1/split-a'])
-  // Unfavoriting writes a sync tombstone. Re-importing the favorite must clear it, or the
-  // next LAN sync would replay the tombstone and delete it again.
+  // Unfavoriting writes a sync tombstone. Re-importing the favorite must clear it.
   await library.removeFavorite('subsonic://1/split-a')
 
   const encoded = JSON.stringify({
@@ -4485,7 +4284,9 @@ test('imported favorites union with the earliest added_at and clear stale tombst
   assert.deepEqual(library.getFavorites().map((track) => track.path), ['subsonic://1/split-a'])
   assert.equal(result.favoritesAdded, 1)
   assert.equal(result.favoriteTombstonesCleared, 1)
-  assert.equal(library.getSyncFavoritesState().tombstones.length, 0)
+  const directDb = new TestSqliteDatabase(join(dir, 'library.db'))
+  t.after(() => directDb.close())
+  assert.deepEqual(directDb.prepare('SELECT COUNT(*) AS count FROM favorite_tombstones').get(), { count: 0 })
 
   // A second import keeps the earliest added_at rather than overwriting it.
   const laterEncoded = JSON.stringify({
@@ -4497,8 +4298,7 @@ test('imported favorites union with the earliest added_at and clear stale tombst
     favorites: [[0, 9_000_000]]
   })
   await library.applyListeningStatsTransfer({ counts: laterEncoded })
-  const favorite = library.getSyncFavoritesState().favorites[0]
-  assert.equal(favorite.addedAt, 1000)
+  assert.deepEqual(directDb.prepare('SELECT added_at FROM favorites').all(), [{ added_at: 1000 }])
 })
 
 test('imported history lands under the local generation without touching play counts', async (t) => {
@@ -4674,97 +4474,6 @@ test('the history baseline moves back to cover imported listens', async (t) => {
   assert.equal(library.getListeningHistoryStatus().startedAt, 1_500_000_000_000)
 })
 
-test('history export honours the session budget and carries only surviving segments', async (t) => {
-  await setupSeededLibrary(t)
-
-  const generation = library.getListeningHistoryStatus().generation
-  for (let index = 0; index < 5; index += 1) {
-    await seedListeningSession(generation, {
-      sessionKey: `budget-${index}`,
-      trackPath: 'subsonic://1/teen-1',
-      startedAt: 1_600_000_000_000 + index * 600_000,
-      listenedSeconds: 60
-    })
-  }
-
-  const bundle = library.exportListeningStatsTransfer({ includeHistory: true, maxSessions: 2 })
-  assert.ok(bundle.history)
-  assert.equal(bundle.history?.sessionCount, 2)
-  assert.equal(bundle.history?.sessionsTotal, 5)
-  assert.equal(bundle.history?.truncated, true)
-  assert.equal(bundle.history?.segmentCount, 2)
-
-  const payload = JSON.parse(bundle.history?.encoded ?? '{}') as {
-    sessions: Array<[number, string]>
-    segments: unknown[]
-  }
-  // Newest first: budget-4 and budget-3.
-  assert.deepEqual(payload.sessions.map((session) => session[1]).sort(), ['budget-3', 'budget-4'])
-  assert.equal(payload.segments.length, 2)
-})
-
-test('ratings and favorites for tracks missing from the library still export and re-import', async (t) => {
-  const dir = await setupSeededLibrary(t)
-
-  // Ratings and favorites deliberately outlive their track rows across a remote resync.
-  const directDb = new TestSqliteDatabase(join(dir, 'library.db'))
-  try {
-    directDb.prepare('INSERT INTO track_ratings (track_path, rating, updated_at) VALUES (?, ?, ?)')
-      .run('subsonic://1/vanished', 3.5, 1000)
-    directDb.prepare('INSERT INTO favorites (track_path, added_at) VALUES (?, ?)')
-      .run('subsonic://1/vanished', 2000)
-  } finally {
-    directDb.close()
-  }
-
-  const bundle = library.exportListeningStatsTransfer()
-  const payload = JSON.parse(bundle.counts.encoded) as {
-    tracks: StatsTransferTrackTuple[]
-    ratings: Array<[number, number, number]>
-  }
-
-  // The row has no track to borrow metadata from, so its only identity is the path digest.
-  // That is still worth carrying: if the track reappears on this machine later, the digest
-  // re-attaches it. On another machine it simply cannot match, which is correct.
-  const orphanIndex = payload.tracks.findIndex((tuple) => tuple[2] === '' && tuple[0] !== '')
-  assert.ok(orphanIndex >= 0, 'the orphaned rating should still be exported')
-  assert.deepEqual(payload.tracks[orphanIndex].slice(2), ['', '', '', ''])
-  assert.ok(payload.ratings.some((rating) => rating[0] === orphanIndex))
-  assert.equal(bundle.counts.encoded.includes('vanished'), false, 'the path itself must not leak')
-})
-
-test('a path digest re-attaches stats on the machine that produced them', async (t) => {
-  await setupSeededLibrary(t)
-
-  await library.setTrackRatingForPaths(['subsonic://1/teen-1'], 4)
-  const exported = JSON.parse(library.exportListeningStatsTransfer().counts.encoded) as {
-    tracks: StatsTransferTrackTuple[]
-    ratings: Array<[number, number, number]>
-  }
-  const ratedIndex = exported.ratings[0][0]
-  const [pathHash, pathFoldHash] = exported.tracks[ratedIndex]
-  assert.ok(pathHash, 'a track with a real path should export a digest')
-
-  await library.resetAllTrackRatings()
-  assert.equal(library.getTrackRatingEntries().length, 0)
-
-  // Metadata deliberately blanked: only the digest can resolve this row, which is the
-  // same-machine fast path a backup restore relies on.
-  const digestOnly = JSON.stringify({
-    v: 2,
-    tracks: [[pathHash, pathFoldHash, '', '', '', '']],
-    origins: ['this-machine'],
-    plays: [],
-    ratings: [[0, 4.5, 9_000_000]],
-    favorites: []
-  })
-  const result = await library.applyListeningStatsTransfer({ counts: digestOnly })
-
-  assert.equal(result.identitiesMatched, 1)
-  const ratings = new Map(library.getTrackRatingEntries().map((entry) => [entry.track_path, entry.rating]))
-  assert.equal(ratings.get('subsonic://1/teen-1'), 4.5)
-})
-
 test('a malformed payload is rejected before any write happens', async (t) => {
   await setupSeededLibrary(t)
 
@@ -4819,23 +4528,6 @@ test('the denormalized play count always equals the sum of its origin rows', asy
   } finally {
     directDb.close()
   }
-})
-
-test('stats transfer availability reports whether history exists', async (t) => {
-  await setupSeededLibrary(t)
-
-  assert.deepEqual(library.getListeningStatsTransferAvailability(), { hasHistory: false, sessionCount: 0 })
-  assert.equal(library.exportListeningStatsTransfer({ includeHistory: true }).history?.sessionCount, 0)
-
-  const generation = library.getListeningHistoryStatus().generation
-  await seedListeningSession(generation, {
-    sessionKey: 'availability',
-    trackPath: 'subsonic://1/teen-1',
-    startedAt: 1_600_000_000_000,
-    listenedSeconds: 60
-  })
-
-  assert.deepEqual(library.getListeningStatsTransferAvailability(), { hasHistory: true, sessionCount: 1 })
 })
 
 test('counts and history resolve independently despite sharing index numbers', async (t) => {
@@ -4952,26 +4644,6 @@ test('an unmatched cross-machine session stores a synthetic id, never a path dig
     assert.equal(row.track_path.includes('deadbeefdeadbeef'), false)
   } finally {
     directDb.close()
-  }
-})
-
-test('an exported settings payload contains no filesystem paths', async (t) => {
-  await setupSeededLibrary(t)
-
-  await library.setTrackRatingForPaths(['subsonic://1/teen-1'], 4)
-  await library.addFavoritePaths(['subsonic://1/split-a'])
-  const generation = library.getListeningHistoryStatus().generation
-  await seedListeningSession(generation, {
-    sessionKey: 'privacy',
-    trackPath: 'subsonic://1/teen-1',
-    startedAt: 1_600_000_000_000,
-    listenedSeconds: 60
-  })
-
-  const bundle = library.exportListeningStatsTransfer({ includeHistory: true })
-  for (const encoded of [bundle.counts.encoded, bundle.history?.encoded ?? '']) {
-    assert.equal(encoded.includes('subsonic://'), false, 'track paths must not be exported in the clear')
-    assert.equal(encoded.includes('/teen-1'), false)
   }
 })
 
@@ -5289,38 +4961,7 @@ test('an external listen can be recorded without counting as a play', async (t) 
   assert.equal(dashboard.summary.qualifiedPlays, 0, 'but it is not a play')
 })
 
-test('companion playlist pages use signed cursors, stable order, and no library paths', async (t) => {
-  await setupSeededLibrary(t)
-  const { CompanionApiLibrary } = await import('./companionApiLibrary.ts')
-  const { CompanionApiReferenceSigner } = await import('./companionApiRefs.ts')
-  const signer = new CompanionApiReferenceSigner(Buffer.alloc(32, 7))
-  const api = new CompanionApiLibrary({ getSigner: () => signer,
-    resolveArtworkByHash: async () => null, onLibraryEvent: () => {}, onRendererLibraryMutation: () => {} })
-  // Start at a marker to keep this independent of seed fixture playlists.
-  const marker = await library.createPlaylist('Marker')
-  const normal = await library.createPlaylist('Night drive')
-  await library.addToPlaylist(normal.id, library.getAllTracks().slice(0, 2).map((track) => track.path))
-  const dynamic = await library.createDynamicPlaylist('Fresh finds', createDefaultDynamicPlaylistRules())
-  const last = await library.createPlaylist('Quiet mornings')
-  const first = api.listPlaylists(signer.create('playlist', marker.id), 2)!
-  assert.deepEqual(first.items.map((item) => item.title), ['Night drive', 'Fresh finds'])
-  assert.equal(first.items[0].trackCount, 2)
-  assert.equal(first.items[1].trackCount, null)
-  assert.equal(first.items[1].kind, 'dynamic')
-  assert.equal(first.nextCursor, signer.create('playlist', dynamic.id))
-  assert.equal(JSON.stringify(first).includes('track_path'), false)
-  assert.equal(JSON.stringify(first).includes('/music/'), false)
-  // Removing the cursor's playlist does not invalidate the next page.
-  await library.deletePlaylist(dynamic.id)
-  const second = api.listPlaylists(first.nextCursor, 2)!
-  assert.deepEqual(second.items.map((item) => item.ref), [signer.create('playlist', last.id)])
-  assert.equal(second.nextCursor, null)
-  assert.equal(api.listPlaylists('forged', 2), null)
-  assert.equal(api.listPlaylists(signer.create('track', normal.id), 2), null)
-  assert.throws(() => library.getCompanionApiPlaylistPage(0, 500), /Invalid/)
-})
-
-test('nested dynamic groups keep favorites outside artist ORs through preview, storage, sync, and reopening', async (t) => {
+test('nested dynamic groups keep favorites outside artist ORs through preview, storage, and reopening', async (t) => {
   const sourceId = await setupDynamicPlaylistTextLibrary(t, [
     createRemoteTrack({ album: 'Group test', path: 'subsonic://groups/a', title: 'A favorite', artist: 'Artist A' }),
     createRemoteTrack({ album: 'Group test', path: 'subsonic://groups/b', title: 'B favorite', artist: 'Artist B' }),
@@ -5349,15 +4990,6 @@ test('nested dynamic groups keep favorites outside artist ORs through preview, s
   const rootAny: DynamicPlaylistRulesV2 = { ...rules, filter: { kind: 'group', match: 'any', children: [artist('Artist A'), artist('Artist B')] } }
   assert.equal(library.previewDynamicPlaylist(rootAny).track_count, 4)
 
-  const result = library.replaceSyncedPlaylist({
-    syncUid: 'grouped-mobile', name: 'From mobile', kind: 'dynamic',
-    dynamicRules: serializeDynamicPlaylistRules(rules), createdAt: 1000, updatedAt: 2000, entries: null
-  }, library.createTrackMetadataMatcher())
-  assert.equal(result.status, 'created')
-  const synced = library.getSyncPlaylistsState().playlists.find((entry) => entry.syncUid === 'grouped-mobile')!
-  assert.deepEqual(normalizeDynamicPlaylistRules(JSON.parse(synced.dynamicRules!)), rules)
-  const syncedId = library.getPlaylists().find((entry) => entry.name === 'From mobile')!.id
-  assert.deepEqual(library.getPlaylistTracks(syncedId).map((track) => track.path), expected)
   library.closeDatabase()
   await library.initDatabase()
   assert.deepEqual(library.getDynamicPlaylistRules(playlist.id), rules)
@@ -5398,238 +5030,3 @@ test('invalid saved dynamic rules remain listed with zero tracks and throw when 
   assert.throws(() => library.getDynamicPlaylistRules(playlist.id), /Group match/)
 })
 
-test('dynamic sync preflight reads grouped playlists without assigning missing sync identities', async (t) => {
-  const dir = await setupSeededLibrary(t)
-  const rules: DynamicPlaylistRulesV2 = {
-    ...createDefaultDynamicPlaylistRules(),
-    filter: { kind: 'group', match: 'any', children: [{ kind: 'exact', field: 'favorite', operator: 'is', value: true }] }
-  }
-  const playlist = await library.createDynamicPlaylist('Not synced yet', rules)
-  const directDb = new TestSqliteDatabase(join(dir, 'library.db'))
-  try {
-    directDb.prepare('UPDATE playlists SET sync_uid = NULL WHERE id = ?').run(playlist.id)
-    assert.deepEqual(library.getDynamicPlaylistSyncRules(), [{ kind: 'dynamic', dynamicRules: serializeDynamicPlaylistRules(rules) }])
-    assert.deepEqual(directDb.prepare('SELECT sync_uid FROM playlists WHERE id = ?').get(playlist.id), { sync_uid: null })
-  } finally { directDb.close() }
-})
-
-// Jump back in remembers the authored playback source, independently of track recents.
-async function checkpointHomeSource(
-  trackPath: string,
-  sourceContext: import('../../types/playbackSource.ts').PlaybackSourceContext | null | undefined,
-  observedAt: number,
-  options: { sessionKey?: string; seconds?: number; duration?: number; completed?: boolean; sourcePlaylistId?: number } = {}
-) {
-  const seconds = options.seconds ?? 16
-  return library.checkpointListeningSession({
-    generation: library.getListeningHistoryStatus().generation,
-    sessionKey: options.sessionKey ?? `home:${observedAt}`,
-    segmentKey: 'segment', trackPath, sourceContext,
-    sourcePlaylistId: options.sourcePlaylistId ?? (sourceContext?.type === 'playlist' ? sourceContext.playlistId : null),
-    sessionStartedAt: observedAt - seconds * 1000,
-    segmentStartedAt: observedAt - seconds * 1000,
-    observedAt, sessionListenedSeconds: seconds, segmentListenedSeconds: seconds,
-    trackDurationSeconds: options.duration ?? 180, qualificationEligible: true,
-    finalizeSession: options.completed, completedNaturally: options.completed
-  })
-}
-
-test('Home reuses release summaries but reflects favorites, metadata, plays, availability and rollbacks', async (t) => {
-  const dir = await setupSeededLibrary(t)
-  const path = 'subsonic://1/teen-1'
-  // Virtual metadata editing is restricted to local-library tracks.
-  withDirectLibraryDb(dir, (db) => db.prepare("UPDATE tracks SET source_type = 'local' WHERE path = ?").run(path))
-  const builds: library.LibraryQueryDiagnostics[] = []
-  library.setLibraryQueryDiagnosticsReporter((entry) => {
-    if (entry.name === 'buildHomeReleaseSummaries') builds.push(entry)
-  })
-  t.after(() => library.setLibraryQueryDiagnosticsReporter(null))
-  const first = library.getHomeDashboard()
-  const teen = () => library.getHomeDashboard().newly_added_releases.find((release) => release.album === 'Teen Week')!
-  assert.equal(teen().favorite_track_count, 0)
-  library.getHomeDashboard({ rotation: 1, activeSource: { type: 'track', trackPath: path } })
-  await library.setAppMeta('home_test_unrelated', '1')
-  library.getHomeDashboard()
-  assert.equal(builds.length, 1, 'rotation, source, and unrelated settings reuse the library summary')
-  first.newly_added_releases[0].album = 'Mutated caller copy'
-  assert.ok(library.getHomeDashboard().newly_added_releases.every((release) => release.album !== 'Mutated caller copy'))
-
-  await library.addFavorite(path)
-  assert.equal(teen().favorite_track_count, 1)
-  await library.removeFavorite(path)
-  assert.equal(teen().favorite_track_count, 0)
-  await checkpointHomeSource(path, { type: 'track', trackPath: path }, 100_000)
-  assert.equal(teen().play_count, 1)
-  assert.equal(teen().last_played_at, 100_000)
-  const edited = await library.saveMetadataEdits({ mode: 'virtual', trackPaths: [path], changes: { album: 'Home edited release' } })
-  assert.equal(edited.succeeded, 1, JSON.stringify(edited.failures))
-  assert.ok(library.getHomeDashboard().newly_added_releases.some((release) => release.album === 'Home edited release'))
-  await library.setTrackAvailability(path, false, 'test')
-  assert.ok(library.getHomeDashboard().newly_added_releases.every((release) => release.album !== 'Home edited release'))
-  library.beginLibraryWriteTransaction()
-  await library.setTrackAvailability(path, true, null, { persist: false })
-  assert.ok(library.getHomeDashboard().newly_added_releases.some((release) => release.album === 'Home edited release'))
-  library.rollbackLibraryWriteTransaction()
-  assert.ok(library.getHomeDashboard().newly_added_releases.every((release) => release.album !== 'Home edited release'))
-  withDirectLibraryDb(dir, (db) => db.prepare('UPDATE tracks SET is_available = 1 WHERE path = ?').run(path))
-  assert.ok(library.getHomeDashboard().newly_added_releases.some((release) => release.album === 'Home edited release'),
-    'commits from other database connections also invalidate summaries')
-})
-
-test('Home playlist cards summarize normal, Favorites and limited dynamic collections without hydration', async (t) => {
-  const dir = await setupSeededLibrary(t)
-  const a = 'subsonic://1/split-a'
-  const b = 'subsonic://1/split-b'
-  const playlist = await library.createPlaylist('Card summary')
-  await library.addToPlaylist(playlist.id, [a, b])
-  await library.addFavorite(a)
-  await library.addFavorite(b)
-  const dynamic = await library.createDynamicPlaylist('Limited', { ...createDefaultDynamicPlaylistRules(), limit: 1 })
-  const dynamicTracks = library.getPlaylistTracks(dynamic.id)
-  const queried: string[] = []
-  library.setLibraryQueryDiagnosticsReporter((entry) => queried.push(entry.name))
-  t.after(() => library.setLibraryQueryDiagnosticsReporter(null))
-  await library.setAppMeta('home_test_invalidate_identity_snapshot', '1')
-  const card = (id: number) => library.getHomeDashboard({ activeSource: { type: 'playlist', playlistId: id } }).active_source
-  assert.equal(card(playlist.id)?.detail, '2 tracks')
-  assert.equal(card(playlist.id)?.artwork_hash, 'shared-cover')
-  assert.equal(card(-1)?.detail, '2 tracks')
-  assert.equal(card(dynamic.id)?.detail, '1 track')
-  assert.equal(card(dynamic.id)?.artwork_hash, dynamicTracks[0].artwork_hash)
-  assert.equal(card(dynamic.id)?.subtitle, 'Dynamic playlist')
-  assert.ok(!queried.includes('getDynamicPlaylistTracks'), 'cards must not hydrate dynamic collections')
-  assert.ok(!queried.includes('rebuildTrackSnapshot'), 'cards must not require track identity hydration')
-  await library.setTrackAvailability(a, false, 'test')
-  assert.equal(card(playlist.id)?.detail, '2 tracks', 'normal counts include unavailable entries while any remain playable')
-  await library.setTrackAvailability(b, false, 'test')
-  assert.equal(card(playlist.id), null)
-  assert.equal(card(-1), null)
-  await library.setTrackAvailability(a, true, null)
-  await library.renamePlaylist(playlist.id, 'Renamed card')
-  assert.equal(card(playlist.id)?.title, 'Renamed card')
-  withDirectLibraryDb(dir, (db) => {
-    db.prepare('UPDATE playlists SET custom_cover_hash = ? WHERE id = ?').run('custom-cover', playlist.id)
-    db.prepare('UPDATE playlists SET dynamic_rules_json = ? WHERE id = ?').run('{broken', dynamic.id)
-  })
-  assert.equal(card(playlist.id)?.artwork_hash, 'custom-cover')
-  assert.equal(card(dynamic.id), null)
-  await library.deletePlaylist(playlist.id)
-  assert.equal(card(playlist.id), null)
-})
-
-test('Jump back in records only the playlist for its songs and retains independently chosen sources', async (t) => {
-  await setupSeededLibrary(t)
-  const a = 'subsonic://1/split-a'
-  const b = 'subsonic://1/split-b'
-  const playlist = await library.createPlaylist('Sheeno Mirin')
-  await library.addToPlaylist(playlist.id, [a, b])
-  const source = { type: 'playlist', playlistId: playlist.id } as const
-  await checkpointHomeSource(a, source, 100_000)
-  await checkpointHomeSource(b, source, 200_000)
-  let home = library.getHomeDashboard()
-  assert.deepEqual(home.recent_sources.map((entry) => entry.title), ['Sheeno Mirin'])
-  assert.equal(library.getRecentlyPlayed(10).length, 2)
-  assert.equal(home.recent_releases.length > 0, true)
-  await checkpointHomeSource(a, { type: 'track', trackPath: a }, 300_000)
-  const track = library.getTrackByPath(a)!
-  await checkpointHomeSource(a, { type: 'album', album: track.album, albumArtist: track.artist, identityKey: track.album_identity_key }, 400_000)
-  await checkpointHomeSource(b, source, 500_000)
-  home = library.getHomeDashboard({ activeSource: source })
-  assert.deepEqual(home.recent_sources.map((entry) => entry.source.type), ['playlist', 'album', 'track'])
-  assert.equal(home.active_source?.title, 'Sheeno Mirin')
-  assert.equal(home.recent_sources[2]?.last_played_at, 300_000)
-  await checkpointHomeSource(a, null, 600_000)
-  await checkpointHomeSource(a, undefined, 700_000)
-  assert.deepEqual(library.getHomeDashboard().recent_sources, home.recent_sources, 'unattributed continuation and old clients cannot manufacture sources')
-  await library.renamePlaylist(playlist.id, 'Renamed')
-  assert.equal(library.getHomeDashboard().recent_sources[0]?.title, 'Renamed')
-  await library.deletePlaylist(playlist.id)
-  await checkpointHomeSource(a, source, 800_000)
-  assert.deepEqual(library.getHomeDashboard().recent_sources.map((entry) => entry.source.type), ['album', 'track'])
-})
-
-test('Jump back in supports artist, genre, years, Favorites, and dynamic playlists', async (t) => {
-  const dir = await setupSeededLibrary(t)
-  const path = 'subsonic://1/split-a'
-  withDirectLibraryDb(dir, (db) => db.prepare("UPDATE tracks SET genre = 'Electronic', genre_names_json = '[\"Electronic\"]' WHERE path = ?").run(path))
-  // Reopen to rebuild metadata-derived indexes after the direct fixture edit.
-  library.closeDatabase()
-  await library.initDatabase()
-  await library.addFavorite(path)
-  const dynamic = await library.createDynamicPlaylist('All tracks', createDefaultDynamicPlaylistRules())
-  const sources: import('../../types/playbackSource.ts').PlaybackSourceContext[] = [
-    { type: 'artist', artist: 'artist a' }, { type: 'genre', genre: 'electronic' },
-    { type: 'year', year: 2024 }, { type: 'playlist', playlistId: -1 }, { type: 'playlist', playlistId: dynamic.id }
-  ]
-  for (const [index, source] of sources.entries()) await checkpointHomeSource(path, source, 100_000 + index * 100_000)
-  const home = library.getHomeDashboard()
-  assert.equal(home.recent_sources.length, 5)
-  assert.deepEqual(home.recent_sources.map((entry) => entry.title), ['All tracks', 'Favorites', '2024', 'Electronic', 'Artist A'])
-  assert.equal(home.recent_sources[0]?.subtitle, 'Dynamic playlist')
-  await library.upsertSubsonicTracks(1, [createRemoteTrack({ path: 'subsonic://1/unknown-year', title: 'Undated', artist: 'Undated Artist', album: 'Undated Album' })])
-  const unknownTrack = library.getTracksByYear(null)[0]
-  assert.ok(unknownTrack)
-  await checkpointHomeSource(unknownTrack.path, { type: 'year', year: 'unknown' }, 700_000)
-  assert.equal(library.getHomeDashboard().recent_sources[0]?.title, 'Unknown Year')
-  const before = library.getHomeDashboard().recent_sources
-  await library.clearDetailedListeningHistory()
-  assert.deepEqual(library.getHomeDashboard().recent_sources, before)
-  library.closeDatabase()
-  await library.initDatabase()
-  assert.deepEqual(library.getHomeDashboard().recent_sources, before)
-})
-
-test('Jump back in qualifies once, rejects short skips, and excludes missing or unavailable sources before limiting', async (t) => {
-  const dir = await setupSeededLibrary(t)
-  const path = 'subsonic://1/split-a'
-  const source = { type: 'track', trackPath: path } as const
-  await checkpointHomeSource(path, source, 100_000, { seconds: 14, sessionKey: 'qualifying' })
-  assert.deepEqual(library.getHomeDashboard().recent_sources, [])
-  await checkpointHomeSource(path, source, 102_000, { seconds: 16, sessionKey: 'qualifying' })
-  await checkpointHomeSource(path, source, 110_000, { seconds: 24, sessionKey: 'qualifying' })
-  assert.equal(library.getHomeDashboard().recent_sources[0]?.last_played_at, 102_000)
-  await checkpointHomeSource(path, source, 200_000, { seconds: 5, duration: 5, completed: false })
-  assert.equal(library.getHomeDashboard().recent_sources[0]?.last_played_at, 102_000)
-  await checkpointHomeSource(path, source, 300_000, { seconds: 5, duration: 5, completed: true })
-  assert.equal(library.getHomeDashboard().recent_sources[0]?.last_played_at, 300_000)
-  withDirectLibraryDb(dir, (db) => {
-    for (let id = 1000; id < 1080; id++) {
-      db.prepare('INSERT INTO home_playback_sources (source_key, source_json, last_played_at) VALUES (?, ?, ?)')
-        .run(`playlist:${id}`, JSON.stringify({ type: 'playlist', playlistId: id }), 500_000 + id)
-    }
-  })
-  assert.equal(library.getHomeDashboard().recent_sources.length, 1)
-  withDirectLibraryDb(dir, (db) => db.prepare('UPDATE tracks SET is_available = 0 WHERE path = ?').run(path))
-  assert.deepEqual(library.getHomeDashboard().recent_sources, [])
-})
-
-test('Jump back in migrates only verified playlists once and survives track path repairs', async (t) => {
-  const dir = await setupSeededLibrary(t)
-  const path = 'subsonic://1/split-a'
-  const playlist = await library.createPlaylist('Verified old playlist')
-  await library.addToPlaylist(playlist.id, [path])
-  await library.markPlaylistPlayed(playlist.id)
-  await library.addRecentlyPlayed(path)
-  library.closeDatabase()
-  withDirectLibraryDb(dir, (db) => {
-    db.prepare("DELETE FROM app_meta WHERE key = 'home_sources_migrated_v1'").run()
-    db.prepare('DROP TABLE home_playback_sources').run()
-  })
-  await library.initDatabase()
-  assert.deepEqual(library.getHomeDashboard().recent_sources.map((entry) => entry.source.type), ['playlist'])
-  await checkpointHomeSource(path, { type: 'track', trackPath: path }, Date.now() + 1000)
-  const original = library.getHomeDashboard().recent_sources
-  library.closeDatabase()
-  await library.initDatabase()
-  assert.deepEqual(library.getHomeDashboard().recent_sources, original)
-  withDirectLibraryDb(dir, (db) => db.prepare("UPDATE tracks SET path = ?, title = 'Updated title', artwork_hash = 'updated-cover' WHERE path = ?").run('subsonic://1/renamed', path))
-  assert.equal(library.getHomeDashboard().recent_sources[0]?.title, 'Updated title')
-  assert.equal(library.getHomeDashboard().recent_sources[0]?.artwork_hash, 'updated-cover')
-  assert.equal(library.getHomeDashboard().recent_sources[0]?.source.type, 'track')
-  assert.deepEqual(library.getHomeDashboard().recent_sources[0]?.source, { type: 'track', trackPath: 'subsonic://1/renamed' })
-  await library.resetMappedFoldersData()
-  assert.deepEqual(library.getHomeDashboard().recent_sources, [])
-  library.closeDatabase()
-  await library.initDatabase()
-  assert.deepEqual(library.getHomeDashboard().recent_sources, [], 'reset must not reseed old playlist timestamps')
-})

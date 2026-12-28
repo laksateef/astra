@@ -63,9 +63,7 @@ function createPlaybackStub(overrides: Partial<NativeAudioAddonPlayback> = {}): 
     seek: () => createPlaybackSnapshot(),
     clearNextTrack: () => undefined,
     getPlaybackSnapshot: () => createPlaybackSnapshot(),
-    setVisualizerTapDemand: () => undefined,
     drainEvents: () => [],
-    flushVisualizerSamples: () => null,
     ...overrides
   }
 }

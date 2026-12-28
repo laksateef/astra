@@ -1,21 +1,19 @@
-import { parseCompanionDeviceInfo, type CompanionDeviceInfo } from '../shared/companionDevices'
+
+import { releaseArrayBuffer } from '../shared/releaseArrayBuffer'
 import { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, clipboard, screen, safeStorage, powerMonitor, protocol, session, globalShortcut, Menu, Tray, type MenuItemConstructorOptions } from 'electron'
 import { join, basename, extname } from 'path'
-import { NotchController } from './services/notchController'
 import { installFixedWindowZoom } from './fixedWindowZoom'
 import { readFile, writeFile, mkdtemp, rm, access, mkdir, stat } from 'fs/promises'
 import { existsSync, readFileSync } from 'fs'
-import { cpus, tmpdir, hostname, networkInterfaces, setPriority, constants as osConstants } from 'os'
+import { cpus, tmpdir, setPriority, constants as osConstants } from 'os'
 import { execFile, execFileSync, spawn, type ChildProcessWithoutNullStreams, type ExecFileOptions } from 'child_process'
-import { createHash, randomBytes, randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import * as mm from 'music-metadata'
 import * as library from './services/library'
 import { isAllowedArtworkProtocolHash } from './services/artworkProtocol'
 import type { DynamicPlaylistRules } from '../shared/playlists/dynamicPlaylist'
 import type {
   ListeningSessionCheckpoint,
-  ListeningStatsApplyRequest,
-  ListeningStatsExportRequest,
   ListeningStatsQuery
 } from '../types/listeningStats'
 import { collectIamfStreamStats } from '../shared/iamf/obuWalker'
@@ -75,43 +73,12 @@ import type {
   RemoteStreamInfo,
   RemoteStreamSourceType
 } from '../types/remoteStream'
-import {
-  discordRpcService,
-  type DiscordPresenceUpdate,
-  type DiscordRpcConfigureOptions
-} from './services/discordRpc'
-import { resolveDiscordCoverArtUrl } from './services/discordCoverArtLookup'
-import { checkForUpdates, RELEASES_PAGE_URL } from './services/updates'
-import { LocalApiService, generateLocalApiToken } from './services/localApi'
-import { CompanionApiLibrary } from './services/companionApiLibrary'
-import { CompanionApiReferenceSigner } from './services/companionApiRefs'
-import { PhoneRemoteService } from './services/phoneRemote'
-import { applyPhoneSyncChanges, buildPhoneSyncState, parsePhoneSyncApplyPayload } from './services/phoneSync'
-import { PhoneRemoteDiscoveryService } from './services/phoneRemoteDiscovery'
-import {
-  createPhoneRemoteTlsIdentity,
-  normalizePhoneRemoteFingerprint,
-  validatePhoneRemoteTlsIdentity,
-  type PhoneRemoteTlsIdentity
-} from './services/phoneRemoteSecurity'
-import { ParallaxService, type PersistedParallaxPairedSink } from './services/parallax'
-import { ParallaxDiscoveryService } from './services/parallaxDiscovery'
-import { ParallaxSinkListener } from './services/parallaxSinkListener'
-import {
-  createParallaxTlsIdentity,
-  normalizeParallaxFingerprint,
-  parallaxCertificateFingerprint,
-  validateParallaxTlsIdentity,
-  type ParallaxTlsIdentity
-} from './services/parallaxSecurity'
-import { LastFmService, sanitizePendingScrobbles } from './services/lastFm'
 import { LyricsService } from './services/lyrics'
 import { MemoryDiagnosticsService } from './services/memoryDiagnostics'
 import { LibraryDiagnosticsService } from './services/libraryDiagnostics'
 import { collectAppMemoryFootprint } from './services/appMemoryFootprint'
 import { HrtfProfileService } from './services/hrtfProfiles'
 import { normalizeStatsShareFileName, validateStatsSharePng } from './services/statsShareImage'
-import { normalizeSignalShareFileName, validateSignalSharePng } from './services/signalShareImage'
 import {
   analyzeNativeStaticTrackWaveformAsync,
   getNativeStaticTrackWaveformError,
@@ -131,7 +98,6 @@ import {
   MINI_WINDOW_MIN_HEIGHT,
   MINI_WINDOW_MIN_WIDTH,
   loadMiniWindowPrefs,
-  normalizeMiniPlayerVisualizerMode,
   saveMiniWindowPrefs,
 } from './services/miniWindowPrefs'
 import {
@@ -161,17 +127,10 @@ import { TrayRendererCommandQueue } from './services/trayRendererCommandQueue'
 import {
   mergeMiniPlayerSnapshots,
   type MiniPlayerCommand,
-  type MiniPlayerQueueSnapshot,
   type MiniPlayerSnapshot,
-  type MiniPlayerVisualizerStreamChunk,
   type MiniPlayerWindowPrefs,
   type MiniPlayerWindowState,
 } from '../types/miniPlayer'
-import type {
-  CompanionApiLibraryEvent,
-  CompanionApiRendererCommand
-} from '../types/companionApi'
-import companionApiOpenApiDocument from '../../docs/api/openapi-v2.json'
 import {
   formatArtistNames,
   normalizeArtistNames
@@ -196,64 +155,6 @@ import {
   type LyricsPopoutWindowPrefs,
   type LyricsPopoutWindowState,
 } from '../types/lyricsPopout'
-import {
-  DEFAULT_SCOPE_POPOUT_STATE,
-  SCOPE_KINDS,
-  isScopeKind,
-  type ScopeKind,
-  type ScopePopoutChunk,
-  type ScopePopoutState
-} from '../types/scopePopout'
-import {
-  LOCAL_API_DEFAULT_PORT,
-  LOCAL_API_MAX_PORT,
-  LOCAL_API_MIN_PORT,
-  type LocalApiServiceConfig,
-} from '../types/localApi'
-import {
-  PHONE_REMOTE_DEFAULT_PORT,
-  PHONE_REMOTE_MAX_PORT,
-  PHONE_REMOTE_MIN_PORT,
-  PHONE_REMOTE_PROTOCOL_VERSION,
-  type PhoneRemoteClientKind,
-  type PhoneRemoteCredentialScope,
-  type PhoneRemoteIdentity,
-  type PhoneRemoteServiceConfig
-} from '../types/phoneRemote'
-import {
-  PARALLAX_DEFAULT_PORT,
-  PARALLAX_MAX_PORT,
-  PARALLAX_MIN_PORT,
-  PARALLAX_SINK_DEFAULT_PORT,
-  decideParallaxSinkEnabledFromMeta,
-  decideParallaxSecurityV2Migration,
-  resolveParallaxPlaybackEnabled,
-  type ParallaxAudioChunk,
-  type ParallaxDiscoveryEvent,
-  type ParallaxHostConfig,
-  type ParallaxHostStreamStartOptions,
-  type ParallaxHostNextStreamStartOptions,
-  type ParallaxHostTimelinePublishOptions,
-  type ParallaxOutputLatencyMetrics,
-  ParallaxAuthError,
-  type ParallaxSinkTelemetry,
-  type ParallaxStreamInfo,
-  type ParallaxTimelineState,
-  type PersistedParallaxSinkConnection
-} from '../types/parallax'
-import {
-  LASTFM_OFFICIAL_API_BASE_URL,
-  LASTFM_OFFICIAL_PROFILE_ID,
-  isLastFmCustomEndpoint,
-  normalizeLastFmApiBaseUrl,
-  normalizeLastFmScrobbleProtocol,
-  parseListenBrainzApiBaseUrl,
-  parseLastFmApiBaseUrl,
-  lastFmProfileRequiresApiCredentials,
-  type LastFmCustomProfileInput,
-  type LastFmProfileConfig,
-  type LastFmServiceConfig
-} from '../types/lastFm'
 import {
   LRCLIB_OFFICIAL_BASE_URL,
   parseLrclibBaseUrl,
@@ -317,7 +218,6 @@ import {
 } from './inputBindings'
 import { GlobalInputShortcutService } from './services/globalInputShortcuts'
 import type { InputActionId } from '../types/inputBindings'
-import { checkSettingsTransferWrite } from './utils/settingsTransferWrite'
 import { parseListeningImportFile } from '../shared/stats/listeningImportFile'
 import type {
   LibraryDiagnosticsOperationKind,
@@ -361,19 +261,8 @@ let cachedBuildMetadata: ResolvedBuildMetadata | null = null
 let mainWindow: BrowserWindow | null = null
 let hrtfProfileService: HrtfProfileService | null = null
 let miniWindow: BrowserWindow | null = null
-let notchController: NotchController | null = null
 let lyricsPopoutWindow: BrowserWindow | null = null
 let appTray: Tray | null = null
-const scopePopoutWindows: Record<ScopeKind, BrowserWindow | null> = {
-  spectrum: null,
-  oscilloscope: null,
-  vectorscope: null,
-  spectrogram: null,
-  vumeter: null,
-  lufsmeter: null,
-  waveform: null,
-}
-let scopePopoutState: ScopePopoutState = { ...DEFAULT_SCOPE_POPOUT_STATE }
 let mainWindowPrefs: MainWindowPrefs | null = null
 let miniWindowPrefs: MiniPlayerWindowPrefs | null = null
 let lyricsPopoutWindowPrefs: LyricsPopoutWindowPrefs | null = null
@@ -384,10 +273,7 @@ let latestTrayMenuStateKey: string | null = null
 let trayMinuteRefreshTimer: ReturnType<typeof setTimeout> | null = null
 const pendingTrayRendererCommands = new TrayRendererCommandQueue()
 let latestMiniPlayerSnapshot: MiniPlayerSnapshot | null = null
-let latestMiniPlayerQueueSnapshot: MiniPlayerQueueSnapshot | null = null
-let latestMiniVisualizerChunk: MiniPlayerVisualizerStreamChunk | null = null
 let latestLyricsPopoutSnapshot: LyricsPopoutSnapshot | null = null
-const latestScopePopoutChunks: Partial<Record<ScopeKind, ScopePopoutChunk>> = {}
 let mainWindowPersistTimer: ReturnType<typeof setTimeout> | null = null
 let miniWindowPersistTimer: ReturnType<typeof setTimeout> | null = null
 let lyricsPopoutWindowPersistTimer: ReturnType<typeof setTimeout> | null = null
@@ -584,59 +470,13 @@ const MAX_RUNTIME_ICON_IMAGE_SET_DATA_URL_LENGTH = 3_500_000
 const MAX_RUNTIME_ICON_IMAGE_SET_IMAGES = 10
 const MIN_RUNTIME_ICON_IMAGE_SIZE = 16
 const MAX_RUNTIME_ICON_IMAGE_SIZE = 2048
-const LOCAL_API_ENABLED_META_KEY = 'local_api_enabled_v1'
-const LOCAL_API_CONTROLS_ENABLED_META_KEY = 'local_api_controls_enabled_v1'
-const LOCAL_API_LIBRARY_SEARCH_ENABLED_META_KEY = 'local_api_library_search_enabled_v2'
-const LOCAL_API_LIBRARY_WRITE_ENABLED_META_KEY = 'local_api_library_write_enabled_v2'
-const LOCAL_API_PORT_META_KEY = 'local_api_port_v1'
-const LOCAL_API_TOKEN_META_KEY = 'local_api_token_v1'
-const COMPANION_API_REFERENCE_SECRET_META_KEY = 'companion_api_reference_secret_v2'
-const HARDWARE_ENABLED_META_KEY = 'hardware_connections_enabled_v1'
-const PHONE_REMOTE_ENABLED_META_KEY = 'local_api_remote_web_enabled_v1'
-const PHONE_REMOTE_PORT_META_KEY = 'phone_remote_port_v1'
-const PHONE_REMOTE_SYNC_ENABLED_META_KEY = 'phone_remote_sync_enabled_v1'
-const PHONE_REMOTE_PAIRED_DEVICES_META_KEY = 'local_api_paired_devices_v1'
-const PHONE_REMOTE_TLS_IDENTITY_META_KEY = 'phone_remote_tls_identity_v3'
-const PHONE_REMOTE_TLS_FINGERPRINT_META_KEY = 'phone_remote_tls_fingerprint_v3'
-const PHONE_REMOTE_SECURITY_VERSION_META_KEY = 'phone_remote_security_version'
-const PHONE_REMOTE_SECURITY_MIGRATION_NOTICE_META_KEY = 'phone_remote_security_migration_notice_v3'
-const PARALLAX_HOST_ENABLED_META_KEY = 'parallax_host_enabled_v1'
-const PARALLAX_HOST_PORT_META_KEY = 'parallax_host_port_v1'
-const PARALLAX_PAIRED_SINKS_META_KEY = 'parallax_paired_sinks_v1'
-// §14.1.2 / §16.2. Sink-side durable credential. Single slot (one paired host); re-pairing
-// replaces it. Schema-versioned suffix matches sibling keys.
-const PARALLAX_SINK_CONNECTION_META_KEY = 'parallax_sink_connection_v1'
-// §20 / §14.1.5. Persisted sink-role toggle. Independent from `parallax_host_enabled_v1`; off
-// by default for new installs. Migration in `migrateParallaxSinkEnabledOnFirstRead`: if a
-// persisted sink connection from §14.1.2 already exists (the user paired this device pre-§20),
-// we flip this true on first read so auto-reconnect doesn't silently break for them.
-const PARALLAX_SINK_ENABLED_META_KEY = 'parallax_sink_enabled_v1'
-// §20.19(c). One role-neutral UUID per Astra install, generated at first launch in any role.
-// Advertised over mDNS when sink-enabled; sent in pair-request when acting as host. Auth still
-// uses host-issued `sinkId` — this is discovery memory only ("seen before / renamed / already
-// paired"). Never a secret.
-const PARALLAX_ENDPOINT_UUID_META_KEY = 'parallax_endpoint_uuid_v1'
-const PARALLAX_TLS_IDENTITY_META_KEY = 'parallax_tls_identity_v2'
-const PARALLAX_SECURITY_VERSION_META_KEY = 'parallax_security_version'
-const PARALLAX_SECURITY_MIGRATION_NOTICE_META_KEY = 'parallax_security_migration_notice_v2'
-const LASTFM_ENABLED_META_KEY = 'lastfm_enabled_v1'
-const LASTFM_API_BASE_URL_META_KEY = 'lastfm_api_base_url_v1'
-const LASTFM_SESSION_KEY_META_KEY = 'lastfm_session_key_v1'
-const LASTFM_SESSION_USERNAME_META_KEY = 'lastfm_session_username_v1'
-const LASTFM_PENDING_SCROBBLES_META_KEY = 'lastfm_pending_scrobbles_v1'
-const LASTFM_ACTIVE_PROFILE_ID_META_KEY = 'lastfm_active_profile_id_v1'
-const LASTFM_PROFILES_META_KEY = 'lastfm_profiles_v1'
 const LYRICS_ONLINE_ENABLED_META_KEY = 'lyrics_online_enabled_v1'
 const LYRICS_LRCLIB_BASE_URL_META_KEY = 'lyrics_lrclib_base_url_v1'
 const TRACKLIST_THUMB_MAX_EDGE_PX = 96
 const CARD_ARTWORK_MAX_EDGE_PX = 320
 const TRACKLIST_THUMB_JPEG_QUALITY = 78
 const CARD_ARTWORK_JPEG_QUALITY = 84
-const REMOTE_CONTROLLER_ARTWORK_MAX_EDGE_PX = 256
-const REMOTE_CONTROLLER_ARTWORK_JPEG_QUALITY = 80
 const ARTWORK_THUMB_CACHE_VERSION = 'v2'
-const RELEASES_URL_HOSTNAME = 'github.com'
-const RELEASES_URL_PATH_PREFIX = '/boof2015/astra/releases'
 const MEMORY_DIAGNOSTICS_ENABLED_META_KEY = 'memory_diagnostics_enabled_v1'
 const MEMORY_DIAGNOSTICS_SAMPLE_INTERVAL_MS = 15_000
 const LIBRARY_DIAGNOSTICS_ENABLED_META_KEY = 'library_diagnostics_enabled_v1'
@@ -712,132 +552,6 @@ function getActiveMemoryFootprintChildProcessPids(): number[] {
 
 interface ProgressiveStreamStartOptions {
   startTimeSeconds?: number | null
-}
-
-let localApiConfig: LocalApiServiceConfig = {
-  enabled: false,
-  controlsEnabled: false,
-  librarySearchEnabled: false,
-  libraryWriteEnabled: false,
-  port: LOCAL_API_DEFAULT_PORT,
-  token: generateLocalApiToken(),
-}
-let phoneRemoteConfig: PhoneRemoteServiceConfig = {
-  enabled: false,
-  controlsEnabled: false,
-  syncEnabled: true,
-  port: PHONE_REMOTE_DEFAULT_PORT
-}
-let parallaxHostConfig: ParallaxHostConfig = {
-  enabled: false,
-  port: PARALLAX_DEFAULT_PORT
-}
-type PersistedPhoneRemotePairedDevice = {
-  deviceInfo?: CompanionDeviceInfo | null
-  id: string
-  name: string
-  clientLabel: string
-  tokenPrefix: string
-  syncTokenPrefix: string | null
-  clientKind: PhoneRemoteClientKind
-  scopes: PhoneRemoteCredentialScope[]
-  credentialIssuedAt: number
-  credentialRotatedAt: number
-  expiresAt: number
-  controlTokenHash: string
-  syncTokenHash: string | null
-  previousControlTokenHash: string | null
-  previousSyncTokenHash: string | null
-  previousTokensValidUntil: number | null
-  createdAt: number
-  lastSeenAt: number | null
-  revokedAt: number | null
-}
-let phoneRemotePairedDevices: PersistedPhoneRemotePairedDevice[] = []
-let parallaxPairedSinks: PersistedParallaxPairedSink[] = []
-// §20 / §14.1.5. Sink-role enablement, gates mDNS advertisement, the sink HTTP listener, and
-// auto-reconnect. Off by default for new installs; migrated to true on first read when a
-// persisted sink connection from §14.1.2 already exists (so existing paired sinks survive the
-// §20 cutover transparently — §20.19(d)).
-let parallaxSinkEnabled = false
-// §20.19(c). Role-neutral identity UUID per Astra install. Generated lazily at first read.
-// Discovery memory only (never a secret) — auth identity is still the host-issued `sinkId`.
-let parallaxEndpointUuid = ''
-let phoneRemoteTlsIdentity: PhoneRemoteTlsIdentity | null = null
-let parallaxTlsIdentity: ParallaxTlsIdentity | null = null
-let parallaxSecurityMigrationRequired = false
-// §20 Commit 2. mDNS wrapper. Owns one bonjour-service instance for both advertise + browse.
-// Constructed eagerly (cheap, no sockets bound until start*); lifecycle hooks below honor the
-// sinkEnabled toggle for advertise and renderer-driven browse on/off for the wizard.
-const parallaxDiscoveryService = new ParallaxDiscoveryService()
-const phoneRemoteDiscoveryService = new PhoneRemoteDiscoveryService()
-// §20 Commit 3. Sink HTTP listener — only the pre-pair endpoints (sink-identity, pair-request,
-// pair-confirm). Started/stopped in lockstep with `parallaxSinkEnabled`. PIN state lives on the
-// listener itself; this top-level mirror just feeds the renderer via status push.
-let parallaxIncomingPairRequest: import('../types/parallax').ParallaxIncomingPairRequest | null = null
-const parallaxSinkListener = new ParallaxSinkListener({
-  getEndpointUuid: () => parallaxEndpointUuid,
-  getSinkName: () => hostname() || 'Astra Sink',
-  getHasPersistedConnection: () => parallaxSinkConnection !== null,
-  onPaired: async (info) => {
-    // Persist through the existing §14.1.2 path so the sink-side credential lands in the same
-    // schema auto-reconnect already consumes. The cleared/persisted sequence mirrors what
-    // `parallax:setSinkConnection` IPC does for the legacy "Connect This Astra as Sink" flow.
-    await clearParallaxSinkConnection().catch((error) => {
-      console.warn('Failed to clear stale Parallax sink connection during pair-commit:', error)
-    })
-    const persisted = {
-      protocolVersion: info.protocolVersion,
-      baseUrl: info.hostUrl,
-      sinkId: info.sinkId,
-      token: info.token,
-      hostCertificatePem: info.hostCertificatePem,
-      hostCertificateFingerprint: info.hostCertificateFingerprint,
-      hostName: info.hostName,
-      pairedAt: info.pairedAt,
-      lastConnectedAt: null,
-      hostParallaxEndpointUuid: info.hostParallaxEndpointUuid ?? undefined
-    }
-    const sanitized = sanitizeParallaxSinkConnection(persisted)
-    if (sanitized) {
-      await persistParallaxSinkConnection(sanitized)
-      await clearParallaxSecurityMigrationNotice()
-      broadcastParallaxStatus()
-      // Pair-confirm happens in the sink HTTP listener, but the actual sink connection must be
-      // renderer-driven so the Standard-output gate, subscriptions, and audioEngine.stop() prep
-      // from reconnectFromPersisted() still run. This event is the "new durable credential is
-      // ready" edge that lets the renderer connect immediately without requiring an app restart.
-      //
-      // The host promotes its pending candidate only after it receives this pair-confirm
-      // response. Defer the reconnect edge briefly so the sink doesn't race the host activation
-      // and turn a successful pair into an immediate 401/revocation.
-      setTimeout(() => {
-        sendToWindow(mainWindow, 'parallax:sinkPaired')
-      }, 500)
-    }
-  },
-  onIncomingPairChange: (state) => {
-    parallaxIncomingPairRequest = state
-    broadcastParallaxStatus()
-  }
-})
-parallaxSinkListener.on('error', (error) => {
-  console.warn('Parallax sink listener error:', error)
-})
-let lastFmConfig: LastFmServiceConfig = {
-  enabled: false,
-  activeProfileId: LASTFM_OFFICIAL_PROFILE_ID,
-  profiles: [{
-    id: LASTFM_OFFICIAL_PROFILE_ID,
-    kind: 'official',
-    protocol: 'lastfm2',
-    name: 'Official Last.fm',
-    apiBaseUrl: LASTFM_OFFICIAL_API_BASE_URL,
-    enabled: false,
-    sessionKey: null,
-    username: null,
-    pendingScrobbles: []
-  }]
 }
 let lyricsOnlineEnabled = false
 let lyricsLrclibBaseUrl = LRCLIB_OFFICIAL_BASE_URL
@@ -932,9 +646,6 @@ function getMemoryDiagnosticsProcessLabels(): Record<number, string> {
   registerWindowProcess('main_window', mainWindow)
   registerWindowProcess('mini_window', miniWindow)
   registerWindowProcess('lyrics_popout_window', lyricsPopoutWindow)
-  for (const scope of SCOPE_KINDS) {
-    registerWindowProcess(`scope_${scope}`, scopePopoutWindows[scope])
-  }
 
   return labels
 }
@@ -943,12 +654,7 @@ function getMemoryDiagnosticsWindowRoleSummary(): Record<string, unknown> {
   return {
     mainWindowOpen: Boolean(mainWindow && !mainWindow.isDestroyed()),
     miniWindowOpen: Boolean(miniWindow && !miniWindow.isDestroyed()),
-    lyricsPopoutWindowOpen: Boolean(lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()),
-    scopeOpenCount: SCOPE_KINDS.reduce((count, scope) => {
-      const scopeWindow = getScopePopoutWindow(scope)
-      return count + (scopeWindow && !scopeWindow.isDestroyed() ? 1 : 0)
-    }, 0),
-    scopePopouts: getScopePopoutState()
+    lyricsPopoutWindowOpen: Boolean(lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed())
   }
 }
 
@@ -1103,341 +809,12 @@ function loadMainProcessEnvLocal(): void {
 }
 
 loadMainProcessEnvLocal()
-const LASTFM_API_KEY = (process.env.LASTFM_API_KEY ?? '').trim()
-const LASTFM_SHARED_SECRET = (process.env.LASTFM_SHARED_SECRET ?? '').trim()
-
-function resolveSafeReleaseUrl(candidateUrl: unknown): string {
-  if (typeof candidateUrl !== 'string') {
-    return RELEASES_PAGE_URL
-  }
-
-  const trimmed = candidateUrl.trim()
-  if (trimmed.length === 0) {
-    return RELEASES_PAGE_URL
-  }
-
-  try {
-    const parsedUrl = new URL(trimmed)
-    const normalizedPath = parsedUrl.pathname.replace(/\/+$/, '').toLowerCase()
-    const isPathAllowed = normalizedPath === RELEASES_URL_PATH_PREFIX
-      || normalizedPath.startsWith(`${RELEASES_URL_PATH_PREFIX}/`)
-
-    if (parsedUrl.protocol !== 'https:') {
-      return RELEASES_PAGE_URL
-    }
-    if (parsedUrl.hostname.toLowerCase() !== RELEASES_URL_HOSTNAME) {
-      return RELEASES_PAGE_URL
-    }
-    if (parsedUrl.port.length > 0) {
-      return RELEASES_PAGE_URL
-    }
-    if (!isPathAllowed) {
-      return RELEASES_PAGE_URL
-    }
-    return parsedUrl.toString()
-  } catch {
-    return RELEASES_PAGE_URL
-  }
-}
 
 function sendMiniPlayerCommand(command: MiniPlayerCommand): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('mini-player:command', command)
   }
 }
-
-let companionApiReferenceSigner = new CompanionApiReferenceSigner(randomBytes(32))
-
-function sendCompanionApiRendererCommand(command: CompanionApiRendererCommand): boolean {
-  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoadingMainFrame()) return false
-  if (command.type === 'open-target') {
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
-  }
-  mainWindow.webContents.send('companion-api:command', command)
-  return true
-}
-
-function publishCompanionApiLibraryEvent(event: CompanionApiLibraryEvent): void {
-  localApiService.publishLibraryEvent(event)
-  phoneRemoteService.publishLibraryEvent(event)
-}
-
-function publishCompanionFavoriteEvent(trackPath: string, favorite: boolean): void {
-  const track = library.getTrackByPath(trackPath)
-  publishCompanionApiLibraryEvent({
-    kind: 'favorite',
-    change: 'favorite-set',
-    ref: track ? companionApiReferenceSigner.create('track', track.id) : null,
-    favorite,
-    updatedAt: Date.now()
-  })
-}
-
-function publishCompanionPlaylistEvent(
-  playlistId: number,
-  change: Extract<CompanionApiLibraryEvent['change'], 'created' | 'renamed' | 'items-changed' | 'deleted'>
-): void {
-  publishCompanionApiLibraryEvent({
-    kind: 'playlist',
-    change,
-    ref: companionApiReferenceSigner.create('playlist', playlistId),
-    updatedAt: Date.now()
-  })
-}
-
-const companionApiLibrary = new CompanionApiLibrary({
-  getSigner: () => companionApiReferenceSigner,
-  resolveArtworkByHash: async (artworkHash) => getArtworkThumbnailDataUrlByHash(artworkHash, {
-    maxEdgePx: REMOTE_CONTROLLER_ARTWORK_MAX_EDGE_PX,
-    jpegQuality: REMOTE_CONTROLLER_ARTWORK_JPEG_QUALITY,
-    allowOriginalFallback: false
-  }),
-  onLibraryEvent: publishCompanionApiLibraryEvent,
-  onRendererLibraryMutation: () => {
-    mainWindow?.webContents.send('library:externalLibraryMutation')
-  }
-})
-
-const companionApiOptions = {
-  getPlayback: () => companionApiLibrary.getPlayback(latestMiniPlayerSnapshot),
-  getQueue: () => companionApiLibrary.getQueue(latestMiniPlayerQueueSnapshot),
-  listPlaylists: (cursor: string | null, limit: number) => companionApiLibrary.listPlaylists(cursor, limit),
-  search: (
-    query: string,
-    types: ReadonlySet<import('../types/companionApi').CompanionApiTargetType>,
-    limit: number
-  ) => companionApiLibrary.search(query, types, limit),
-  resolveTarget: (ref: string, expectedType?: import('../types/companionApi').CompanionApiTargetType) => (
-    companionApiLibrary.resolveTarget(ref, expectedType)
-  ),
-  dispatchRendererCommand: sendCompanionApiRendererCommand,
-  resolveArtworkDataUrl: (ref: string) => companionApiLibrary.resolveArtworkDataUrl(ref),
-  setFavorite: (trackRef: string, favorite: boolean) => companionApiLibrary.setFavorite(trackRef, favorite),
-  createPlaylist: (name: string) => companionApiLibrary.createPlaylist(name),
-  renamePlaylist: (playlistRef: string, name: string) => companionApiLibrary.renamePlaylist(playlistRef, name),
-  addPlaylistItems: (playlistRef: string, trackRefs: string[]) => companionApiLibrary.addPlaylistItems(playlistRef, trackRefs),
-  removePlaylistItem: (playlistRef: string, trackRef: string) => companionApiLibrary.removePlaylistItem(playlistRef, trackRef),
-  movePlaylistItem: (playlistRef: string, trackRef: string, position: number) => (
-    companionApiLibrary.movePlaylistItem(playlistRef, trackRef, position)
-  ),
-  getOpenApiDocument: () => companionApiOpenApiDocument
-}
-
-const localApiService = new LocalApiService({
-  config: localApiConfig,
-  getSnapshot: () => latestMiniPlayerSnapshot,
-  dispatchCommand: sendMiniPlayerCommand,
-  companionApi: companionApiOptions,
-  resolveArtworkDataUrl: async (artworkHash) => getArtworkThumbnailDataUrlByHash(artworkHash, {
-    maxEdgePx: REMOTE_CONTROLLER_ARTWORK_MAX_EDGE_PX,
-    jpegQuality: REMOTE_CONTROLLER_ARTWORK_JPEG_QUALITY
-  }),
-  onStatusChange: () => {
-    broadcastLocalApiStatus()
-    const status = localApiService.getStatus()
-    logMemoryDiagnosticsMainEvent('local_api_status_changed', {
-      enabled: status.enabled,
-      active: status.active,
-      controlsEnabled: status.controlsEnabled,
-      port: status.port,
-      mode: status.mode,
-      connectedClients: status.connectedClients,
-      lastError: status.lastError
-    })
-  }
-})
-
-const phoneRemoteService = new PhoneRemoteService({
-  config: phoneRemoteConfig,
-  getSnapshot: () => latestMiniPlayerSnapshot,
-  dispatchCommand: sendMiniPlayerCommand,
-  companionApi: companionApiOptions,
-  getIdentity: () => getPhoneRemoteIdentity(),
-  resolveArtworkDataUrl: async (artworkHash) => getArtworkThumbnailDataUrlByHash(artworkHash, {
-    maxEdgePx: REMOTE_CONTROLLER_ARTWORK_MAX_EDGE_PX,
-    jpegQuality: REMOTE_CONTROLLER_ARTWORK_JPEG_QUALITY
-  }),
-  pairedDevices: phoneRemotePairedDevices,
-  onPairedDevicesChange: (devices) => {
-    phoneRemotePairedDevices = devices.map((device) => ({ ...device }))
-    void persistPhoneRemotePairedDevices(phoneRemotePairedDevices).catch((error) => {
-      console.warn('Failed to persist phone remote paired devices:', error)
-    })
-  },
-  getSyncRulePlaylists: () => library.getDynamicPlaylistSyncRules(),
-  getSyncState: () => buildPhoneSyncState(),
-  applySyncChanges: (rawPayload) => {
-    const payload = parsePhoneSyncApplyPayload(rawPayload)
-    if (!payload) return null
-    library.beginLibraryWriteTransaction()
-    let result
-    try {
-      result = applyPhoneSyncChanges(payload)
-      library.commitLibraryWriteTransaction()
-    } catch (error) {
-      library.rollbackLibraryWriteTransaction()
-      throw error
-    }
-    // The sync applied in the main process; the renderer stores are now stale.
-    mainWindow?.webContents.send('library:externalLibraryMutation')
-    if (result.favorites.added > 0 || result.favorites.removed > 0) {
-      publishCompanionApiLibraryEvent({
-        kind: 'favorite',
-        change: 'favorite-set',
-        ref: null,
-        updatedAt: Date.now()
-      })
-    }
-    if (result.playlists.length > 0) {
-      publishCompanionApiLibraryEvent({
-        kind: 'playlist',
-        change: 'items-changed',
-        ref: null,
-        updatedAt: Date.now()
-      })
-    }
-    return result
-  },
-  onStatusChange: () => {
-    broadcastPhoneRemoteStatus()
-    const status = phoneRemoteService.getStatus()
-    refreshPhoneRemoteDiscoveryAdvertisement(status)
-    logMemoryDiagnosticsMainEvent('phone_remote_status_changed', {
-      enabled: status.enabled,
-      active: status.active,
-      controlsEnabled: status.controlsEnabled,
-      port: status.port,
-      connectedClients: status.connectedClients,
-      pairedDeviceCount: status.pairedDeviceCount,
-      pendingPairingCount: status.pendingPairingCount,
-      lastError: status.lastError
-    })
-  }
-})
-
-const parallaxService = new ParallaxService({
-  config: parallaxHostConfig,
-  pairedSinks: parallaxPairedSinks,
-  softwareVersion: app.getVersion(),
-  onDiagnostic: (diagnostic) => {
-    console.warn(`Parallax join validation failed: ${JSON.stringify(diagnostic)}`)
-  },
-  // Phase-3 sink transport lane — play/pause/skip from a Parallax node's web page / touch
-  // screen / TV remote rides the same dispatch as the mini player and phone remote.
-  dispatchCommand: sendMiniPlayerCommand,
-  onPairedSinksChange: (sinks) => {
-    parallaxPairedSinks = sinks.map((sink) => ({ ...sink }))
-    void persistParallaxPairedSinks(parallaxPairedSinks).catch((error) => {
-      console.warn('Failed to persist Parallax paired sinks:', error)
-    })
-    if (sinks.some((sink) => sink.revokedAt === null)) {
-      void clearParallaxSecurityMigrationNotice()
-    }
-  },
-  onStatusChange: () => {
-    broadcastParallaxStatus()
-    const status = parallaxService.getStatus()
-    logMemoryDiagnosticsMainEvent('parallax_status_changed', {
-      role: status.role,
-      hostEnabled: status.host.enabled,
-      hostActive: status.host.active,
-      hostPort: status.host.port,
-      connectedSinkCount: status.host.connectedSinkCount,
-      activePlaybackSinkCount: status.host.activePlaybackSinkCount,
-      sinkConnected: status.sink.connected,
-      activeStreamId: status.host.activeStream?.streamId ?? status.sink.activeStream?.streamId ?? null,
-      hostLastError: status.host.lastError,
-      sinkLastError: status.sink.lastError
-    })
-  },
-  onSinkEvent: (event) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('parallax:event', event)
-    }
-  },
-  onSinkAudioChunk: (chunk) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('parallax:audioChunk', chunk)
-    }
-  },
-  // §14.1.2 / §16.7 follow-up (Codex round 1, finding 1). R-clear sink: host explicitly
-  // revoked our credential (initial-connect 401, in-session SSE/audio 401, scheduled-reconnect
-  // 401). Wipe the persisted credential + stop any in-flight auto-reconnect attempts. The
-  // service has already disconnected and set sinkRemovedByHost=true before this fires, so the
-  // status push reaches the renderer after the persisted credential cache has been cleared.
-  onSinkAuthRevoked: () => {
-    cancelParallaxAutoReconnect()
-    void clearParallaxSinkConnection()
-      .then(() => {
-        broadcastParallaxStatus()
-      })
-      .catch((error) => {
-        console.warn('Failed to clear Parallax sink connection after auth-revoked:', error)
-      })
-  },
-  // Pillar 3 — host relocation. The in-session reconnect path calls this once the persisted host
-  // address has failed repeatedly. Resolve the host's current address via mDNS (by its remembered
-  // endpoint UUID), persist the new baseUrl, and hand it back so the service retargets there.
-  onSinkRelocate: () => relocateParallaxHost(),
-  // §14.1.2 follow-up (Codex round 1, finding 3). Service reads on every getStatus() so the
-  // status payload mirrors the live app-meta state without the service holding its own copy.
-  // Token is intentionally never returned — only the boolean and host name reach the renderer.
-  getSinkConnectionInfo: () => ({
-    hasPersistedConnection: parallaxSinkConnection !== null,
-    persistedHostName: parallaxSinkConnection?.hostName ?? parallaxSinkConnection?.baseUrl ?? null
-  }),
-  // §14.1.4 / §19.18(e) — same resolver used by playbackHttpCore + phoneRemote.
-  resolveArtworkDataUrl: async (artworkHash) => getArtworkThumbnailDataUrlByHash(artworkHash, {
-    maxEdgePx: CARD_ARTWORK_MAX_EDGE_PX
-  }),
-  // §20 Commit 1. Read each status call so the service stays ignorant of meta-key storage.
-  getSinkEnabled: () => parallaxSinkEnabled,
-  getEndpointUuid: () => parallaxEndpointUuid,
-  // §20 Commit 3. Sink's PIN card shows "<this> wants to pair" — fall back to the OS hostname
-  // (same source the §14.1.4 identity card uses) when no better label exists.
-  getHostDisplayName: () => hostname() || 'Astra Host',
-  // §20 Commit 3 sink side. Reads the listener's live pending-pair so it lands in
-  // ParallaxStatus.sink.incomingPairRequest on every status push.
-  getIncomingPairRequest: () => parallaxIncomingPairRequest,
-  getSecurityMigrationRequired: () => parallaxSecurityMigrationRequired
-})
-
-const lastFmService = new LastFmService({
-  config: lastFmConfig,
-  apiKey: LASTFM_API_KEY,
-  sharedSecret: LASTFM_SHARED_SECRET,
-  openExternal: async (url: string) => {
-    await shell.openExternal(url)
-  },
-  onConfigChange: async (config) => {
-    lastFmConfig = {
-      ...config,
-      profiles: config.profiles.map((profile) => ({
-        ...profile,
-        pendingScrobbles: [...profile.pendingScrobbles]
-      }))
-    }
-    await persistLastFmConfig(lastFmConfig)
-  },
-  onStatusChange: () => {
-    broadcastLastFmStatus()
-    const status = lastFmService.getStatus()
-    logMemoryDiagnosticsMainEvent('lastfm_status_changed', {
-      enabled: status.enabled,
-      connected: status.connected,
-      usingCustomEndpoint: status.usingCustomEndpoint,
-      apiBaseUrl: status.apiBaseUrl,
-      activeProfileId: status.activeProfileId,
-      authPending: status.authPending,
-      pendingScrobbles: status.pendingScrobbles,
-      username: status.username,
-      statusMessage: status.statusMessage,
-      lastError: status.lastError
-    })
-  }
-})
 
 const lyricsService = new LyricsService({
   enabled: lyricsOnlineEnabled,
@@ -1455,64 +832,6 @@ const lyricsService = new LyricsService({
     })
   }
 })
-
-const SCOPE_POPOUT_DEFAULTS: Record<ScopeKind, {
-  title: string
-  width: number
-  height: number
-  minWidth: number
-  minHeight: number
-}> = {
-  spectrum: {
-    title: 'Astra Spectrum',
-    width: 760,
-    height: 320,
-    minWidth: 420,
-    minHeight: 220,
-  },
-  oscilloscope: {
-    title: 'Astra Oscilloscope',
-    width: 760,
-    height: 320,
-    minWidth: 420,
-    minHeight: 220,
-  },
-  vectorscope: {
-    title: 'Astra Vectorscope',
-    width: 440,
-    height: 440,
-    minWidth: 300,
-    minHeight: 300,
-  },
-  spectrogram: {
-    title: 'Astra Spectrogram',
-    width: 760,
-    height: 320,
-    minWidth: 420,
-    minHeight: 220,
-  },
-  vumeter: {
-    title: 'Astra VU Meter',
-    width: 480,
-    height: 240,
-    minWidth: 320,
-    minHeight: 180,
-  },
-  lufsmeter: {
-    title: 'Astra LUFS Meter',
-    width: 480,
-    height: 320,
-    minWidth: 112,
-    minHeight: 220,
-  },
-  waveform: {
-    title: 'Astra Waveform',
-    width: 760,
-    height: 320,
-    minWidth: 420,
-    minHeight: 220,
-  },
-}
 
 // Supported audio formats
 const AUDIO_EXTENSIONS = ['mp3', 'flac', 'wav', 'ogg', 'aac', 'm4a', 'opus', 'wma', 'aiff', 'alac', 'ape', 'wv', 'iamf', 'mp4']
@@ -1637,9 +956,8 @@ function getMiniWindowState(): MiniPlayerWindowState {
   const alwaysOnTop = isOpen
     ? miniWindow!.isAlwaysOnTop()
     : miniWindowPrefs?.alwaysOnTop ?? true
-  const visualizerMode = normalizeMiniPlayerVisualizerMode(miniWindowPrefs?.visualizerMode)
 
-  return { isOpen, alwaysOnTop, visualizerMode }
+  return { isOpen, alwaysOnTop }
 }
 
 function isTrayAvailable(): boolean {
@@ -1659,7 +977,6 @@ function closeTransientPopoutWindows(): void {
   if (lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()) {
     lyricsPopoutWindow.close()
   }
-  closeAllScopePopoutWindows()
 }
 
 function hideMainWindowToTray(): void {
@@ -1736,14 +1053,6 @@ function requestTraySleepTimerRefresh(): void {
   }, delayMs)
 }
 
-function updatePhoneRemoteFromTray(config: PhoneRemoteServiceConfig): void {
-  void applyPhoneRemoteConfig(config)
-    .catch((error) => {
-      console.warn('Failed to update Phone Remote from tray:', error)
-    })
-    .finally(refreshTrayMenu)
-}
-
 function createNativeTrayMenu(model: ReturnType<typeof buildTrayMenuModel>): Electron.Menu {
   const playbackItems: MenuItemConstructorOptions[] = [
     {
@@ -1782,63 +1091,6 @@ function createNativeTrayMenu(model: ReturnType<typeof buildTrayMenuModel>): Ele
       click: () => sendMiniPlayerCommand({ type: 'toggleRepeat' }),
     },
   ]
-
-  const phoneRemoteItems: MenuItemConstructorOptions[] = [
-    {
-      label: 'Phone Remote',
-      type: 'checkbox',
-      checked: model.phoneRemoteEnabled,
-      click: () => {
-        updatePhoneRemoteFromTray({
-          ...phoneRemoteConfig,
-          enabled: !model.phoneRemoteEnabled,
-        })
-      },
-    },
-    {
-      label: model.phoneRemoteStatusLabel,
-      enabled: false,
-    },
-    { type: 'separator' },
-    {
-      label: 'Library Sync',
-      type: 'checkbox',
-      checked: model.phoneRemoteSyncEnabled,
-      enabled: model.phoneRemoteEnabled,
-      click: () => {
-        updatePhoneRemoteFromTray({
-          ...phoneRemoteConfig,
-          syncEnabled: !model.phoneRemoteSyncEnabled,
-        })
-      },
-    },
-    {
-      label: phoneRemoteService.getStatus().sync.requestedAt === null ? 'Sync Now' : 'Sync Requested',
-      enabled: model.phoneRemoteCanSyncNow,
-      click: () => {
-        phoneRemoteService.requestSync()
-        refreshTrayMenu()
-      },
-    },
-  ]
-
-  if (model.phoneRemoteConflictCount > 0) {
-    phoneRemoteItems.push({
-      label: `Resolve ${model.phoneRemoteConflictCount} Sync Conflict${model.phoneRemoteConflictCount === 1 ? '' : 's'}…`,
-      click: () => sendTrayRendererCommand({ type: 'open-phone-sync-conflicts' }, true),
-    })
-  }
-
-  phoneRemoteItems.push(
-    { type: 'separator' },
-    {
-      label: 'Open Phone Remote Settings…',
-      click: () => sendTrayRendererCommand({
-        type: 'open-settings',
-        section: 'integrations',
-      }, true),
-    }
-  )
 
   const template: MenuItemConstructorOptions[] = [
     {
@@ -1892,10 +1144,6 @@ function createNativeTrayMenu(model: ReturnType<typeof buildTrayMenuModel>): Ele
     },
     { type: 'separator' },
     {
-      label: model.phoneRemoteLabel,
-      submenu: phoneRemoteItems,
-    },
-    {
       label: 'Pause Global Hotkeys',
       type: 'checkbox',
       checked: model.hotkeysPaused,
@@ -1936,7 +1184,6 @@ function refreshTrayMenu(): void {
     miniPlayerOpen: getMiniWindowState().isOpen,
     rendererReady: trayRendererReady,
     snapshot: latestMiniPlayerSnapshot,
-    phoneRemoteStatus: phoneRemoteService.getStatus(),
     rendererState: latestTrayRendererState,
     nowMs: Date.now(),
   })
@@ -2034,79 +1281,6 @@ function getAppBuildInfo(): AppBuildInfo {
   }
 }
 
-function normalizeScopeKind(value: unknown): ScopeKind | null {
-  return isScopeKind(value) ? value : null
-}
-
-function getScopePopoutWindow(scope: ScopeKind): BrowserWindow | null {
-  const candidate = scopePopoutWindows[scope]
-  if (!candidate || candidate.isDestroyed()) {
-    return null
-  }
-  return candidate
-}
-
-function getScopePopoutState(): ScopePopoutState {
-  return { ...scopePopoutState }
-}
-
-function setScopePopoutOpenState(scope: ScopeKind, isOpen: boolean): void {
-  if (scopePopoutState[scope] === isOpen) return
-  scopePopoutState = {
-    ...scopePopoutState,
-    [scope]: isOpen
-  }
-  broadcastScopePopoutState()
-}
-
-function resolveScopePopoutPosition(scope: ScopeKind): Pick<Electron.BrowserWindowConstructorOptions, 'x' | 'y'> {
-  const main = mainWindow
-  if (!main || main.isDestroyed()) {
-    return {}
-  }
-
-  const defaults = SCOPE_POPOUT_DEFAULTS[scope]
-  const bounds = main.getBounds()
-  const offsets: Record<ScopeKind, { x: number; y: number }> = {
-    spectrum: { x: 52, y: 56 },
-    oscilloscope: { x: 88, y: 88 },
-    vectorscope: { x: 120, y: 120 },
-    spectrogram: { x: 152, y: 152 },
-    vumeter: { x: 184, y: 184 },
-    lufsmeter: { x: 216, y: 216 },
-    waveform: { x: 248, y: 248 },
-  }
-
-  const targetX = bounds.x + offsets[scope].x
-  const targetY = bounds.y + offsets[scope].y
-  const matchingDisplay = screen.getDisplayMatching({
-    x: targetX,
-    y: targetY,
-    width: defaults.width,
-    height: defaults.height,
-  })
-  const workArea = matchingDisplay.workArea
-
-  return {
-    x: Math.max(workArea.x, Math.min(targetX, workArea.x + workArea.width - defaults.width)),
-    y: Math.max(workArea.y, Math.min(targetY, workArea.y + workArea.height - defaults.height)),
-  }
-}
-
-function broadcastScopePopoutState(): void {
-  const payload = getScopePopoutState()
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('scope-popout:state', payload)
-  }
-
-  for (const scope of SCOPE_KINDS) {
-    const scopeWindow = getScopePopoutWindow(scope)
-    if (scopeWindow) {
-      scopeWindow.webContents.send('scope-popout:state', payload)
-    }
-  }
-}
-
 function parseMetaBoolean(value: string | null, fallback: boolean): boolean {
   if (value === '1') return true
   if (value === '0') return false
@@ -2155,1136 +1329,10 @@ async function loadReplayGainScanEnabledFromMeta(): Promise<boolean> {
   return enabled
 }
 
-function normalizeLocalApiPort(rawPort: unknown): number {
-  const parsed = typeof rawPort === 'number' ? rawPort : Number(rawPort)
-  if (!Number.isInteger(parsed)) {
-    throw new Error(`Port must be an integer between ${LOCAL_API_MIN_PORT} and ${LOCAL_API_MAX_PORT}.`)
-  }
-  if (parsed < LOCAL_API_MIN_PORT || parsed > LOCAL_API_MAX_PORT) {
-    throw new Error(`Port must be between ${LOCAL_API_MIN_PORT} and ${LOCAL_API_MAX_PORT}.`)
-  }
-  return parsed
-}
 
-function normalizePhoneRemotePort(rawPort: unknown): number {
-  const parsed = typeof rawPort === 'number' ? rawPort : Number(rawPort)
-  if (!Number.isInteger(parsed)) {
-    throw new Error(`Port must be an integer between ${PHONE_REMOTE_MIN_PORT} and ${PHONE_REMOTE_MAX_PORT}.`)
-  }
-  if (parsed < PHONE_REMOTE_MIN_PORT || parsed > PHONE_REMOTE_MAX_PORT) {
-    throw new Error(`Port must be between ${PHONE_REMOTE_MIN_PORT} and ${PHONE_REMOTE_MAX_PORT}.`)
-  }
-  return parsed
-}
 
-function normalizeParallaxPort(rawPort: unknown): number {
-  const parsed = typeof rawPort === 'number' ? rawPort : Number(rawPort)
-  if (!Number.isInteger(parsed)) {
-    throw new Error(`Port must be an integer between ${PARALLAX_MIN_PORT} and ${PARALLAX_MAX_PORT}.`)
-  }
-  if (parsed < PARALLAX_MIN_PORT || parsed > PARALLAX_MAX_PORT) {
-    throw new Error(`Port must be between ${PARALLAX_MIN_PORT} and ${PARALLAX_MAX_PORT}.`)
-  }
-  return parsed
-}
 
-function sanitizePhoneRemotePairedDevices(rawDevices: unknown): PersistedPhoneRemotePairedDevice[] {
-  if (!Array.isArray(rawDevices)) return []
-  const sanitized: PersistedPhoneRemotePairedDevice[] = []
 
-  for (const candidate of rawDevices) {
-    if (!candidate || typeof candidate !== 'object') continue
-    const value = candidate as Record<string, unknown>
-    const id = typeof value.id === 'string' ? value.id.trim() : ''
-    const name = typeof value.name === 'string' ? value.name.trim() : ''
-    const clientLabel = typeof value.clientLabel === 'string' ? value.clientLabel.trim() : ''
-    const tokenPrefix = typeof value.tokenPrefix === 'string' ? value.tokenPrefix.trim() : ''
-    const syncTokenPrefix = typeof value.syncTokenPrefix === 'string' ? value.syncTokenPrefix.trim() : null
-    const clientKind = value.clientKind === 'native' || value.clientKind === 'web' || value.clientKind === 'hardware' ? value.clientKind : null
-    const scopes = Array.isArray(value.scopes)
-      ? value.scopes.filter((scope): scope is PhoneRemoteCredentialScope => (
-          scope === 'control'
-          || scope === 'sync'
-          || scope === 'observe'
-          || scope === 'playback-control'
-          || scope === 'library-search'
-          || scope === 'library-write'
-        ))
-      : []
-    const controlTokenHash = typeof value.controlTokenHash === 'string' ? value.controlTokenHash.trim() : ''
-    const syncTokenHash = typeof value.syncTokenHash === 'string' ? value.syncTokenHash.trim() : null
-    const previousControlTokenHash = typeof value.previousControlTokenHash === 'string'
-      ? value.previousControlTokenHash.trim()
-      : null
-    const previousSyncTokenHash = typeof value.previousSyncTokenHash === 'string'
-      ? value.previousSyncTokenHash.trim()
-      : null
-    const credentialIssuedAt = typeof value.credentialIssuedAt === 'number' && Number.isFinite(value.credentialIssuedAt)
-      ? Math.max(0, value.credentialIssuedAt)
-      : 0
-    const credentialRotatedAt = typeof value.credentialRotatedAt === 'number' && Number.isFinite(value.credentialRotatedAt)
-      ? Math.max(0, value.credentialRotatedAt)
-      : 0
-    const expiresAt = typeof value.expiresAt === 'number' && Number.isFinite(value.expiresAt)
-      ? Math.max(0, value.expiresAt)
-      : 0
-    const previousTokensValidUntil = typeof value.previousTokensValidUntil === 'number' && Number.isFinite(value.previousTokensValidUntil)
-      ? Math.max(0, value.previousTokensValidUntil)
-      : null
-    const createdAt = typeof value.createdAt === 'number' && Number.isFinite(value.createdAt)
-      ? Math.max(0, value.createdAt)
-      : 0
-    const lastSeenAt = typeof value.lastSeenAt === 'number' && Number.isFinite(value.lastSeenAt)
-      ? Math.max(0, value.lastSeenAt)
-      : null
-    const revokedAt = typeof value.revokedAt === 'number' && Number.isFinite(value.revokedAt)
-      ? Math.max(0, value.revokedAt)
-      : null
-    const expectedScopes: PhoneRemoteCredentialScope[] = clientKind === 'native'
-      ? ['control', 'sync']
-      : ['control']
-    const normalizedScopes = new Set<PhoneRemoteCredentialScope>(scopes)
-    const hasExplicitCompanionScopes = scopes.some((scope) => (
-      scope === 'observe'
-      || scope === 'playback-control'
-      || scope === 'library-search'
-      || scope === 'library-write'
-    ))
-    normalizedScopes.add('control')
-    // Only pre-v2 rows need the legacy control-to-companion migration. Newer
-    // rows already contain the exact subset approved for that credential.
-    normalizedScopes.add('observe')
-    if (!hasExplicitCompanionScopes) normalizedScopes.add('playback-control')
-    if (clientKind === 'native') normalizedScopes.add('sync')
-    else normalizedScopes.delete('sync')
-    if (
-      !id || !name || !clientLabel || !clientKind || !controlTokenHash || !tokenPrefix || createdAt <= 0 ||
-      credentialIssuedAt <= 0 || credentialRotatedAt <= 0 || expiresAt <= 0 ||
-      expectedScopes.some((scope) => !scopes.includes(scope)) ||
-      (clientKind === 'native' && (!syncTokenHash || !syncTokenPrefix)) ||
-      (clientKind !== 'native' && (syncTokenHash || syncTokenPrefix || scopes.includes('sync'))) ||
-      (clientKind === 'hardware' && scopes.includes('library-write'))
-    ) {
-      continue
-    }
-
-    sanitized.push({
-      id,
-      name: name.slice(0, 80),
-      clientLabel: clientLabel.slice(0, 80),
-      deviceInfo: parseCompanionDeviceInfo(value.deviceInfo),
-      tokenPrefix: tokenPrefix.slice(0, 16),
-      syncTokenPrefix: syncTokenPrefix?.slice(0, 16) ?? null,
-      clientKind,
-      scopes: Array.from(normalizedScopes),
-      credentialIssuedAt,
-      credentialRotatedAt,
-      expiresAt,
-      controlTokenHash,
-      syncTokenHash,
-      previousControlTokenHash,
-      previousSyncTokenHash,
-      previousTokensValidUntil,
-      createdAt,
-      lastSeenAt,
-      revokedAt
-    })
-  }
-
-  return sanitized
-}
-
-// §14.1.1. Per-trim sanitizer with the same ±500 ms clamp the service applies on the live path
-// (defense in depth — a hand-edited meta file shouldn't be able to push a 30s offset). Drops
-// entries with non-string device id or non-finite advanceMs; unknown `source` collapses to
-// 'manual' so a future calibration source string doesn't kill the row.
-function sanitizeParallaxSinkTrim(candidate: unknown): import('../types/parallax').ParallaxSinkTrim | null {
-  if (!candidate || typeof candidate !== 'object') return null
-  const value = candidate as Record<string, unknown>
-  const outputDeviceId = typeof value.outputDeviceId === 'string' ? value.outputDeviceId.trim() : ''
-  if (!outputDeviceId) return null
-  const rawAdvance = Number(value.advanceMs)
-  if (!Number.isFinite(rawAdvance)) return null
-  const advanceMs = Math.max(-500, Math.min(500, rawAdvance))
-  const outputDeviceLabel = typeof value.outputDeviceLabel === 'string'
-    ? value.outputDeviceLabel.slice(0, 200)
-    : null
-  const updatedAtMs = typeof value.updatedAtMs === 'number' && Number.isFinite(value.updatedAtMs)
-    ? Math.max(0, value.updatedAtMs)
-    : 0
-  const source = value.source === 'calibration' ? 'calibration' : 'manual'
-  return { outputDeviceId, outputDeviceLabel, advanceMs, updatedAtMs, source }
-}
-
-function sanitizeParallaxPairedSinks(rawSinks: unknown): PersistedParallaxPairedSink[] {
-  if (!Array.isArray(rawSinks)) return []
-  const sanitized: PersistedParallaxPairedSink[] = []
-
-  for (const candidate of rawSinks) {
-    if (!candidate || typeof candidate !== 'object') continue
-    const value = candidate as Record<string, unknown>
-    const id = typeof value.id === 'string' ? value.id.trim() : ''
-    const name = typeof value.name === 'string' ? value.name.trim() : ''
-    const tokenHash = typeof value.tokenHash === 'string' ? value.tokenHash.trim() : ''
-    const tokenPrefix = typeof value.tokenPrefix === 'string' ? value.tokenPrefix.trim() : ''
-    const createdAt = typeof value.createdAt === 'number' && Number.isFinite(value.createdAt)
-      ? Math.max(0, value.createdAt)
-      : 0
-    const lastSeenAt = typeof value.lastSeenAt === 'number' && Number.isFinite(value.lastSeenAt)
-      ? Math.max(0, value.lastSeenAt)
-      : null
-    const revokedAt = typeof value.revokedAt === 'number' && Number.isFinite(value.revokedAt)
-      ? Math.max(0, value.revokedAt)
-      : null
-    // Active-by-default migration for pairings written before zone selection existed.
-    const playbackEnabled = resolveParallaxPlaybackEnabled(value.playbackEnabled)
-
-    if (!id || !name || !tokenHash || !tokenPrefix || createdAt <= 0) {
-      continue
-    }
-
-    // §14.1.1. Round-trip trims through the per-trim sanitizer. Dedupe by `outputDeviceId`
-    // keeping the last (most-recent) entry, since the live service does upsert-by-deviceId; if
-    // duplicates ever slipped into the meta file we want the same semantic on read.
-    const rawTrims = Array.isArray(value.trims) ? value.trims : []
-    const sanitizedTrims: import('../types/parallax').ParallaxSinkTrim[] = []
-    const seenDevices = new Map<string, number>()
-    for (const rawTrim of rawTrims) {
-      const trim = sanitizeParallaxSinkTrim(rawTrim)
-      if (!trim) continue
-      const existingIdx = seenDevices.get(trim.outputDeviceId)
-      if (existingIdx !== undefined) {
-        sanitizedTrims[existingIdx] = trim
-      } else {
-        seenDevices.set(trim.outputDeviceId, sanitizedTrims.push(trim) - 1)
-      }
-    }
-
-    // §20.19(g). Round-trip the remote endpoint UUID so it survives disk reads. Pre-§20 rows
-    // simply leave it undefined; the wizard renders the "Already paired" badge only when the
-    // discovered TXT carries a UUID that matches a paired row.
-    const remoteParallaxEndpointUuid = typeof value.remoteParallaxEndpointUuid === 'string' && value.remoteParallaxEndpointUuid.trim()
-      ? (value.remoteParallaxEndpointUuid as string).trim()
-      : undefined
-    sanitized.push({
-      id,
-      name: name.slice(0, 80),
-      tokenHash,
-      tokenPrefix: tokenPrefix.slice(0, 16),
-      createdAt,
-      lastSeenAt,
-      revokedAt,
-      playbackEnabled,
-      trims: sanitizedTrims,
-      ...(remoteParallaxEndpointUuid ? { remoteParallaxEndpointUuid } : {})
-    })
-  }
-
-  return sanitized
-}
-
-async function persistLocalApiConfig(config: LocalApiServiceConfig): Promise<void> {
-  await library.setAppMeta(LOCAL_API_ENABLED_META_KEY, config.enabled ? '1' : '0')
-  await library.setAppMeta(LOCAL_API_CONTROLS_ENABLED_META_KEY, config.controlsEnabled ? '1' : '0')
-  await library.setAppMeta(LOCAL_API_LIBRARY_SEARCH_ENABLED_META_KEY, config.librarySearchEnabled ? '1' : '0')
-  await library.setAppMeta(LOCAL_API_LIBRARY_WRITE_ENABLED_META_KEY, config.libraryWriteEnabled ? '1' : '0')
-  await library.setAppMeta(LOCAL_API_PORT_META_KEY, String(config.port))
-  await library.setAppMeta(LOCAL_API_TOKEN_META_KEY, config.token)
-}
-
-async function persistPhoneRemoteConfig(config: PhoneRemoteServiceConfig): Promise<void> {
-  if (config.hardwareEnabled !== undefined) await library.setAppMeta(HARDWARE_ENABLED_META_KEY, config.hardwareEnabled ? '1' : '0')
-  await library.setAppMeta(PHONE_REMOTE_ENABLED_META_KEY, config.enabled ? '1' : '0')
-  await library.setAppMeta(PHONE_REMOTE_SYNC_ENABLED_META_KEY, config.syncEnabled ? '1' : '0')
-  await library.setAppMeta(PHONE_REMOTE_PORT_META_KEY, String(config.port))
-}
-
-async function persistParallaxHostConfig(config: ParallaxHostConfig): Promise<void> {
-  await library.setAppMeta(PARALLAX_HOST_ENABLED_META_KEY, config.enabled ? '1' : '0')
-  await library.setAppMeta(PARALLAX_HOST_PORT_META_KEY, String(config.port))
-}
-
-// §20.19(d). Load `parallaxSinkEnabled`. Decision logic lives in
-// `decideParallaxSinkEnabledFromMeta` (pure, in `types/parallax.ts` — tested without sqlite);
-// this wrapper just does the IO: read meta, ask the helper, persist on first-read migration.
-//
-// Codex round 1 finding (low): pass the already-sanitized `parallaxSinkConnection` so corrupt
-// JSON that sanitizes to null can't false-migrate sinkEnabled to true.
-async function loadParallaxSinkEnabledFromMeta(): Promise<boolean> {
-  const raw = library.getAppMeta(PARALLAX_SINK_ENABLED_META_KEY)
-  const decision = decideParallaxSinkEnabledFromMeta(raw, parallaxSinkConnection !== null)
-  if (decision.needsPersist) {
-    try {
-      await library.setAppMeta(PARALLAX_SINK_ENABLED_META_KEY, decision.enabled ? '1' : '0')
-    } catch (error) {
-      console.warn('Failed to persist initial Parallax sink-enabled flag:', error)
-    }
-  }
-  return decision.enabled
-}
-
-async function persistParallaxSinkEnabled(enabled: boolean): Promise<void> {
-  await library.setAppMeta(PARALLAX_SINK_ENABLED_META_KEY, enabled ? '1' : '0')
-}
-
-interface ProtectedLocalSecret {
-  protection: 'safe-storage' | 'plaintext-fallback'
-  value: string
-}
-
-function canUseSecureLocalStorage(): boolean {
-  if (!safeStorage.isEncryptionAvailable()) return false
-  if (process.platform !== 'linux') return true
-  return safeStorage.getSelectedStorageBackend() !== 'basic_text'
-}
-
-function protectLocalSecret(value: string): ProtectedLocalSecret {
-  if (canUseSecureLocalStorage()) {
-    return {
-      protection: 'safe-storage',
-      value: safeStorage.encryptString(value).toString('base64')
-    }
-  }
-  console.warn('Secure OS storage is unavailable; using an explicit plaintext local credential fallback.')
-  return { protection: 'plaintext-fallback', value }
-}
-
-function unprotectLocalSecret(value: unknown): string | null {
-  if (!value || typeof value !== 'object') return null
-  const record = value as Record<string, unknown>
-  if (record.protection === 'plaintext-fallback' && typeof record.value === 'string') {
-    return record.value
-  }
-  if (record.protection === 'safe-storage' && typeof record.value === 'string') {
-    try {
-      return safeStorage.decryptString(Buffer.from(record.value, 'base64'))
-    } catch {
-      return null
-    }
-  }
-  return null
-}
-
-async function loadOrCreateParallaxTlsIdentity(): Promise<ParallaxTlsIdentity> {
-  const raw = library.getAppMeta(PARALLAX_TLS_IDENTITY_META_KEY)
-  let invalidExistingIdentity = false
-  if (raw) {
-    try {
-      const stored = JSON.parse(raw) as Record<string, unknown>
-      const privateKeyPem = unprotectLocalSecret(stored.privateKey)
-      const candidate = privateKeyPem && typeof stored.certificatePem === 'string' && typeof stored.fingerprint256 === 'string'
-        ? validateParallaxTlsIdentity({
-          certificatePem: stored.certificatePem,
-          privateKeyPem,
-          fingerprint256: stored.fingerprint256
-        })
-        : null
-      if (candidate) return candidate
-    } catch {
-      // Regenerate below.
-    }
-    invalidExistingIdentity = true
-  }
-
-  const identity = await createParallaxTlsIdentity(hostname() || 'Astra Parallax')
-  await library.setAppMeta(PARALLAX_TLS_IDENTITY_META_KEY, JSON.stringify({
-    version: 2,
-    certificatePem: identity.certificatePem,
-    fingerprint256: identity.fingerprint256,
-    privateKey: protectLocalSecret(identity.privateKeyPem)
-  }))
-  if (invalidExistingIdentity) {
-    parallaxSecurityMigrationRequired = true
-    await library.setAppMeta(PARALLAX_PAIRED_SINKS_META_KEY, '[]')
-    await library.setAppMeta(PARALLAX_SINK_CONNECTION_META_KEY, '')
-    await library.setAppMeta(PARALLAX_SECURITY_MIGRATION_NOTICE_META_KEY, '1')
-  }
-  return identity
-}
-
-async function loadOrCreatePhoneRemoteTlsIdentity(): Promise<PhoneRemoteTlsIdentity> {
-  const raw = library.getAppMeta(PHONE_REMOTE_TLS_IDENTITY_META_KEY)
-  const expectedFingerprint = normalizePhoneRemoteFingerprint(
-    library.getAppMeta(PHONE_REMOTE_TLS_FINGERPRINT_META_KEY) ?? ''
-  )
-  const rawPairings = library.getAppMeta(PHONE_REMOTE_PAIRED_DEVICES_META_KEY)
-  let hasPersistedPairings = false
-  try {
-    const parsed = rawPairings ? JSON.parse(rawPairings) : []
-    hasPersistedPairings = Array.isArray(parsed) && parsed.length > 0
-  } catch {
-    hasPersistedPairings = Boolean(rawPairings)
-  }
-  let invalidExistingIdentity = !raw && hasPersistedPairings
-  if (raw) {
-    try {
-      const stored = JSON.parse(raw) as Record<string, unknown>
-      const privateKeyPem = unprotectLocalSecret(stored.privateKey)
-      const candidate = privateKeyPem && typeof stored.certificatePem === 'string' && typeof stored.fingerprint256 === 'string'
-        ? validatePhoneRemoteTlsIdentity({
-          certificatePem: stored.certificatePem,
-          privateKeyPem,
-          fingerprint256: stored.fingerprint256
-        })
-        : null
-      if (candidate) {
-        if (expectedFingerprint && expectedFingerprint !== normalizePhoneRemoteFingerprint(candidate.fingerprint256)) {
-          invalidExistingIdentity = true
-        } else {
-          await library.setAppMeta(PHONE_REMOTE_TLS_FINGERPRINT_META_KEY, candidate.fingerprint256)
-          return candidate
-        }
-      }
-    } catch {
-      // Regenerate below and invalidate pairings. A replacement certificate is never trusted silently.
-    }
-    invalidExistingIdentity = true
-  }
-
-  const identity = await createPhoneRemoteTlsIdentity(hostname() || 'Astra Phone Remote')
-  await library.setAppMeta(PHONE_REMOTE_TLS_IDENTITY_META_KEY, JSON.stringify({
-    version: 3,
-    certificatePem: identity.certificatePem,
-    fingerprint256: identity.fingerprint256,
-    privateKey: protectLocalSecret(identity.privateKeyPem)
-  }))
-  await library.setAppMeta(PHONE_REMOTE_TLS_FINGERPRINT_META_KEY, identity.fingerprint256)
-  if (invalidExistingIdentity) {
-    phoneRemotePairedDevices = []
-    await library.setAppMeta(PHONE_REMOTE_PAIRED_DEVICES_META_KEY, '[]')
-    await library.setAppMeta(PHONE_REMOTE_SECURITY_MIGRATION_NOTICE_META_KEY, '1')
-  }
-  return identity
-}
-
-async function migratePhoneRemoteSecurityV3(): Promise<void> {
-  const version = library.getAppMeta(PHONE_REMOTE_SECURITY_VERSION_META_KEY)
-  if (version === '3') return
-  const rawDevices = library.getAppMeta(PHONE_REMOTE_PAIRED_DEVICES_META_KEY)
-  let hadLegacyPairing = false
-  if (rawDevices) {
-    try {
-      const parsed = JSON.parse(rawDevices)
-      hadLegacyPairing = Array.isArray(parsed) && parsed.length > 0
-    } catch {
-      hadLegacyPairing = true
-    }
-  }
-  phoneRemotePairedDevices = []
-  await library.setAppMeta(PHONE_REMOTE_PAIRED_DEVICES_META_KEY, '[]')
-  await library.setAppMeta(PHONE_REMOTE_SECURITY_VERSION_META_KEY, '3')
-  await library.setAppMeta(PHONE_REMOTE_SECURITY_MIGRATION_NOTICE_META_KEY, hadLegacyPairing ? '1' : '0')
-}
-
-async function migrateParallaxSecurityV2(): Promise<void> {
-  const currentVersion = library.getAppMeta(PARALLAX_SECURITY_VERSION_META_KEY)
-  const rawPairedSinks = library.getAppMeta(PARALLAX_PAIRED_SINKS_META_KEY)
-  const rawSinkConnection = library.getAppMeta(PARALLAX_SINK_CONNECTION_META_KEY)
-  const decision = decideParallaxSecurityV2Migration(currentVersion, rawPairedSinks, rawSinkConnection)
-  if (!decision.needsMigration) {
-    parallaxSecurityMigrationRequired = library.getAppMeta(PARALLAX_SECURITY_MIGRATION_NOTICE_META_KEY) === '1'
-    return
-  }
-  parallaxSecurityMigrationRequired = decision.showRepairNotice
-  await library.setAppMeta(PARALLAX_PAIRED_SINKS_META_KEY, '[]')
-  await library.setAppMeta(PARALLAX_SINK_CONNECTION_META_KEY, '')
-  await library.setAppMeta(PARALLAX_SECURITY_VERSION_META_KEY, '2')
-  await library.setAppMeta(
-    PARALLAX_SECURITY_MIGRATION_NOTICE_META_KEY,
-    parallaxSecurityMigrationRequired ? '1' : '0'
-  )
-}
-
-async function clearParallaxSecurityMigrationNotice(): Promise<void> {
-  if (!parallaxSecurityMigrationRequired) return
-  parallaxSecurityMigrationRequired = false
-  await library.setAppMeta(PARALLAX_SECURITY_MIGRATION_NOTICE_META_KEY, '0')
-  broadcastParallaxStatus()
-}
-
-// §20.19(c). Lazy load — generate and persist on first read. Validated as a v4-ish UUID; if a
-// persisted value is malformed (manual edit, schema mismatch), regenerate.
-async function loadParallaxEndpointUuidFromMeta(): Promise<string> {
-  const PARALLAX_ENDPOINT_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  const raw = library.getAppMeta(PARALLAX_ENDPOINT_UUID_META_KEY)
-  if (raw && PARALLAX_ENDPOINT_UUID_PATTERN.test(raw)) {
-    return raw
-  }
-  const fresh = randomUUID()
-  try {
-    await library.setAppMeta(PARALLAX_ENDPOINT_UUID_META_KEY, fresh)
-  } catch (error) {
-    console.warn('Failed to persist Parallax endpoint UUID:', error)
-  }
-  return fresh
-}
-
-async function persistPhoneRemotePairedDevices(devices: PersistedPhoneRemotePairedDevice[]): Promise<void> {
-  phoneRemotePairedDevices = devices.map((device) => ({ ...device }))
-  await library.setAppMeta(PHONE_REMOTE_PAIRED_DEVICES_META_KEY, JSON.stringify(phoneRemotePairedDevices))
-}
-
-async function persistParallaxPairedSinks(sinks: PersistedParallaxPairedSink[]): Promise<void> {
-  parallaxPairedSinks = sinks.map((sink) => ({ ...sink }))
-  await library.setAppMeta(PARALLAX_PAIRED_SINKS_META_KEY, JSON.stringify(parallaxPairedSinks))
-}
-
-// §14.1.2 / §16. Sink-side durable credential. In-memory cache mirrors the persisted value so
-// host-vs-sink precedence checks on boot (and any sync renderer reads) don't go through SQL on
-// the hot path. Always written via `persistParallaxSinkConnection` / cleared via
-// `clearParallaxSinkConnection` — never mutated directly.
-let parallaxSinkConnection: PersistedParallaxSinkConnection | null = null
-
-function sanitizeParallaxSinkConnection(raw: unknown): PersistedParallaxSinkConnection | null {
-  if (!raw || typeof raw !== 'object') return null
-  const value = raw as Record<string, unknown>
-  if (value.protocolVersion !== 2) return null
-  const baseUrl = typeof value.baseUrl === 'string' ? value.baseUrl.trim() : ''
-  const sinkId = typeof value.sinkId === 'string' ? value.sinkId.trim() : ''
-  const token = typeof value.token === 'string' ? value.token.trim() : ''
-  const hostCertificatePem = typeof value.hostCertificatePem === 'string' ? value.hostCertificatePem.trim() : ''
-  const hostCertificateFingerprint = typeof value.hostCertificateFingerprint === 'string'
-    ? normalizeParallaxFingerprint(value.hostCertificateFingerprint)
-    : ''
-  if (!baseUrl || !sinkId || !token || !hostCertificatePem || !hostCertificateFingerprint) return null
-  try {
-    if (new URL(baseUrl).protocol !== 'https:') return null
-    if (parallaxCertificateFingerprint(hostCertificatePem) !== hostCertificateFingerprint) return null
-  } catch {
-    return null
-  }
-  const hostName = typeof value.hostName === 'string' ? value.hostName.slice(0, 80) : null
-  const pairedAt = typeof value.pairedAt === 'number' && Number.isFinite(value.pairedAt)
-    ? Math.max(0, value.pairedAt)
-    : 0
-  const lastConnectedAt = typeof value.lastConnectedAt === 'number' && Number.isFinite(value.lastConnectedAt)
-    ? Math.max(0, value.lastConnectedAt)
-    : null
-  // §20.19(g). Round-trip the host's endpoint UUID (committed at pair time) so the sink
-  // remembers "I was paired with this host before" symmetric to the sink-UUID-on-host pattern.
-  // Pre-§20 connections leave it undefined.
-  const hostParallaxEndpointUuid = typeof value.hostParallaxEndpointUuid === 'string' && value.hostParallaxEndpointUuid.trim()
-    ? value.hostParallaxEndpointUuid.trim()
-    : undefined
-  return {
-    protocolVersion: 2,
-    baseUrl,
-    sinkId,
-    token,
-    hostCertificatePem,
-    hostCertificateFingerprint,
-    hostName,
-    pairedAt,
-    lastConnectedAt,
-    ...(hostParallaxEndpointUuid ? { hostParallaxEndpointUuid } : {})
-  }
-}
-
-function loadParallaxSinkConnectionFromMeta(): PersistedParallaxSinkConnection | null {
-  const raw = library.getAppMeta(PARALLAX_SINK_CONNECTION_META_KEY)
-  if (!raw) return null
-  try {
-    const stored = JSON.parse(raw) as Record<string, unknown>
-    const token = unprotectLocalSecret(stored.protectedToken)
-    return token ? sanitizeParallaxSinkConnection({ ...stored, token }) : null
-  } catch {
-    return null
-  }
-}
-
-async function persistParallaxSinkConnection(next: PersistedParallaxSinkConnection): Promise<void> {
-  parallaxSinkConnection = { ...next }
-  const { token, ...publicFields } = parallaxSinkConnection
-  await library.setAppMeta(PARALLAX_SINK_CONNECTION_META_KEY, JSON.stringify({
-    ...publicFields,
-    protectedToken: protectLocalSecret(token)
-  }))
-}
-
-async function clearParallaxSinkConnection(): Promise<void> {
-  parallaxSinkConnection = null
-  await library.setAppMeta(PARALLAX_SINK_CONNECTION_META_KEY, '')
-}
-
-// §14.1.2 / §16.4 / §16.12(a). Boot-path auto-reconnect retry loop. The service's existing
-// `sinkReconnectTimer` ONLY covers in-session SSE/audio drops, not initial-connect failure
-// (verified at parallax.ts:728-733). So this owns the "sink boots while host is down, host
-// comes up later" case. Exponential backoff bounded at 60 s, indefinite retries — the sink
-// is supposed to be appliance-like and just reconnect when the host comes back. 401 is the
-// R-clear branch (§16.7 + §16.12(c)): the host explicitly revoked us, give up + clear creds.
-let parallaxAutoReconnectTimer: ReturnType<typeof setTimeout> | null = null
-let parallaxAutoReconnectAttempt = 0
-let parallaxAutoReconnectGeneration = 0
-
-function cancelParallaxAutoReconnect(): void {
-  if (parallaxAutoReconnectTimer !== null) {
-    clearTimeout(parallaxAutoReconnectTimer)
-    parallaxAutoReconnectTimer = null
-  }
-  parallaxAutoReconnectAttempt = 0
-  parallaxAutoReconnectGeneration += 1
-}
-
-async function attemptParallaxAutoReconnect(
-  connection: PersistedParallaxSinkConnection,
-  generation: number
-): Promise<void> {
-  if (generation !== parallaxAutoReconnectGeneration) return
-  // §16.12(b) host-vs-sink precedence: never silently turn a host instance into a sink. If
-  // host mode flipped on between scheduling and firing, abandon this attempt; the user can
-  // press Connect manually after disabling host.
-  if (parallaxHostConfig.enabled) {
-    cancelParallaxAutoReconnect()
-    return
-  }
-  // Use the latest persisted connection as the source of truth for the address — relocation
-  // (Pillar 3) updates it mid-loop, and we must not connect to / persist a stale baseUrl.
-  const active = parallaxSinkConnection ?? connection
-  try {
-    await parallaxService.connectSink(active)
-    if (generation !== parallaxAutoReconnectGeneration) return
-    parallaxAutoReconnectAttempt = 0
-    const updated: PersistedParallaxSinkConnection = { ...active, lastConnectedAt: Date.now() }
-    await persistParallaxSinkConnection(updated)
-  } catch (error) {
-    if (generation !== parallaxAutoReconnectGeneration) return
-    if (error instanceof ParallaxAuthError && error.status === 401) {
-      // R-clear per §16.7 — host explicitly revoked us. Wipe the credential, stop retrying.
-      await clearParallaxSinkConnection()
-      cancelParallaxAutoReconnect()
-      return
-    }
-    parallaxAutoReconnectAttempt += 1
-    // Pillar 3 — after a few failures against the persisted address, the host may have moved (sink
-    // booted while the host was at a new IP). Try to relocate it via mDNS; on success the persisted
-    // baseUrl is updated and the next attempt picks it up (and the attempt counter resets).
-    if (parallaxAutoReconnectAttempt >= PARALLAX_BOOT_RELOCATE_AFTER_ATTEMPTS) {
-      const relocated = await relocateParallaxHost()
-      if (generation !== parallaxAutoReconnectGeneration) return
-      if (relocated) parallaxAutoReconnectAttempt = 0
-    }
-    const next = parallaxSinkConnection ?? connection
-    const delayMs = Math.min(60_000, 1_000 * Math.pow(2, Math.min(parallaxAutoReconnectAttempt - 1, 6)))
-    parallaxAutoReconnectTimer = setTimeout(() => {
-      void attemptParallaxAutoReconnect(next, generation)
-    }, delayMs)
-  }
-}
-
-function startParallaxAutoReconnect(connection: PersistedParallaxSinkConnection): void {
-  cancelParallaxAutoReconnect()
-  const generation = parallaxAutoReconnectGeneration
-  void attemptParallaxAutoReconnect(connection, generation)
-}
-
-// Pillar 2 — OS power events. After the machine wakes, sockets that were live before sleep are
-// almost always half-open (no FIN), so without an explicit kick both roles would sit wedged until a
-// timeout/backoff elapsed. On resume we force a clean re-handshake immediately. Honors host-vs-sink
-// precedence and the sink-role toggle exactly like `parallax:startAutoReconnect`.
-function handleParallaxPowerResume(): void {
-  // Re-publish the mDNS advert — the multicast socket may have gone stale across sleep, and a paired
-  // sink relocating this host (Pillar 3) needs a fresh announcement to find it.
-  refreshParallaxAdvertisement()
-  if (parallaxHostConfig.enabled) {
-    // Host: drop phantom (half-open) sink clients so the woken host's view is accurate and
-    // reconnecting sinks get a clean handshake. The listening socket + activeStream are preserved.
-    parallaxService.handleHostPowerResume()
-    return
-  }
-  // Sink: force a fresh connect (attempt counter reset to 0 → no backoff delay). connectSink tears
-  // down the half-open connection first, so this recovers a wedged sink instantly instead of waiting
-  // out the liveness watchdog.
-  if (!parallaxSinkConnection || !parallaxSinkEnabled) return
-  startParallaxAutoReconnect(parallaxSinkConnection)
-}
-
-// Pillar 2 — proactive teardown on suspend so peers see a clean FIN and start reconnecting at once
-// rather than waiting out half-open detection. Best-effort: may not flush before the machine sleeps,
-// in which case the peer's own reconnect path still recovers it on resume.
-function handleParallaxPowerSuspend(): void {
-  if (parallaxHostConfig.enabled) {
-    parallaxService.handleHostPowerSuspend()
-    return
-  }
-  if (parallaxService.getStatus().sink.connected) {
-    void parallaxService.disconnectSink().catch(() => undefined)
-  }
-}
-
-// Pillar 3 — host relocation. Resolve a paired host's current address via mDNS by its remembered
-// endpoint UUID and, if it has moved, persist + return the new baseUrl. Returns null when there's no
-// UUID to search by (pre-Pillar-3 pairing), the host can't be found, or it's still at the persisted
-// address. Shared by the in-session reconnect (onSinkRelocate callback) and the boot-path loop.
-const PARALLAX_HOST_RESOLVE_TIMEOUT_MS = 4_000
-// Boot-path counterpart to the service's PARALLAX_RELOCATE_AFTER_ATTEMPTS — relocate after this many
-// failed initial-connect attempts against the persisted address (~3 ≈ the first few backoff cycles).
-const PARALLAX_BOOT_RELOCATE_AFTER_ATTEMPTS = 3
-async function relocateParallaxHost(): Promise<string | null> {
-  const connection = parallaxSinkConnection
-  const uuid = connection?.hostParallaxEndpointUuid?.trim()
-  if (!connection || !uuid) return null
-  let resolved: Awaited<ReturnType<typeof parallaxDiscoveryService.resolveHostByUuid>> = null
-  try {
-    resolved = await parallaxDiscoveryService.resolveHostByUuid(uuid, PARALLAX_HOST_RESOLVE_TIMEOUT_MS)
-  } catch (error) {
-    console.warn('Parallax host relocation lookup failed:', error)
-    return null
-  }
-  if (!resolved) return null
-  // Re-read: the connection may have been cleared/replaced while we were browsing.
-  const current = parallaxSinkConnection
-  if (!current || current.hostParallaxEndpointUuid?.trim() !== uuid) return null
-  if (resolved.baseUrl === current.baseUrl) return null
-  const updated: PersistedParallaxSinkConnection = { ...current, baseUrl: resolved.baseUrl }
-  try {
-    await persistParallaxSinkConnection(updated)
-  } catch (error) {
-    // Persist failure is non-fatal — still return the new URL so the live reconnect can use it; the
-    // next successful connect will re-persist lastConnectedAt anyway.
-    console.warn('Failed to persist relocated Parallax host address:', error)
-  }
-  console.log(`[parallax] relocated host ${uuid} → ${resolved.baseUrl}`)
-  return resolved.baseUrl
-}
-
-async function loadLocalApiConfigFromMeta(): Promise<LocalApiServiceConfig> {
-  const enabled = parseMetaBoolean(library.getAppMeta(LOCAL_API_ENABLED_META_KEY), false)
-  const controlsEnabledStored = parseMetaBoolean(library.getAppMeta(LOCAL_API_CONTROLS_ENABLED_META_KEY), false)
-  const librarySearchEnabled = parseMetaBoolean(library.getAppMeta(LOCAL_API_LIBRARY_SEARCH_ENABLED_META_KEY), false)
-  const libraryWriteEnabled = parseMetaBoolean(library.getAppMeta(LOCAL_API_LIBRARY_WRITE_ENABLED_META_KEY), false)
-
-  const rawPort = library.getAppMeta(LOCAL_API_PORT_META_KEY)
-  let port = LOCAL_API_DEFAULT_PORT
-  if (rawPort !== null) {
-    try {
-      port = normalizeLocalApiPort(rawPort)
-    } catch {
-      port = LOCAL_API_DEFAULT_PORT
-    }
-  }
-
-  let token = library.getAppMeta(LOCAL_API_TOKEN_META_KEY) ?? ''
-  token = token.trim()
-  if (!token) {
-    token = generateLocalApiToken()
-  }
-
-  const normalized: LocalApiServiceConfig = {
-    enabled,
-    controlsEnabled: controlsEnabledStored,
-    librarySearchEnabled,
-    libraryWriteEnabled,
-    port,
-    token
-  }
-
-  const needsPersistence =
-    library.getAppMeta(LOCAL_API_ENABLED_META_KEY) !== (normalized.enabled ? '1' : '0') ||
-    library.getAppMeta(LOCAL_API_CONTROLS_ENABLED_META_KEY) !== (normalized.controlsEnabled ? '1' : '0') ||
-    library.getAppMeta(LOCAL_API_LIBRARY_SEARCH_ENABLED_META_KEY) !== (normalized.librarySearchEnabled ? '1' : '0') ||
-    library.getAppMeta(LOCAL_API_LIBRARY_WRITE_ENABLED_META_KEY) !== (normalized.libraryWriteEnabled ? '1' : '0') ||
-    library.getAppMeta(LOCAL_API_PORT_META_KEY) !== String(normalized.port) ||
-    library.getAppMeta(LOCAL_API_TOKEN_META_KEY) !== normalized.token
-
-  if (needsPersistence) {
-    try {
-      await persistLocalApiConfig(normalized)
-    } catch (error) {
-      console.warn('Failed to persist normalized local API settings:', error)
-    }
-  }
-
-  return normalized
-}
-
-async function loadCompanionApiReferenceSigner(): Promise<CompanionApiReferenceSigner> {
-  const persisted = library.getAppMeta(COMPANION_API_REFERENCE_SECRET_META_KEY)?.trim() ?? ''
-  if (persisted) {
-    try {
-      return new CompanionApiReferenceSigner(persisted)
-    } catch {
-      // Replace invalid legacy or corrupted material below.
-    }
-  }
-
-  const secret = randomBytes(32).toString('base64url')
-  await library.setAppMeta(COMPANION_API_REFERENCE_SECRET_META_KEY, secret)
-  return new CompanionApiReferenceSigner(secret)
-}
-
-async function loadPhoneRemoteConfigFromMeta(controlsEnabled: boolean): Promise<PhoneRemoteServiceConfig> {
-  const enabled = parseMetaBoolean(library.getAppMeta(PHONE_REMOTE_ENABLED_META_KEY), false)
-  const syncEnabled = parseMetaBoolean(library.getAppMeta(PHONE_REMOTE_SYNC_ENABLED_META_KEY), true)
-
-  const rawPort = library.getAppMeta(PHONE_REMOTE_PORT_META_KEY)
-  let port = PHONE_REMOTE_DEFAULT_PORT
-  if (rawPort !== null) {
-    try {
-      port = normalizePhoneRemotePort(rawPort)
-    } catch {
-      port = PHONE_REMOTE_DEFAULT_PORT
-    }
-  }
-
-  const normalized: PhoneRemoteServiceConfig = {
-    hardwareEnabled: library.getAppMeta(HARDWARE_ENABLED_META_KEY) === null ? undefined : parseMetaBoolean(library.getAppMeta(HARDWARE_ENABLED_META_KEY), false),
-    enabled,
-    controlsEnabled,
-    syncEnabled,
-    port
-  }
-
-  const needsPersistence =
-    library.getAppMeta(PHONE_REMOTE_ENABLED_META_KEY) !== (normalized.enabled ? '1' : '0') ||
-    library.getAppMeta(PHONE_REMOTE_SYNC_ENABLED_META_KEY) !== (normalized.syncEnabled ? '1' : '0') ||
-    library.getAppMeta(PHONE_REMOTE_PORT_META_KEY) !== String(normalized.port)
-
-  if (needsPersistence) {
-    try {
-      await persistPhoneRemoteConfig(normalized)
-    } catch (error) {
-      console.warn('Failed to persist normalized phone remote settings:', error)
-    }
-  }
-
-  return normalized
-}
-
-async function loadParallaxHostConfigFromMeta(): Promise<ParallaxHostConfig> {
-  const enabled = parseMetaBoolean(library.getAppMeta(PARALLAX_HOST_ENABLED_META_KEY), false)
-
-  const rawPort = library.getAppMeta(PARALLAX_HOST_PORT_META_KEY)
-  let port = PARALLAX_DEFAULT_PORT
-  if (rawPort !== null) {
-    try {
-      port = normalizeParallaxPort(rawPort)
-    } catch {
-      port = PARALLAX_DEFAULT_PORT
-    }
-  }
-
-  const normalized: ParallaxHostConfig = { enabled, port }
-  const needsPersistence =
-    library.getAppMeta(PARALLAX_HOST_ENABLED_META_KEY) !== (normalized.enabled ? '1' : '0') ||
-    library.getAppMeta(PARALLAX_HOST_PORT_META_KEY) !== String(normalized.port)
-
-  if (needsPersistence) {
-    try {
-      await persistParallaxHostConfig(normalized)
-    } catch (error) {
-      console.warn('Failed to persist normalized Parallax host settings:', error)
-    }
-  }
-
-  return normalized
-}
-
-async function loadPhoneRemotePairedDevicesFromMeta(): Promise<PersistedPhoneRemotePairedDevice[]> {
-  let pairedDevices = sanitizePhoneRemotePairedDevices([])
-  const rawPairedDevices = library.getAppMeta(PHONE_REMOTE_PAIRED_DEVICES_META_KEY)
-  if (rawPairedDevices) {
-    try {
-      pairedDevices = sanitizePhoneRemotePairedDevices(JSON.parse(rawPairedDevices))
-    } catch {
-      pairedDevices = sanitizePhoneRemotePairedDevices([])
-    }
-  }
-
-  if (library.getAppMeta(PHONE_REMOTE_PAIRED_DEVICES_META_KEY) !== JSON.stringify(pairedDevices)) {
-    try {
-      await persistPhoneRemotePairedDevices(pairedDevices)
-    } catch (error) {
-      console.warn('Failed to persist normalized phone remote paired devices:', error)
-    }
-  } else {
-    phoneRemotePairedDevices = pairedDevices.map((device) => ({ ...device }))
-  }
-
-  return pairedDevices
-}
-
-async function loadParallaxPairedSinksFromMeta(): Promise<PersistedParallaxPairedSink[]> {
-  let pairedSinks = sanitizeParallaxPairedSinks([])
-  const rawPairedSinks = library.getAppMeta(PARALLAX_PAIRED_SINKS_META_KEY)
-  if (rawPairedSinks) {
-    try {
-      pairedSinks = sanitizeParallaxPairedSinks(JSON.parse(rawPairedSinks))
-    } catch {
-      pairedSinks = sanitizeParallaxPairedSinks([])
-    }
-  }
-
-  if (library.getAppMeta(PARALLAX_PAIRED_SINKS_META_KEY) !== JSON.stringify(pairedSinks)) {
-    try {
-      await persistParallaxPairedSinks(pairedSinks)
-    } catch (error) {
-      console.warn('Failed to persist normalized Parallax paired sinks:', error)
-    }
-  } else {
-    parallaxPairedSinks = pairedSinks.map((sink) => ({ ...sink }))
-  }
-
-  return pairedSinks
-}
-
-async function applyLocalApiConfig(config: LocalApiServiceConfig): Promise<ReturnType<typeof localApiService.getStatus>> {
-  localApiConfig = { ...config }
-  await persistLocalApiConfig(localApiConfig)
-  return localApiService.applyConfig(localApiConfig)
-}
-
-async function applyPhoneRemoteConfig(
-  config: PhoneRemoteServiceConfig
-): Promise<ReturnType<typeof phoneRemoteService.getStatus>> {
-  phoneRemoteConfig = { ...config }
-  await persistPhoneRemoteConfig(phoneRemoteConfig)
-  const status = await phoneRemoteService.applyConfig(phoneRemoteConfig)
-  refreshPhoneRemoteDiscoveryAdvertisement(status)
-  return status
-}
-
-async function applyParallaxHostConfig(
-  config: ParallaxHostConfig
-): Promise<ReturnType<typeof parallaxService.getStatus>> {
-  parallaxHostConfig = { ...config }
-  await persistParallaxHostConfig(parallaxHostConfig)
-  const status = await parallaxService.applyHostConfig(parallaxHostConfig)
-  // Pillar 3 — keep the mDNS advert in step with host enable/disable so a paired sink can relocate
-  // this host by UUID. Precedence-aware: falls back to the sink advert (or none) when host is off.
-  refreshParallaxAdvertisement()
-  return status
-}
-
-function normalizeOptionalMetaText(value: string | null): string | null {
-  if (value == null) return null
-  const normalized = value.trim()
-  return normalized.length > 0 ? normalized : null
-}
-
-function createOfficialLastFmProfile(
-  sessionKey: string | null = null,
-  username: string | null = null,
-  pendingScrobbles = sanitizePendingScrobbles([]),
-  enabled = false
-): LastFmProfileConfig {
-  return {
-    id: LASTFM_OFFICIAL_PROFILE_ID,
-    kind: 'official',
-    protocol: 'lastfm2',
-    name: 'Official Last.fm',
-    apiBaseUrl: LASTFM_OFFICIAL_API_BASE_URL,
-    enabled,
-    sessionKey,
-    username,
-    pendingScrobbles
-  }
-}
-
-function normalizeLastFmProfileName(value: unknown, fallback: string): string {
-  if (typeof value !== 'string') return fallback
-  const normalized = value.replace(/\s+/g, ' ').trim()
-  return normalized.length > 0 ? normalized.slice(0, 80) : fallback
-}
-
-function normalizeLastFmProfileEnabled(record: Record<string, unknown>, defaultEnabled: boolean): boolean {
-  return typeof record.enabled === 'boolean' ? record.enabled : defaultEnabled
-}
-
-function normalizeLastFmProfilesFromMeta(raw: unknown, legacyActiveProfileId: string): LastFmProfileConfig[] | null {
-  if (!Array.isArray(raw)) return null
-
-  const customProfiles: LastFmProfileConfig[] = []
-  let officialProfile = createOfficialLastFmProfile(null, null, sanitizePendingScrobbles([]), legacyActiveProfileId === LASTFM_OFFICIAL_PROFILE_ID)
-  const usedIds = new Set<string>([LASTFM_OFFICIAL_PROFILE_ID])
-
-  for (const item of raw) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const record = item as Record<string, unknown>
-    const sessionKey = normalizeOptionalMetaText(typeof record.sessionKey === 'string' ? record.sessionKey : null)
-    const username = normalizeOptionalMetaText(typeof record.username === 'string' ? record.username : null)
-    const pendingScrobbles = sanitizePendingScrobbles(record.pendingScrobbles)
-
-    if (record.kind === 'official' || record.id === LASTFM_OFFICIAL_PROFILE_ID) {
-      officialProfile = createOfficialLastFmProfile(
-        sessionKey,
-        username,
-        pendingScrobbles,
-        normalizeLastFmProfileEnabled(record, legacyActiveProfileId === LASTFM_OFFICIAL_PROFILE_ID)
-      )
-      continue
-    }
-
-    if (record.kind !== 'custom') continue
-    const protocol = normalizeLastFmScrobbleProtocol(record.protocol)
-    const apiBaseUrl = protocol === 'listenbrainz'
-      ? parseListenBrainzApiBaseUrl(record.apiBaseUrl)
-      : parseLastFmApiBaseUrl(record.apiBaseUrl)
-    if (!apiBaseUrl) continue
-    if (protocol === 'lastfm2' && apiBaseUrl === LASTFM_OFFICIAL_API_BASE_URL) continue
-
-    const rawId = normalizeOptionalMetaText(typeof record.id === 'string' ? record.id : null)
-    const id = rawId && rawId !== LASTFM_OFFICIAL_PROFILE_ID && !usedIds.has(rawId)
-      ? rawId
-      : `custom-profile-${customProfiles.length + 1}`
-    usedIds.add(id)
-    const defaultEnabled = id === legacyActiveProfileId || rawId === legacyActiveProfileId
-
-    customProfiles.push({
-      id,
-      kind: 'custom',
-      protocol,
-      name: normalizeLastFmProfileName(record.name, 'Custom endpoint'),
-      apiBaseUrl,
-      enabled: normalizeLastFmProfileEnabled(record, defaultEnabled),
-      sessionKey,
-      username,
-      pendingScrobbles
-    })
-  }
-
-  return [officialProfile, ...customProfiles]
-}
-
-function getLegacyLastFmProfile(config: LastFmServiceConfig): LastFmProfileConfig {
-  return config.profiles.find((profile) => profile.enabled) ??
-    config.profiles.find((profile) => profile.id === config.activeProfileId) ??
-    config.profiles[0]
-}
-
-async function persistLastFmConfig(config: LastFmServiceConfig): Promise<void> {
-  const activeProfile = getLegacyLastFmProfile(config)
-  await library.setAppMeta(LASTFM_ENABLED_META_KEY, config.enabled ? '1' : '0')
-  await library.setAppMeta(LASTFM_ACTIVE_PROFILE_ID_META_KEY, config.activeProfileId)
-  await library.setAppMeta(LASTFM_PROFILES_META_KEY, JSON.stringify(config.profiles))
-  await library.setAppMeta(
-    LASTFM_API_BASE_URL_META_KEY,
-    activeProfile.protocol === 'listenbrainz'
-      ? (parseListenBrainzApiBaseUrl(activeProfile.apiBaseUrl) ?? activeProfile.apiBaseUrl)
-      : normalizeLastFmApiBaseUrl(activeProfile.apiBaseUrl)
-  )
-  await library.setAppMeta(LASTFM_SESSION_KEY_META_KEY, activeProfile.sessionKey ?? '')
-  await library.setAppMeta(LASTFM_SESSION_USERNAME_META_KEY, activeProfile.username ?? '')
-  await library.setAppMeta(
-    LASTFM_PENDING_SCROBBLES_META_KEY,
-    JSON.stringify(activeProfile.pendingScrobbles)
-  )
-}
-
-async function loadLastFmConfigFromMeta(): Promise<LastFmServiceConfig> {
-  let profiles: LastFmProfileConfig[] | null = null
-  let activeProfileId = normalizeOptionalMetaText(library.getAppMeta(LASTFM_ACTIVE_PROFILE_ID_META_KEY)) ?? LASTFM_OFFICIAL_PROFILE_ID
-  const rawProfiles = library.getAppMeta(LASTFM_PROFILES_META_KEY)
-  if (rawProfiles) {
-    try {
-      profiles = normalizeLastFmProfilesFromMeta(JSON.parse(rawProfiles), activeProfileId)
-    } catch {
-      profiles = null
-    }
-  }
-
-  if (!profiles) {
-    const rawApiBaseUrl = library.getAppMeta(LASTFM_API_BASE_URL_META_KEY)
-    const hasStoredApiBaseUrl = rawApiBaseUrl != null && rawApiBaseUrl.trim().length > 0
-    const parsedStoredApiBaseUrl = hasStoredApiBaseUrl ? parseLastFmApiBaseUrl(rawApiBaseUrl) : null
-    const apiBaseUrl = parsedStoredApiBaseUrl ?? LASTFM_OFFICIAL_API_BASE_URL
-    const invalidStoredApiBaseUrl = hasStoredApiBaseUrl && parsedStoredApiBaseUrl == null
-    const sessionKey = invalidStoredApiBaseUrl ? null : normalizeOptionalMetaText(library.getAppMeta(LASTFM_SESSION_KEY_META_KEY))
-    const username = invalidStoredApiBaseUrl ? null : normalizeOptionalMetaText(library.getAppMeta(LASTFM_SESSION_USERNAME_META_KEY))
-
-    let pendingScrobbles = sanitizePendingScrobbles([])
-    const rawPendingScrobbles = library.getAppMeta(LASTFM_PENDING_SCROBBLES_META_KEY)
-    if (rawPendingScrobbles) {
-      try {
-        pendingScrobbles = sanitizePendingScrobbles(JSON.parse(rawPendingScrobbles))
-      } catch {
-        pendingScrobbles = sanitizePendingScrobbles([])
-      }
-    }
-
-    if (isLastFmCustomEndpoint(apiBaseUrl)) {
-      activeProfileId = 'custom-lastfm-endpoint'
-      profiles = [
-        createOfficialLastFmProfile(),
-        {
-          id: activeProfileId,
-          kind: 'custom',
-          protocol: 'lastfm2',
-          name: 'Custom Last.fm endpoint',
-          apiBaseUrl,
-          enabled: Boolean(sessionKey && username) && LASTFM_API_KEY.length > 0 && LASTFM_SHARED_SECRET.length > 0,
-          sessionKey,
-          username,
-          pendingScrobbles
-        }
-      ]
-    } else {
-      activeProfileId = LASTFM_OFFICIAL_PROFILE_ID
-      profiles = [createOfficialLastFmProfile(
-        sessionKey,
-        username,
-        pendingScrobbles,
-        Boolean(sessionKey && username) && LASTFM_API_KEY.length > 0 && LASTFM_SHARED_SECRET.length > 0
-      )]
-    }
-  }
-
-  if (!profiles.some((profile) => profile.id === activeProfileId)) {
-    activeProfileId = LASTFM_OFFICIAL_PROFILE_ID
-  }
-
-  profiles = profiles.map((profile) => {
-    const connected = profile.protocol === 'listenbrainz'
-      ? Boolean(profile.sessionKey)
-      : Boolean(profile.sessionKey && profile.username)
-    const hasRequiredApiCredentials = !lastFmProfileRequiresApiCredentials(profile) ||
-      (LASTFM_API_KEY.length > 0 && LASTFM_SHARED_SECRET.length > 0)
-
-    return {
-      ...profile,
-      enabled: profile.enabled && connected && hasRequiredApiCredentials
-    }
-  })
-  const enabledStored = parseMetaBoolean(library.getAppMeta(LASTFM_ENABLED_META_KEY), false)
-  const normalized: LastFmServiceConfig = {
-    enabled: enabledStored,
-    activeProfileId,
-    profiles
-  }
-
-  const needsPersistence =
-    library.getAppMeta(LASTFM_ENABLED_META_KEY) !== (normalized.enabled ? '1' : '0') ||
-    library.getAppMeta(LASTFM_ACTIVE_PROFILE_ID_META_KEY) !== normalized.activeProfileId ||
-    library.getAppMeta(LASTFM_PROFILES_META_KEY) !== JSON.stringify(normalized.profiles)
-
-  if (needsPersistence) {
-    try {
-      await persistLastFmConfig(normalized)
-    } catch (error) {
-      console.warn('Failed to persist normalized Last.fm settings:', error)
-    }
-  }
-
-  return normalized
-}
-
-async function applyLastFmConfig(config: LastFmServiceConfig): Promise<ReturnType<typeof lastFmService.getStatus>> {
-  const normalized: LastFmServiceConfig = {
-    enabled: config.enabled,
-    activeProfileId: config.activeProfileId,
-    profiles: config.profiles.map((profile) => ({
-      ...profile,
-      protocol: normalizeLastFmScrobbleProtocol(profile.protocol),
-      apiBaseUrl: profile.protocol === 'listenbrainz'
-        ? (parseListenBrainzApiBaseUrl(profile.apiBaseUrl) ?? profile.apiBaseUrl)
-        : normalizeLastFmApiBaseUrl(profile.apiBaseUrl),
-      enabled: Boolean(profile.enabled),
-      pendingScrobbles: [...profile.pendingScrobbles]
-    }))
-  }
-  lastFmConfig = normalized
-  await persistLastFmConfig(lastFmConfig)
-  return lastFmService.applyConfig(lastFmConfig)
-}
 
 interface PersistedLyricsConfig {
   enabled: boolean
@@ -3364,98 +1412,6 @@ function normalizeLyricsImportFormat(rawFormat: unknown): LyricsFormat {
   return rawFormat === 'xlrc' || rawFormat === 'plain' || rawFormat === 'lrc' ? rawFormat : 'lrc'
 }
 
-async function createScopePopoutWindow(scope: ScopeKind): Promise<void> {
-  const existing = getScopePopoutWindow(scope)
-  if (existing) {
-    if (existing.isMinimized()) {
-      existing.restore()
-    }
-    existing.focus()
-    setScopePopoutOpenState(scope, true)
-    return
-  }
-
-  const defaults = SCOPE_POPOUT_DEFAULTS[scope]
-  const position = resolveScopePopoutPosition(scope)
-
-  const scopeWindow = new BrowserWindow({
-    width: defaults.width,
-    height: defaults.height,
-    minWidth: defaults.minWidth,
-    minHeight: defaults.minHeight,
-    frame: false,
-    transparent: false,
-    backgroundColor: '#05070c',
-    autoHideMenuBar: true,
-    resizable: true,
-    maximizable: false,
-    fullscreenable: false,
-    title: defaults.title,
-    ...position,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true,
-      nodeIntegration: false,
-      backgroundThrottling: false
-    }
-  })
-  scopePopoutWindows[scope] = scopeWindow
-  setScopePopoutOpenState(scope, true)
-  logMemoryDiagnosticsMainEvent('window_opened', {
-    windowType: 'scope_popout',
-    scope
-  })
-
-  scopeWindow.on('ready-to-show', () => {
-    scopeWindow.show()
-  })
-
-  scopeWindow.on('closed', () => {
-    scopePopoutWindows[scope] = null
-    setScopePopoutOpenState(scope, false)
-    logMemoryDiagnosticsMainEvent('window_closed', {
-      windowType: 'scope_popout',
-      scope
-    })
-  })
-
-  scopeWindow.webContents.on('did-finish-load', () => {
-    const latestChunk = latestScopePopoutChunks[scope]
-    if (latestChunk) {
-      scopeWindow.webContents.send('scope-popout:chunk', latestChunk)
-    }
-    broadcastScopePopoutState()
-  })
-
-  if (isDev && process.env['ELECTRON_RENDERER_URL']) {
-    await scopeWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}?window=scope-popout&scope=${scope}`)
-  } else {
-    await scopeWindow.loadFile(join(__dirname, '../renderer/index.html'), {
-      query: { window: 'scope-popout', scope }
-    })
-  }
-}
-
-function recallScopePopoutWindow(scope: ScopeKind): void {
-  const scopeWindow = getScopePopoutWindow(scope)
-  if (scopeWindow) {
-    scopeWindow.close()
-    return
-  }
-
-  setScopePopoutOpenState(scope, false)
-}
-
-function closeAllScopePopoutWindows(): void {
-  for (const scope of SCOPE_KINDS) {
-    const scopeWindow = getScopePopoutWindow(scope)
-    if (scopeWindow) {
-      scopeWindow.close()
-    }
-  }
-}
-
 function applyRuntimeIconImage(image: Electron.NativeImage): void {
   if (process.platform === 'darwin') {
     app.dock?.setIcon(image)
@@ -3472,13 +1428,6 @@ function applyRuntimeIconImage(image: Electron.NativeImage): void {
 
   if (lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()) {
     lyricsPopoutWindow.setIcon(image)
-  }
-
-  for (const scope of SCOPE_KINDS) {
-    const scopeWindow = getScopePopoutWindow(scope)
-    if (scopeWindow) {
-      scopeWindow.setIcon(image)
-    }
   }
 }
 
@@ -3595,30 +1544,6 @@ function broadcastLyricsPopoutWindowState(): void {
   if (lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()) {
     lyricsPopoutWindow.webContents.send('lyrics-popout:windowState', payload)
   }
-}
-
-function broadcastLocalApiStatus(): void {
-  if (isAppQuitting) return
-  const payload = localApiService.getStatus()
-  sendToWindow(mainWindow, 'local-api:status', payload)
-}
-
-function broadcastPhoneRemoteStatus(): void {
-  if (isAppQuitting) return
-  const payload = phoneRemoteService.getStatus()
-  sendToWindow(mainWindow, 'phone-remote:status', payload)
-  refreshTrayMenu()
-}
-
-function broadcastParallaxStatus(): void {
-  if (isAppQuitting) return
-  const payload = parallaxService.getStatus()
-  sendToWindow(mainWindow, 'parallax:status', payload)
-}
-
-function broadcastLastFmStatus(): void {
-  const payload = lastFmService.getStatus()
-  sendToWindow(mainWindow, 'lastfm:status', payload)
 }
 
 function broadcastLyricsStatus(): void {
@@ -4595,14 +2520,12 @@ function schedulePersistMainWindowPrefs(): void {
 function captureMiniWindowPrefs(): MiniPlayerWindowPrefs | null {
   if (!miniWindow || miniWindow.isDestroyed()) return null
   const bounds = miniWindow.getBounds()
-  const visualizerMode = normalizeMiniPlayerVisualizerMode(miniWindowPrefs?.visualizerMode)
   return {
     x: bounds.x,
     y: bounds.y,
     width: bounds.width,
     height: bounds.height,
-    alwaysOnTop: miniWindow.isAlwaysOnTop(),
-    visualizerMode
+    alwaysOnTop: miniWindow.isAlwaysOnTop()
   }
 }
 
@@ -4739,9 +2662,6 @@ async function createMiniPlayerWindow(): Promise<void> {
   miniWindow.webContents.on('did-finish-load', () => {
     if (latestMiniPlayerSnapshot) {
       miniWindow?.webContents.send('mini-player:snapshot', latestMiniPlayerSnapshot)
-    }
-    if (latestMiniVisualizerChunk) {
-      miniWindow?.webContents.send('mini-player:visualizerChunk', latestMiniVisualizerChunk)
     }
     broadcastMiniWindowState()
   })
@@ -4929,7 +2849,6 @@ function createWindow(): void {
   mainWindow.on('closed', () => {
     globalInputShortcutService.clear()
     mainWindow = null
-    notchController?.mainWindowClosed()
     trayRendererReady = false
     latestTrayRendererState = { ...DEFAULT_TRAY_RENDERER_STATE }
     associatedOpenRendererReady = false
@@ -4939,7 +2858,6 @@ function createWindow(): void {
     if (lyricsPopoutWindow && !lyricsPopoutWindow.isDestroyed()) {
       lyricsPopoutWindow.close()
     }
-    closeAllScopePopoutWindows()
     logMemoryDiagnosticsMainEvent('window_closed', {
       windowType: 'main'
     }, { captureSample: false })
@@ -4969,10 +2887,7 @@ function createWindow(): void {
   flushAssociatedOpenFiles()
   broadcastMiniWindowState()
   broadcastLyricsPopoutWindowState()
-  broadcastScopePopoutState()
-  broadcastLocalApiStatus()
   broadcastLyricsStatus()
-  notchController?.reconcile()
 }
 
 async function maybeRunAudioMetadataBackfillOnce(): Promise<void> {
@@ -5377,7 +3292,7 @@ function getArtworkThumbnailBytesByHash(
   const allowOriginalFallback = options?.allowOriginalFallback !== false
 
   // Deduplicate concurrent generation per hash+size across all entry points
-  // (IPC, custom protocol, remote controller services).
+  // (IPC, custom protocol).
   const requestKey = `${getArtworkThumbnailCacheKey(hash, maxEdgePx)}:${allowOriginalFallback ? 'fallback' : 'strict'}`
   const pending = artworkThumbnailRequestCache.get(requestKey)
   if (pending) return pending
@@ -5482,18 +3397,10 @@ app.on('open-file', (event, filePath) => {
 
 queueAssociatedOpenFiles(parseAssociatedOpenPathsFromArgv(process.argv))
 
-// §14.1.4 — `--zone` CLI flag forces the renderer into Zone Display layout for this launch
-// without mutating the persisted `openZoneDisplayOnLaunch` preference. Translated to an env var
-// here so the preload (which can't reach argv with contextIsolation) reads a single signal.
-// PARALLAX_LAUNCH_ZONE=1 set externally works too — same code path on the preload side.
-if (process.argv.includes('--zone')) {
-  process.env.PARALLAX_LAUNCH_ZONE = '1'
-}
-
 app.whenReady().then(async () => {
   // Grant audio-capture permission up front so Web Audio's AudioContext.outputLatency reports at
   // 1ms precision instead of 8ms — Blink quantizes it coarsely until the document holds microphone
-  // permission, and Parallax output-latency compensation depends on accurate readings. This app
+  // permission, and output-delay compensation depends on accurate readings. This app
   // only loads its own trusted bundled UI (and already uses getUserMedia for output calibration),
   // so this is not a meaningful expansion of what the renderer could already do.
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
@@ -5507,7 +3414,6 @@ app.whenReady().then(async () => {
 
   // Initialize library database
   await library.initDatabase()
-  companionApiReferenceSigner = await loadCompanionApiReferenceSigner()
   try {
     const orphanedRemoteDeleted = await library.cleanupOrphanedRemoteTracks()
     if (orphanedRemoteDeleted > 0) {
@@ -5561,72 +3467,10 @@ app.whenReady().then(async () => {
   miniWindowPrefs = await loadMiniWindowPrefs()
   lyricsPopoutWindowPrefs = await loadLyricsPopoutWindowPrefs()
   desktopIntegrationPrefs = await loadDesktopIntegrationPrefs()
-  notchController = new NotchController({
-    getMainWindow: () => mainWindow,
-    openAstra: focusOrCreateMainWindow,
-    sendCommand: sendMiniPlayerCommand,
-    preload: join(__dirname, '../preload/index.js'),
-    rendererFile: join(__dirname, '../renderer/index.html'),
-    rendererUrl: isDev ? process.env['ELECTRON_RENDERER_URL'] : undefined,
-  })
-  await notchController.initialize()
-  localApiConfig = await loadLocalApiConfigFromMeta()
-  phoneRemoteConfig = await loadPhoneRemoteConfigFromMeta(localApiConfig.controlsEnabled)
-  parallaxHostConfig = await loadParallaxHostConfigFromMeta()
-  await migratePhoneRemoteSecurityV3()
-  await migrateParallaxSecurityV2()
-  phoneRemoteTlsIdentity = await loadOrCreatePhoneRemoteTlsIdentity()
-  phoneRemoteService.setTlsIdentity(phoneRemoteTlsIdentity)
-  parallaxTlsIdentity = await loadOrCreateParallaxTlsIdentity()
-  parallaxService.setTlsIdentity(parallaxTlsIdentity)
-  phoneRemotePairedDevices = await loadPhoneRemotePairedDevicesFromMeta()
-  if (phoneRemoteConfig.hardwareEnabled === undefined) {
-    phoneRemoteConfig.hardwareEnabled = phoneRemoteConfig.enabled && phoneRemotePairedDevices.some(device => device.clientKind === 'hardware' && device.revokedAt === null)
-    await persistPhoneRemoteConfig(phoneRemoteConfig)
-  }
-  parallaxPairedSinks = await loadParallaxPairedSinksFromMeta()
-  parallaxSinkConnection = loadParallaxSinkConnectionFromMeta()
-  // §20 Commit 1. Sink-enabled migration MUST read after `parallaxSinkConnection` is loaded —
-  // the migration condition checks "did this user have a persisted sink connection pre-§20."
-  // Endpoint UUID is lazy-generated regardless of role and persisted on first launch.
-  parallaxSinkEnabled = await loadParallaxSinkEnabledFromMeta()
-  parallaxEndpointUuid = await loadParallaxEndpointUuidFromMeta()
-  // §20 Commit 2 + 3. Kick the sink surface at boot if sink is already enabled from a previous
-  // launch (either user-toggled or migrated per §20.19(d)). Safe to call before mainWindow
-  // exists — mDNS + listener don't need the renderer. `startParallaxSinkSurface` enforces the
-  // listener-before-advertise ordering per Codex round 1 finding (medium).
-  if (parallaxSinkEnabled) {
-    await startParallaxSinkSurface()
-  }
-  phoneRemoteService.replacePairedDevices(phoneRemotePairedDevices)
-  parallaxService.replacePairedSinks(parallaxPairedSinks)
-  await localApiService.applyConfig(localApiConfig)
-  await phoneRemoteService.applyConfig(phoneRemoteConfig)
-  refreshPhoneRemoteDiscoveryAdvertisement()
-  await parallaxService.applyHostConfig(parallaxHostConfig)
-  // Pillar 3 — publish the role-appropriate mDNS advert now that both host config and sink-enabled
-  // are loaded (the sink surface above may have advertised role=sink before host config was known;
-  // this corrects to role=host when host mode is the active role).
-  refreshParallaxAdvertisement()
-  // Pillar 2 — wire OS power events so parallax recovers instantly on sleep→wake instead of waiting
-  // out a timeout/backoff. Registered once at boot; the handlers themselves are role-aware and
-  // no-op when parallax isn't active.
-  powerMonitor.on('resume', handleParallaxPowerResume)
-  powerMonitor.on('suspend', handleParallaxPowerSuspend)
-  // §14.1.2 follow-up (Codex round 2, finding 1). Auto-reconnect used to kick off here, BEFORE
-  // createWindow(). But `onSinkEvent` / `onSinkAudioChunk` only forward to mainWindow if it
-  // exists — a successful pre-window /join would drop the one-shot `stream-start` event and
-  // early audio chunks on the floor. The renderer-side `parallaxStore.init()` now calls
-  // `parallax:startAutoReconnect` after subscriptions + AudioEngine are ready; main just stages
-  // the saved connection in memory here and waits.
-  lastFmConfig = await loadLastFmConfigFromMeta()
-  await lastFmService.applyConfig(lastFmConfig)
   const lyricsConfig = await loadLyricsConfigFromMeta()
   lyricsOnlineEnabled = lyricsConfig.enabled
   lyricsLrclibBaseUrl = lyricsConfig.lrclibBaseUrl
   lyricsService.applyConfig(lyricsOnlineEnabled, lyricsLrclibBaseUrl)
-  localApiService.publishSnapshot(latestMiniPlayerSnapshot)
-  phoneRemoteService.publishSnapshot(latestMiniPlayerSnapshot)
   refreshSubsonicStatusCache(false)
   refreshJellyfinStatusCache(false)
 
@@ -5681,7 +3525,6 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   isAppQuitting = true
-  notchController?.dispose()
   destroyAppTray()
   globalInputShortcutService.clear()
   if (mainWindowPersistTimer !== null) {
@@ -5723,23 +3566,8 @@ app.on('before-quit', () => {
   void persistMainWindowPrefs()
   void persistMiniWindowPrefs()
   void persistLyricsPopoutWindowPrefs()
-  closeAllScopePopoutWindows()
   void memoryDiagnosticsService?.shutdown()
   void libraryDiagnosticsService?.shutdown()
-  void localApiService.stop()
-  void phoneRemoteService.stop()
-  phoneRemoteDiscoveryService.destroy()
-  void parallaxService.stop()
-  // §20 Commit 2. Release the mDNS socket on quit so a relaunched Astra doesn't fight the
-  // prior instance for the multicast group. Idempotent — safe even when no advert was running.
-  parallaxDiscoveryService.destroy()
-  // §20 Commit 3. Close the sink listener port. Fire-and-forget — the listen socket will close
-  // when the process exits regardless, this just keeps the quit log clean.
-  void parallaxSinkListener.stop().catch((error) => {
-    console.warn('Failed to stop Parallax sink listener on quit:', error)
-  })
-  lastFmService.stop()
-  discordRpcService.shutdown()
   library.closeDatabase()
 })
 
@@ -5855,23 +3683,6 @@ ipcMain.handle('mini-player:isCursorInsideWindow', (event) => {
     && cursor.y < bounds.y + bounds.height
 })
 
-ipcMain.handle('mini-player:setVisualizerMode', async (_event, mode: unknown) => {
-  const visualizerMode = normalizeMiniPlayerVisualizerMode(mode)
-
-  if (!miniWindowPrefs) {
-    miniWindowPrefs = await loadMiniWindowPrefs()
-  }
-
-  miniWindowPrefs = {
-    ...miniWindowPrefs,
-    visualizerMode,
-  }
-
-  await saveMiniWindowPrefs(miniWindowPrefs)
-  broadcastMiniWindowState()
-  return getMiniWindowState()
-})
-
 ipcMain.handle('mini-player:toggleAlwaysOnTop', async () => {
   if (!miniWindow || miniWindow.isDestroyed()) {
     await createMiniPlayerWindow()
@@ -5895,29 +3706,10 @@ ipcMain.on('mini-player:publishSnapshot', (event, snapshot: MiniPlayerSnapshot) 
   if (event.sender !== mainWindow?.webContents) return
   const mergedSnapshot = mergeMiniPlayerSnapshots(latestMiniPlayerSnapshot, snapshot)
   latestMiniPlayerSnapshot = mergedSnapshot
-  notchController?.publishSnapshot(mergedSnapshot)
-  localApiService.publishSnapshot(mergedSnapshot)
-  phoneRemoteService.publishSnapshot(mergedSnapshot)
-  lastFmService.publishSnapshot(mergedSnapshot)
   if (miniWindow && !miniWindow.isDestroyed()) {
     miniWindow.webContents.send('mini-player:snapshot', mergedSnapshot)
   }
   refreshTrayMenu()
-})
-
-ipcMain.on('mini-player:publishQueueSnapshot', (_event, snapshot: MiniPlayerQueueSnapshot) => {
-  latestMiniPlayerQueueSnapshot = snapshot
-  localApiService.publishQueueSnapshot(snapshot)
-  phoneRemoteService.publishQueueSnapshot(snapshot)
-})
-
-ipcMain.on('mini-player:publishVisualizerChunk', (event, chunk: MiniPlayerVisualizerStreamChunk) => {
-  if (event.sender !== mainWindow?.webContents) return
-  latestMiniVisualizerChunk = chunk
-  notchController?.publishVisualizerChunk(chunk)
-  if (miniWindow && !miniWindow.isDestroyed()) {
-    miniWindow.webContents.send('mini-player:visualizerChunk', chunk)
-  }
 })
 
 ipcMain.on('mini-player:sendCommand', (_event, command: MiniPlayerCommand) => {
@@ -5957,44 +3749,6 @@ ipcMain.on('lyrics-popout:sendCommand', (_event, command: LyricsPopoutCommand) =
     return
   }
   mainWindow.webContents.send('lyrics-popout:command', command)
-})
-
-// Scope popout window controls/state
-ipcMain.handle('scope-popout:open', async (_event, rawScope: unknown) => {
-  const scope = normalizeScopeKind(rawScope)
-  if (!scope) {
-    return getScopePopoutState()
-  }
-
-  await createScopePopoutWindow(scope)
-  return getScopePopoutState()
-})
-
-ipcMain.handle('scope-popout:recall', async (_event, rawScope: unknown) => {
-  const scope = normalizeScopeKind(rawScope)
-  if (!scope) {
-    return getScopePopoutState()
-  }
-
-  recallScopePopoutWindow(scope)
-  return getScopePopoutState()
-})
-
-ipcMain.handle('scope-popout:getState', () => {
-  return getScopePopoutState()
-})
-
-ipcMain.on('scope-popout:publishChunk', (_event, rawChunk: unknown) => {
-  if (!rawChunk || typeof rawChunk !== 'object') return
-  const chunk = rawChunk as ScopePopoutChunk
-  if (!isScopeKind(chunk.scope)) return
-
-  latestScopePopoutChunks[chunk.scope] = chunk
-
-  const scopeWindow = getScopePopoutWindow(chunk.scope)
-  if (scopeWindow) {
-    scopeWindow.webContents.send('scope-popout:chunk', chunk)
-  }
 })
 
 // App info
@@ -6349,16 +4103,6 @@ ipcMain.handle('library-diagnostics:logRendererTiming', async (_event, rawValue:
   }, timing.runId)
 })
 
-ipcMain.handle('updates:check', async () => {
-  return checkForUpdates(app.getVersion())
-})
-
-ipcMain.handle('updates:openReleasesPage', async (_event, releaseUrl: unknown) => {
-  const targetUrl = resolveSafeReleaseUrl(releaseUrl)
-  await shell.openExternal(targetUrl)
-  return true
-})
-
 ipcMain.on('theme:setRuntimeIconDataUrl', (_event, payload: unknown) => {
   try {
     if (!applyRuntimeIconPayload(payload)) {
@@ -6367,101 +4111,6 @@ ipcMain.on('theme:setRuntimeIconDataUrl', (_event, payload: unknown) => {
   } catch (error) {
     console.warn('Failed to apply runtime icon update:', error)
   }
-})
-
-// Discord Rich Presence
-ipcMain.handle('discord:configure', async (_event, options: DiscordRpcConfigureOptions) => {
-  return discordRpcService.configure(options)
-})
-
-ipcMain.on('discord:updatePresence', (_event, update: DiscordPresenceUpdate) => {
-  discordRpcService.updatePresence(update)
-})
-
-ipcMain.on('discord:clearPresence', () => {
-  discordRpcService.clearPresence()
-})
-
-ipcMain.handle('discord:resolveCoverArt', async (_event, query: unknown) => {
-  if (!query || typeof query !== 'object') return { status: 'not_found' as const }
-  const normalized = query as Record<string, unknown>
-  if (typeof normalized.album !== 'string') return { status: 'not_found' as const }
-
-  return resolveDiscordCoverArtUrl({
-    album: normalized.album,
-    artist: typeof normalized.artist === 'string' ? normalized.artist : undefined,
-    albumArtist: typeof normalized.albumArtist === 'string' ? normalized.albumArtist : undefined,
-    title: typeof normalized.title === 'string' ? normalized.title : undefined
-  })
-})
-
-// Last.fm scrobbling
-ipcMain.handle('lastfm:getStatus', () => {
-  return lastFmService.getStatus()
-})
-
-ipcMain.handle('lastfm:setEnabled', async (_event, enabled: unknown) => {
-  const nextConfig: LastFmServiceConfig = {
-    ...lastFmConfig,
-    enabled: Boolean(enabled)
-  }
-  return applyLastFmConfig(nextConfig)
-})
-
-function normalizeLastFmCustomProfileInput(input: unknown): LastFmCustomProfileInput {
-  const record = input && typeof input === 'object' && !Array.isArray(input)
-    ? input as Record<string, unknown>
-    : {}
-  return {
-    protocol: normalizeLastFmScrobbleProtocol(record.protocol),
-    name: typeof record.name === 'string' ? record.name : '',
-    apiBaseUrl: typeof record.apiBaseUrl === 'string' ? record.apiBaseUrl : '',
-    username: typeof record.username === 'string' ? record.username : null,
-    sessionKey: typeof record.sessionKey === 'string' ? record.sessionKey : null
-  }
-}
-
-ipcMain.handle('lastfm:createCustomProfile', async (_event, input: unknown) => {
-  return lastFmService.createCustomProfile(normalizeLastFmCustomProfileInput(input))
-})
-
-ipcMain.handle('lastfm:updateCustomProfile', async (_event, profileId: unknown, input: unknown) => {
-  return lastFmService.updateCustomProfile(
-    typeof profileId === 'string' ? profileId : '',
-    normalizeLastFmCustomProfileInput(input)
-  )
-})
-
-ipcMain.handle('lastfm:deleteCustomProfile', async (_event, profileId: unknown) => {
-  return lastFmService.deleteCustomProfile(typeof profileId === 'string' ? profileId : '')
-})
-
-ipcMain.handle('lastfm:setActiveProfile', async (_event, profileId: unknown) => {
-  return lastFmService.setActiveProfile(typeof profileId === 'string' ? profileId : '')
-})
-
-ipcMain.handle('lastfm:setProfileEnabled', async (_event, profileId: unknown, enabled: unknown) => {
-  return lastFmService.setProfileEnabled(typeof profileId === 'string' ? profileId : '', Boolean(enabled))
-})
-
-ipcMain.handle('lastfm:beginAuth', async (_event, profileId: unknown) => {
-  return lastFmService.beginAuth(typeof profileId === 'string' ? profileId : undefined)
-})
-
-ipcMain.handle('lastfm:finishAuth', async () => {
-  return lastFmService.finishAuth()
-})
-
-ipcMain.handle('lastfm:disconnect', async () => {
-  return lastFmService.disconnect()
-})
-
-ipcMain.handle('lastfm:disconnectProfile', async (_event, profileId: unknown) => {
-  return lastFmService.disconnectProfile(typeof profileId === 'string' ? profileId : '')
-})
-
-ipcMain.handle('lastfm:resetToDefaults', async () => {
-  return lastFmService.resetToDefaults()
 })
 
 // Lyrics
@@ -6818,659 +4467,6 @@ ipcMain.handle('jellyfin:syncAll', async (_event, syncSessionKeyValue?: unknown)
 ipcMain.handle('jellyfin:getStatus', () => {
   return refreshJellyfinStatusCache(jellyfinSyncInFlight)
 })
-
-// Local integration API
-ipcMain.handle('local-api:getStatus', () => {
-  return localApiService.getStatus()
-})
-
-ipcMain.handle('local-api:setEnabled', async (_event, enabled: unknown) => {
-  const nextEnabled = Boolean(enabled)
-  const nextConfig: LocalApiServiceConfig = {
-    ...localApiConfig,
-    enabled: nextEnabled
-  }
-  return applyLocalApiConfig(nextConfig)
-})
-
-ipcMain.handle('local-api:setControlsEnabled', async (_event, controlsEnabled: unknown) => {
-  const nextControlsEnabled = Boolean(controlsEnabled)
-  const nextLocalConfig: LocalApiServiceConfig = {
-    ...localApiConfig,
-    controlsEnabled: nextControlsEnabled
-  }
-  const nextPhoneRemoteConfig: PhoneRemoteServiceConfig = {
-    ...phoneRemoteConfig,
-    controlsEnabled: nextControlsEnabled
-  }
-  await applyPhoneRemoteConfig(nextPhoneRemoteConfig)
-  return applyLocalApiConfig(nextLocalConfig)
-})
-
-ipcMain.handle('local-api:setLibrarySearchEnabled', async (_event, enabled: unknown) => {
-  return applyLocalApiConfig({
-    ...localApiConfig,
-    librarySearchEnabled: Boolean(enabled)
-  })
-})
-
-ipcMain.handle('local-api:setLibraryWriteEnabled', async (_event, enabled: unknown) => {
-  return applyLocalApiConfig({
-    ...localApiConfig,
-    libraryWriteEnabled: Boolean(enabled)
-  })
-})
-
-ipcMain.handle('local-api:setPort', async (_event, rawPort: unknown) => {
-  const nextPort = normalizeLocalApiPort(rawPort)
-  const nextConfig: LocalApiServiceConfig = {
-    ...localApiConfig,
-    port: nextPort
-  }
-  return applyLocalApiConfig(nextConfig)
-})
-
-ipcMain.handle('local-api:rotateToken', async () => {
-  const nextConfig: LocalApiServiceConfig = {
-    ...localApiConfig,
-    token: generateLocalApiToken()
-  }
-  return applyLocalApiConfig(nextConfig)
-})
-
-ipcMain.handle('local-api:resetToDefaults', async () => {
-  const nextConfig: LocalApiServiceConfig = {
-    enabled: false,
-    controlsEnabled: false,
-    librarySearchEnabled: false,
-    libraryWriteEnabled: false,
-    port: LOCAL_API_DEFAULT_PORT,
-    token: generateLocalApiToken(),
-  }
-  const nextPhoneRemoteConfig: PhoneRemoteServiceConfig = {
-    ...phoneRemoteConfig,
-    controlsEnabled: false
-  }
-  await applyPhoneRemoteConfig(nextPhoneRemoteConfig)
-  return applyLocalApiConfig(nextConfig)
-})
-
-// Phone remote
-ipcMain.handle('devices:getStatus', () => phoneRemoteService.getStatus())
-ipcMain.handle('devices:list', () => phoneRemoteService.listPairedDevices().filter(device => device.clientKind === 'hardware' && device.revokedAt === null))
-ipcMain.handle('devices:setEnabled', async (_event, enabled: unknown) => {
-  if (typeof enabled !== 'boolean') throw new Error('Invalid device connection setting.')
-  return applyPhoneRemoteConfig({ ...phoneRemoteConfig, hardwareEnabled: enabled })
-})
-ipcMain.handle('devices:rename', (_event, id: unknown, name: unknown) => {
-  if (typeof id !== 'string' || typeof name !== 'string') throw new Error('Invalid device name.')
-  if (!phoneRemoteService.listPairedDevices().some(device => device.id === id && device.clientKind === 'hardware')) throw new Error('Device not found.')
-  return phoneRemoteService.renamePairedDevice(id, name)
-})
-ipcMain.handle('devices:forget', (_event, id: unknown) => {
-  if (typeof id !== 'string' || !phoneRemoteService.listPairedDevices().some(device => device.id === id && device.clientKind === 'hardware')) throw new Error('Device not found.')
-  return phoneRemoteService.revokePairedDevice(id)
-})
-
-ipcMain.handle('phone-remote:getStatus', () => {
-  return phoneRemoteService.getStatus()
-})
-
-ipcMain.handle('phone-remote:createPairingTicket', (_event, baseUrl?: unknown, clientKind?: unknown) => {
-  if (clientKind === 'hardware') throw new Error('Hardware companions use matching-code pairing.')
-  return phoneRemoteService.createPairingTicket(
-    typeof baseUrl === 'string' ? baseUrl : undefined,
-    clientKind === 'web' ? 'web' : 'native'
-  )
-})
-
-ipcMain.handle('phone-remote:listPairedDevices', () => {
-  return phoneRemoteService.listPairedDevices()
-})
-
-ipcMain.handle('phone-remote:listPendingPairingRequests', () => {
-  return phoneRemoteService.listPendingPairingRequests()
-})
-
-ipcMain.handle('phone-remote:approvePairingRequest', (_event, id: unknown, grantedScopes?: unknown) => {
-  if (typeof id !== 'string' || !id.trim()) {
-    throw new Error('Invalid pairing request id.')
-  }
-  const normalizedScopes = Array.isArray(grantedScopes)
-    ? grantedScopes.filter((scope): scope is import('../types/companionApi').CompanionApiScope => (
-        scope === 'observe'
-        || scope === 'playback-control'
-        || scope === 'library-search'
-        || scope === 'library-write'
-      ))
-    : undefined
-  return phoneRemoteService.approvePairingRequest(id.trim(), normalizedScopes)
-})
-
-ipcMain.handle('phone-remote:rejectPairingRequest', (_event, id: unknown) => {
-  if (typeof id !== 'string' || !id.trim()) {
-    throw new Error('Invalid pairing request id.')
-  }
-  return phoneRemoteService.rejectPairingRequest(id.trim())
-})
-
-ipcMain.handle('phone-remote:revokePairedDevice', (_event, id: unknown) => {
-  if (typeof id !== 'string' || !id.trim()) {
-    throw new Error('Invalid paired device id.')
-  }
-  return phoneRemoteService.revokePairedDevice(id.trim())
-})
-
-ipcMain.handle('phone-remote:revokeAllPairedDevices', () => {
-  return phoneRemoteService.revokeAllPairedDevices('phone')
-})
-
-ipcMain.handle('phone-remote:setEnabled', async (_event, enabled: unknown) => {
-  const nextConfig: PhoneRemoteServiceConfig = {
-    ...phoneRemoteConfig,
-    enabled: Boolean(enabled)
-  }
-  return applyPhoneRemoteConfig(nextConfig)
-})
-
-ipcMain.handle('phone-remote:setPort', async (_event, rawPort: unknown) => {
-  const nextPort = normalizePhoneRemotePort(rawPort)
-  const nextConfig: PhoneRemoteServiceConfig = {
-    ...phoneRemoteConfig,
-    port: nextPort
-  }
-  return applyPhoneRemoteConfig(nextConfig)
-})
-
-ipcMain.handle('phone-remote:setSyncEnabled', async (_event, enabled: unknown) => {
-  const nextConfig: PhoneRemoteServiceConfig = {
-    ...phoneRemoteConfig,
-    syncEnabled: Boolean(enabled)
-  }
-  return applyPhoneRemoteConfig(nextConfig)
-})
-
-ipcMain.handle('phone-remote:requestSync', () => {
-  phoneRemoteService.requestSync()
-  return phoneRemoteService.getStatus()
-})
-
-ipcMain.handle('phone-remote:resolveSyncConflict', (_event, syncUid: unknown, resolution: unknown) => {
-  if (typeof syncUid !== 'string' || !syncUid.trim()) {
-    throw new Error('Invalid sync conflict id.')
-  }
-  if (
-    resolution !== 'desktop' &&
-    resolution !== 'phone' &&
-    resolution !== 'both' &&
-    resolution !== 'merge'
-  ) {
-    throw new Error('Invalid sync conflict resolution.')
-  }
-  phoneRemoteService.resolveSyncConflict(syncUid.trim(), resolution)
-  return phoneRemoteService.getStatus()
-})
-
-ipcMain.handle('phone-remote:resetToDefaults', async () => {
-  const nextConfig: PhoneRemoteServiceConfig = {
-    hardwareEnabled: phoneRemoteConfig.hardwareEnabled,
-    enabled: false,
-    controlsEnabled: localApiConfig.controlsEnabled,
-    syncEnabled: true,
-    port: phoneRemoteConfig.hardwareEnabled ? phoneRemoteConfig.port : PHONE_REMOTE_DEFAULT_PORT
-  }
-  phoneRemoteService.revokeAllPairedDevices('phone')
-  return applyPhoneRemoteConfig(nextConfig)
-})
-
-// Parallax LAN sync
-ipcMain.handle('parallax:getStatus', () => {
-  return parallaxService.getStatus()
-})
-
-// §14.1.4 / §19.18(e) — sink-side artwork fetch. Main holds the token; renderer never sees it
-// (§14.1.2 invariant). Returns a base64 data URL on success, null on any failure — Zone Display
-// falls back to placeholder.
-ipcMain.handle('parallax:fetchSinkArtwork', async (_event, streamId: unknown) => {
-  if (typeof streamId !== 'string' || streamId.length === 0) return null
-  return parallaxService.fetchSinkArtworkDataUrl(streamId)
-})
-
-// §14.1.4 / Codex finding 2 (high). Sink → host trim push from the Zone Display overlay.
-ipcMain.handle(
-  'parallax:requestSinkTrimUpdate',
-  async (_event, outputDeviceId: unknown, outputDeviceLabel: unknown, advanceMs: unknown) => {
-    if (typeof outputDeviceId !== 'string' || outputDeviceId.length === 0) return false
-    if (typeof advanceMs !== 'number' || !Number.isFinite(advanceMs)) return false
-    const label = typeof outputDeviceLabel === 'string' ? outputDeviceLabel : null
-    return parallaxService.pushSinkTrimUpdate(outputDeviceId, label, advanceMs)
-  }
-)
-
-// §14.1.4 — device-identity for the Zone Display identity card. Returns this machine's OS hostname
-// and LAN IPv4 addresses regardless of whether the Parallax host is currently enabled, so the
-// unpaired/revoked surface ("This endpoint") can identify the device even when host mode is off.
-ipcMain.handle('parallax:getEndpointIdentity', () => {
-  // Codex finding 4 (low): return ALL non-internal IPv4s, sorted with common LAN ranges first.
-  // The prior implementation filtered to 192.168.* if any existed, hiding 10.* / 172.16.* on
-  // multi-interface machines (corporate LANs, mesh routers, container hosts).
-  const lanIps: string[] = []
-  const interfaces = networkInterfaces()
-  for (const addresses of Object.values(interfaces)) {
-    for (const addressInfo of addresses ?? []) {
-      if (addressInfo.internal) continue
-      if (addressInfo.family !== 'IPv4') continue
-      const address = addressInfo.address.trim()
-      if (address) lanIps.push(address)
-    }
-  }
-  const rankLanIp = (ip: string): number => {
-    if (/^192\.168\./.test(ip)) return 0
-    if (/^10\./.test(ip)) return 1
-    if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(ip)) return 2
-    return 3
-  }
-  lanIps.sort((left, right) => {
-    const rankDelta = rankLanIp(left) - rankLanIp(right)
-    if (rankDelta !== 0) return rankDelta
-    return left.localeCompare(right)
-  })
-  return { hostname: hostname(), lanIps }
-})
-
-ipcMain.handle('parallax:listPairedSinks', () => {
-  return parallaxService.listPairedSinks()
-})
-
-ipcMain.handle('parallax:setHostEnabled', async (_event, enabled: unknown) => {
-  const nextConfig: ParallaxHostConfig = {
-    ...parallaxHostConfig,
-    enabled: Boolean(enabled)
-  }
-  return applyParallaxHostConfig(nextConfig)
-})
-
-ipcMain.handle('parallax:setHostPort', async (_event, rawPort: unknown) => {
-  const nextPort = normalizeParallaxPort(rawPort)
-  const nextConfig: ParallaxHostConfig = {
-    ...parallaxHostConfig,
-    port: nextPort
-  }
-  return applyParallaxHostConfig(nextConfig)
-})
-
-// §14.1.2 follow-up (Codex round 1, finding 3). Renderer-facing manual-reconnect that reuses
-// the credential main already holds — eliminates the need for SettingsView to keep the raw
-// token in component state just so it can drive a Connect button.
-ipcMain.handle('parallax:reconnectFromPersisted', async () => {
-  if (!parallaxSinkConnection) {
-    throw new Error('No persisted Parallax sink connection.')
-  }
-  cancelParallaxAutoReconnect()
-  return parallaxService.connectSink(parallaxSinkConnection)
-})
-
-// §14.1.2 follow-up (Codex round 2, finding 1). Renderer calls this from parallaxStore.init()
-// once the audio engine + event subscriptions are wired. Boot-path auto-reconnect previously
-// fired from main during initialize() — but `onSinkEvent` / `onSinkAudioChunk` need mainWindow
-// to exist + the renderer store to be subscribed, otherwise the join's `stream-start` event
-// and early audio chunks are silently dropped. Moving the trigger to the renderer guarantees
-// the host data path is alive before any /join completes. Returns `{ scheduled: boolean }` so
-// the renderer knows whether it should monitor reconnect progress via status, or whether
-// nothing was scheduled (no persisted creds, or host mode wins per §16.12(b) precedence).
-ipcMain.handle('parallax:startAutoReconnect', () => {
-  if (!parallaxSinkConnection) return { scheduled: false, reason: 'no-persisted-connection' as const }
-  if (parallaxHostConfig.enabled) return { scheduled: false, reason: 'host-mode-active' as const }
-  // §20 Commit 1. Auto-reconnect honors the sink-role toggle — turning the sink off must not
-  // leave a background reconnect loop running. Persisted credentials are preserved (use
-  // "Forget Host" for explicit credential wipe per §14.1.2).
-  if (!parallaxSinkEnabled) return { scheduled: false, reason: 'sink-disabled' as const }
-  startParallaxAutoReconnect(parallaxSinkConnection)
-  return { scheduled: true as const }
-})
-
-// §20 Commit 1. Sink-role enablement toggle. Off → cancel in-flight reconnect, disconnect any
-// live session, persist; existing credentials stay (use "Forget Host" to clear). On → persist
-// only; the renderer follows up through `reconnectFromPersisted` so the Standard-output gate
-// and audioEngine.stop() prep run before reconnect (Codex round 1 finding, high). Starting the
-// reconnect loop from main here would bypass that prep and could collide with local playback
-// or bitperfect mode.
-//
-// §20 Commit 2. Sink-role also gates mDNS advertisement. Advertise starts on enable + at boot
-// when the persisted flag is already on; stops on disable + at app quit (see destroy hook below).
-ipcMain.handle('parallax:setSinkEnabled', async (_event, enabled: unknown) => {
-  const nextEnabled = Boolean(enabled)
-  if (nextEnabled === parallaxSinkEnabled) return parallaxService.getStatus()
-  parallaxSinkEnabled = nextEnabled
-  try {
-    await persistParallaxSinkEnabled(parallaxSinkEnabled)
-  } catch (error) {
-    console.warn('Failed to persist Parallax sink-enabled flag:', error)
-  }
-  if (!parallaxSinkEnabled) {
-    cancelParallaxAutoReconnect()
-    await parallaxService.disconnectSink()
-    await stopParallaxSinkSurface()
-  } else {
-    await startParallaxSinkSurface()
-  }
-  // On-enable reconnect is renderer-driven; main intentionally does nothing else here.
-  return parallaxService.getStatus()
-})
-
-// §20 Commit 2 / Pillar 3. mDNS advertisement, honoring host-vs-sink precedence (a machine is host
-// XOR sink). A host advertises role=host so a paired sink can relocate it by UUID after its IP
-// changes (Pillar 3); a sink advertises role=sink on the listener port so the pairing wizard can
-// discover it (§20). Idempotent — startAdvertising replaces any prior advert; with neither role
-// active we stop advertising entirely. Call this whenever host-enabled or sink-enabled changes.
-function refreshParallaxAdvertisement(): void {
-  if (!parallaxEndpointUuid) return
-  if (parallaxHostConfig.enabled) {
-    try {
-      parallaxDiscoveryService.startAdvertising({
-        role: 'host',
-        name: hostname() || 'Astra Host',
-        port: parallaxHostConfig.port,
-        endpointUuid: parallaxEndpointUuid
-      })
-    } catch (error) {
-      console.warn('Failed to start Parallax host advertisement:', error)
-    }
-    return
-  }
-  if (parallaxSinkEnabled) {
-    try {
-      parallaxDiscoveryService.startAdvertising({
-        role: 'sink',
-        name: hostname() || 'Astra Sink',
-        port: PARALLAX_SINK_DEFAULT_PORT,
-        endpointUuid: parallaxEndpointUuid
-      })
-    } catch (error) {
-      console.warn('Failed to start Parallax sink advertisement:', error)
-    }
-    return
-  }
-  stopParallaxDiscoveryAdvertisement()
-}
-
-function getPhoneRemoteIdentity(): PhoneRemoteIdentity {
-  return {
-    endpointUuid: parallaxEndpointUuid || null,
-    desktopName: hostname() || 'Astra Desktop',
-    protocolVersion: PHONE_REMOTE_PROTOCOL_VERSION
-  }
-}
-
-function refreshPhoneRemoteDiscoveryAdvertisement(status = phoneRemoteService.getStatus()): void {
-  if (!parallaxEndpointUuid) return
-  if (!status.active && !status.hardwareActive) {
-    phoneRemoteDiscoveryService.stopAdvertising()
-    return
-  }
-  try {
-    const identity = getPhoneRemoteIdentity()
-    phoneRemoteDiscoveryService.startAdvertising({
-      name: identity.desktopName,
-      port: status.port,
-      endpointUuid: identity.endpointUuid,
-      protocolVersion: identity.protocolVersion,
-      transport: 'https',
-      certificateFingerprint: phoneRemoteTlsIdentity?.fingerprint256 ?? '',
-      hardwareEnabled: Boolean(status.hardwareActive),
-      phoneEnabled: status.active
-    })
-  } catch (error) {
-    console.warn('Failed to refresh phone remote discovery advertisement:', error)
-  }
-}
-
-function stopParallaxDiscoveryAdvertisement(): void {
-  try {
-    parallaxDiscoveryService.stopAdvertising()
-  } catch (error) {
-    console.warn('Failed to stop Parallax discovery advertisement:', error)
-  }
-}
-
-// §20 Commit 3. Sink HTTP listener lifecycle. Started when sink-enabled at boot or via toggle,
-// stopped on disable. Bind failures (port in use) leave the sink not pairable; the wizard pair
-// flow just won't reach this device until the port frees. Returns true on successful bind so
-// callers (boot path, setSinkEnabled IPC) can decide whether to advertise — Codex round 1
-// finding (medium): no point advertising an endpoint we can't actually serve.
-async function startParallaxSinkListener(): Promise<boolean> {
-  if (!parallaxSinkEnabled) return false
-  try {
-    await parallaxSinkListener.start(PARALLAX_SINK_DEFAULT_PORT)
-    return true
-  } catch (error) {
-    console.warn('Failed to start Parallax sink listener:', error)
-    return false
-  }
-}
-
-async function stopParallaxSinkListener(): Promise<void> {
-  try {
-    await parallaxSinkListener.stop()
-  } catch (error) {
-    console.warn('Failed to stop Parallax sink listener:', error)
-  }
-}
-
-// §20 Commit 3 Codex round 1 finding (medium): pair "start sink, then advertise" / "stop
-// advertise, then stop sink" into one helper so both the boot path and the toggle path are
-// guaranteed to honor the ordering invariant.
-async function startParallaxSinkSurface(): Promise<void> {
-  const bound = await startParallaxSinkListener()
-  if (!bound) {
-    // Listener didn't bind — don't advertise a dead endpoint.
-    stopParallaxDiscoveryAdvertisement()
-    return
-  }
-  refreshParallaxAdvertisement()
-}
-
-async function stopParallaxSinkSurface(): Promise<void> {
-  stopParallaxDiscoveryAdvertisement()
-  await stopParallaxSinkListener()
-}
-
-// Forward bonjour 'added' / 'removed' events to the renderer. Renderer keeps its own map keyed
-// by endpointUuid || `${address}:${port}` and reconciles. Subscribed once at construction —
-// no add/remove required because the wrapper itself starts/stops the underlying browser based
-// on the IPCs below.
-parallaxDiscoveryService.on('event', (event: ParallaxDiscoveryEvent) => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('parallax:discoveryEvent', event)
-  }
-})
-
-ipcMain.handle('parallax:startDiscoveryBrowse', () => {
-  parallaxDiscoveryService.startBrowse()
-  return { ok: true as const }
-})
-
-ipcMain.handle('parallax:stopDiscoveryBrowse', () => {
-  parallaxDiscoveryService.stopBrowse()
-  return { ok: true as const }
-})
-
-// §20 Commit 3 host-side pair flow IPCs. Wizard calls `initiate` with the sink's base URL (from
-// discovery or manual entry), waits for the user to read the sink's PIN, then calls `submitPin`.
-// `cancel` discards the candidate locally — the sink will time out on its own per §20.7.
-ipcMain.handle('parallax:initiatePair', async (_event, sinkBaseUrl: unknown) => {
-  if (typeof sinkBaseUrl !== 'string' || sinkBaseUrl.length === 0) {
-    throw new Error('sinkBaseUrl is required.')
-  }
-  return parallaxService.initiatePair(sinkBaseUrl)
-})
-
-ipcMain.handle('parallax:submitPairPin', async (_event, pairingId: unknown, pin: unknown, sinkName: unknown) => {
-  if (typeof pairingId !== 'string' || typeof pin !== 'string') {
-    throw new Error('pairingId and pin are required.')
-  }
-  const name = typeof sinkName === 'string' ? sinkName : undefined
-  return parallaxService.submitPairPin(pairingId, pin, name)
-})
-
-ipcMain.handle('parallax:cancelPair', (_event, pairingId: unknown) => {
-  if (typeof pairingId !== 'string') return { ok: false as const }
-  parallaxService.cancelPair(pairingId)
-  return { ok: true as const }
-})
-
-// §20 Commit 3 sink-side cancel. Renderer's PIN card "Reject" button (Commit 4 may or may not
-// expose this; the spec deferred a UI for v1) calls this to force-clear pending state without
-// waiting for expiry. Toggling sink-enabled off also clears via the listener stop path.
-ipcMain.handle('parallax:cancelIncomingPair', () => {
-  parallaxSinkListener.cancelPending()
-  return { ok: true as const }
-})
-
-ipcMain.handle('parallax:approveIncomingPair', () => {
-  return { ok: parallaxSinkListener.approvePending() }
-})
-
-ipcMain.handle('parallax:disconnectSink', async () => {
-  return parallaxService.disconnectSink()
-})
-
-ipcMain.handle('parallax:publishHostStreamStart', (_event, info: Omit<ParallaxStreamInfo, 'chunkFrames' | 'groupLatencyMs' | 'createdAt'>, options?: ParallaxHostStreamStartOptions) => {
-  return parallaxService.publishHostStreamStart(info, options ?? {})
-})
-
-// §21 Gapless sink handoff — pre-announce / withdraw / promote the next stream.
-ipcMain.handle('parallax:publishHostNextStreamStart', (_event, info: Omit<ParallaxStreamInfo, 'chunkFrames' | 'groupLatencyMs' | 'createdAt'>, options: ParallaxHostNextStreamStartOptions) => {
-  return parallaxService.publishHostNextStreamStart(info, options)
-})
-
-ipcMain.handle('parallax:publishHostNextStreamCancel', () => {
-  parallaxService.publishHostNextStreamCancel()
-})
-
-ipcMain.handle('parallax:publishHostPromoteNextStream', () => {
-  return parallaxService.publishHostPromoteNextStream()
-})
-
-ipcMain.handle('parallax:publishHostAudioChunk', (_event, chunk: ParallaxAudioChunk) => {
-  parallaxService.publishHostAudioChunk(chunk)
-})
-
-ipcMain.handle('parallax:publishHostTimeline', (_event, timeline: ParallaxTimelineState, options?: ParallaxHostTimelinePublishOptions) => {
-  parallaxService.publishHostTimeline(timeline, options ?? {})
-})
-
-ipcMain.handle('parallax:publishHostEmitAnchor', (_event, anchor: Parameters<typeof parallaxService.publishHostEmitAnchor>[0]) => {
-  parallaxService.publishHostEmitAnchor(anchor)
-})
-
-ipcMain.handle('parallax:stopHostStream', (_event, streamId?: string) => {
-  parallaxService.stopHostStream(streamId?.trim() || undefined)
-})
-
-ipcMain.handle('parallax:publishSinkTelemetry', async (_event, telemetry: ParallaxSinkTelemetry) => {
-  await parallaxService.publishSinkTelemetry(telemetry)
-})
-
-ipcMain.handle('parallax:reportHostLatency', (_event, metrics: ParallaxOutputLatencyMetrics) => {
-  parallaxService.recordHostLatencyMetrics(metrics)
-})
-
-ipcMain.handle('parallax:revokePairedSink', (_event, id: unknown) => {
-  if (typeof id !== 'string' || !id.trim()) {
-    throw new Error('Invalid Parallax sink id.')
-  }
-  return parallaxService.revokePairedSink(id.trim())
-})
-
-ipcMain.handle('parallax:renamePairedSink', (_event, id: unknown, name: unknown) => {
-  if (typeof id !== 'string' || !id.trim()) {
-    throw new Error('Invalid Parallax sink id.')
-  }
-  if (typeof name !== 'string' || !name.trim()) {
-    throw new Error('Parallax sink name is required.')
-  }
-  return parallaxService.renamePairedSink(id.trim(), name)
-})
-
-ipcMain.handle('parallax:setSinkPlaybackEnabled', (_event, id: unknown, enabled: unknown) => {
-  if (typeof id !== 'string' || !id.trim()) {
-    throw new Error('Invalid Parallax sink id.')
-  }
-  return parallaxService.setSinkPlaybackEnabled(id.trim(), Boolean(enabled))
-})
-
-ipcMain.handle('parallax:setAllSinksPlaybackEnabled', (_event, enabled: unknown) => {
-  return parallaxService.setAllSinksPlaybackEnabled(Boolean(enabled))
-})
-
-ipcMain.handle('parallax:revokeAllPairedSinks', () => {
-  return parallaxService.revokeAllPairedSinks()
-})
-
-ipcMain.handle('parallax:clearHostPresenceCache', (_event, sinkId: unknown) => {
-  const normalizedSinkId = typeof sinkId === 'string' && sinkId.trim() ? sinkId.trim() : undefined
-  return parallaxService.clearHostPresenceCache(normalizedSinkId)
-})
-
-ipcMain.handle('parallax:resetToDefaults', async () => {
-  const nextConfig: ParallaxHostConfig = {
-    enabled: false,
-    port: PARALLAX_DEFAULT_PORT
-  }
-  parallaxService.replacePairedSinks([])
-  await persistParallaxPairedSinks([])
-  await parallaxService.disconnectSink()
-  // §14.1.2. Full reset wipes the sink-side credential too so the next launch starts clean.
-  cancelParallaxAutoReconnect()
-  await clearParallaxSinkConnection()
-  return applyParallaxHostConfig(nextConfig)
-})
-
-// §14.1.2 / §16.6 / §16.8. "Forget host" path. Stops any in-flight reconnect, disconnects an
-// established connection if any, and wipes the persisted credential. After this the sink is
-// back to the initial unpaired state — the only path forward is re-pair via PIN.
-ipcMain.handle('parallax:forgetSinkConnection', async () => {
-  cancelParallaxAutoReconnect()
-  const connectionToForget = parallaxSinkConnection ? { ...parallaxSinkConnection } : null
-  if (connectionToForget) {
-    await parallaxService.forgetSinkOnHost(connectionToForget).catch((error) => {
-      // Best-effort host cleanup. The local forget action must still work when the host is
-      // offline, revoked us already, or is an older build without /sink/forget.
-      console.warn('Failed to notify Parallax host about sink forget:', error)
-    })
-  }
-  await parallaxService.disconnectSink()
-  await clearParallaxSinkConnection()
-  broadcastParallaxStatus()
-  return parallaxService.getStatus()
-})
-
-// §14.1.1. Persist per-sink trim + broadcast to the sink. Renderer validates the basic shape; the
-// service guards on `Number.isFinite` and clamps to ±500 ms (§15.1) before persisting.
-ipcMain.handle(
-  'parallax:setSinkTrim',
-  (
-    _event,
-    sinkId: unknown,
-    outputDeviceId: unknown,
-    outputDeviceLabel: unknown,
-    advanceMs: unknown
-  ) => {
-    if (typeof sinkId !== 'string' || !sinkId.trim()) {
-      throw new Error('Invalid Parallax sink id.')
-    }
-    if (typeof outputDeviceId !== 'string' || !outputDeviceId.trim()) {
-      throw new Error('Invalid Parallax output device id.')
-    }
-    const label = typeof outputDeviceLabel === 'string' ? outputDeviceLabel : null
-    const ms = Number(advanceMs)
-    if (!Number.isFinite(ms)) {
-      throw new Error('Invalid Parallax trim value.')
-    }
-    return parallaxService.setSinkTrim(sinkId.trim(), outputDeviceId.trim(), label, ms)
-  }
-)
 
 // ============================================
 // File dialog IPC handlers
@@ -7864,7 +4860,6 @@ ipcMain.handle('dialog:showSaveDialog', async (_event, options: {
     filters: options.filters,
   })
   if (result.canceled || !result.filePath) return null
-  rememberUserChosenSavePath(result.filePath)
   return result.filePath
 })
 
@@ -7890,20 +4885,6 @@ const FS_READ_IMAGE_ALLOWED_EXTENSIONS = new Set([
 ])
 const FS_WRITE_ALLOWED_EXTENSIONS = new Set(['.json', '.txt', '.lrc', '.csv'])
 const FS_WRITE_MAX_BYTES = 10 * 1024 * 1024 // 10 MB
-
-// Paths this process handed back from a save dialog, which the settings-transfer write
-// channel is restricted to. See main/utils/settingsTransferWrite.ts for the rationale.
-const userChosenSavePaths = new Set<string>()
-const USER_CHOSEN_SAVE_PATH_LIMIT = 32
-
-function rememberUserChosenSavePath(filePath: string): void {
-  // Bounded so a session of repeated exports cannot grow this without limit.
-  if (userChosenSavePaths.size >= USER_CHOSEN_SAVE_PATH_LIMIT) {
-    const oldest = userChosenSavePaths.values().next()
-    if (!oldest.done) userChosenSavePaths.delete(oldest.value)
-  }
-  userChosenSavePaths.add(filePath)
-}
 
 ipcMain.handle('fs:readTextFile', async (_event, filePath: unknown) => {
   if (typeof filePath !== 'string' || filePath.trim().length === 0) {
@@ -7947,22 +4928,6 @@ ipcMain.handle('fs:writeTextFile', async (_event, filePath: unknown, content: un
   return true
 })
 
-ipcMain.handle('settings-transfer:writeFile', async (_event, filePath: unknown, content: unknown) => {
-  const check = checkSettingsTransferWrite({
-    filePath,
-    content,
-    byteLength: typeof content === 'string' ? Buffer.byteLength(content, 'utf-8') : Number.NaN,
-    isUserChosenPath: (candidate) => userChosenSavePaths.has(candidate),
-    extensionOf: extname,
-  })
-  if (!check.ok) throw new Error(check.error)
-
-  await writeFile(filePath as string, content as string, 'utf-8')
-  // One dialog grants one write; re-exporting means picking a destination again.
-  userChosenSavePaths.delete(filePath as string)
-  return true
-})
-
 ipcMain.handle('fs:revealFileInFolder', async (_event, filePath: unknown) => {
   if (typeof filePath !== 'string') {
     return false
@@ -8001,10 +4966,6 @@ ipcMain.handle('library:getTracksByPaths', (_event, trackPaths: string[]) => {
 
 ipcMain.handle('library:getAvailableTrackPaths', () => {
   return library.getAvailableLibraryTrackPaths()
-})
-
-ipcMain.handle('library:getHomeDashboard', (_event, query?: import('../types/home').HomeDashboardQuery) => {
-  return library.getHomeDashboard(query)
 })
 
 // Get tracks by artist
@@ -9718,12 +6679,10 @@ ipcMain.handle('library:getFavoritePaths', () => {
 
 ipcMain.handle('library:addFavorite', async (_event, trackPath: string) => {
   await library.addFavorite(trackPath)
-  publishCompanionFavoriteEvent(trackPath, true)
 })
 
 ipcMain.handle('library:removeFavorite', async (_event, trackPath: string) => {
   await library.removeFavorite(trackPath)
-  publishCompanionFavoriteEvent(trackPath, false)
 })
 
 // ============================================
@@ -9773,18 +6732,6 @@ ipcMain.handle('library:getListeningStatsDashboard', (_event, query: ListeningSt
 
 ipcMain.handle('library:clearDetailedListeningHistory', async () => {
   return library.clearDetailedListeningHistory()
-})
-
-ipcMain.handle('library:getListeningStatsTransferAvailability', () => {
-  return library.getListeningStatsTransferAvailability()
-})
-
-ipcMain.handle('library:exportListeningStatsTransfer', (_event, request?: ListeningStatsExportRequest) => {
-  return library.exportListeningStatsTransfer(request)
-})
-
-ipcMain.handle('library:applyListeningStatsTransfer', async (_event, request: ListeningStatsApplyRequest) => {
-  return library.applyListeningStatsTransfer(request)
 })
 
 // External listening imports. Parsing happens here rather than in the renderer so the
@@ -9853,27 +6800,6 @@ ipcMain.handle('stats-share:save-png', async (_event, input: unknown, suggestedF
   return result.filePath
 })
 
-ipcMain.handle('signal-share:copy-png', (_event, input: unknown) => {
-  const bytes = validateSignalSharePng(input)
-  const image = nativeImage.createFromBuffer(Buffer.from(bytes))
-  if (image.isEmpty()) throw new Error('Signal PNG could not be decoded.')
-  clipboard.writeImage(image)
-  return true
-})
-
-ipcMain.handle('signal-share:save-png', async (_event, input: unknown, suggestedFileName: unknown) => {
-  if (!mainWindow) return null
-  const bytes = validateSignalSharePng(input)
-  const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'Save Astra Signal',
-    defaultPath: normalizeSignalShareFileName(suggestedFileName),
-    filters: [{ name: 'PNG Image', extensions: ['png'] }]
-  })
-  if (result.canceled || !result.filePath) return null
-  await writeFile(result.filePath, Buffer.from(bytes))
-  return result.filePath
-})
-
 // ============================================
 // Playlist IPC handlers
 // ============================================
@@ -9884,13 +6810,11 @@ ipcMain.handle('library:getPlaylists', () => {
 
 ipcMain.handle('library:createPlaylist', async (_event, name: string) => {
   const playlist = await library.createPlaylist(name)
-  publishCompanionPlaylistEvent(playlist.id, 'created')
   return playlist
 })
 
 ipcMain.handle('library:createDynamicPlaylist', async (_event, name: string, rules: DynamicPlaylistRules) => {
   const playlist = await library.createDynamicPlaylist(name, rules)
-  publishCompanionPlaylistEvent(playlist.id, 'created')
   return playlist
 })
 
@@ -9900,7 +6824,6 @@ ipcMain.handle('library:getDynamicPlaylistRules', (_event, playlistId: number) =
 
 ipcMain.handle('library:updateDynamicPlaylistRules', async (_event, playlistId: number, rules: DynamicPlaylistRules) => {
   await library.updateDynamicPlaylistRules(playlistId, rules)
-  publishCompanionPlaylistEvent(playlistId, 'items-changed')
 })
 
 ipcMain.handle('library:previewDynamicPlaylist', (_event, rules: DynamicPlaylistRules) => {
@@ -9909,12 +6832,10 @@ ipcMain.handle('library:previewDynamicPlaylist', (_event, rules: DynamicPlaylist
 
 ipcMain.handle('library:renamePlaylist', async (_event, id: number, name: string) => {
   await library.renamePlaylist(id, name)
-  publishCompanionPlaylistEvent(id, 'renamed')
 })
 
 ipcMain.handle('library:deletePlaylist', async (_event, id: number) => {
   await library.deletePlaylist(id)
-  publishCompanionPlaylistEvent(id, 'deleted')
 })
 
 ipcMain.handle('library:getPlaylistTracks', (_event, playlistId: number) => {
@@ -9927,7 +6848,6 @@ ipcMain.handle('library:getPlaylistTrackEntries', (_event, playlistId: number) =
 
 ipcMain.handle('library:addToPlaylist', async (_event, playlistId: number, trackPaths: string[]) => {
   await library.addToPlaylist(playlistId, trackPaths)
-  publishCompanionPlaylistEvent(playlistId, 'items-changed')
 })
 
 ipcMain.handle('library:insertTracksIntoPlaylist', async (
@@ -9938,7 +6858,6 @@ ipcMain.handle('library:insertTracksIntoPlaylist', async (
 ) => {
   const result = await library.insertTracksIntoPlaylist(playlistId, trackPaths, position)
   if (result.insertedEntryIds.length > 0) {
-    publishCompanionPlaylistEvent(playlistId, 'items-changed')
   }
   return result
 })
@@ -9951,19 +6870,16 @@ ipcMain.handle('library:movePlaylistEntries', async (
 ) => {
   const result = await library.movePlaylistEntries(playlistId, entryIds, position)
   if (result.changed) {
-    publishCompanionPlaylistEvent(playlistId, 'items-changed')
   }
   return result
 })
 
 ipcMain.handle('library:removeFromPlaylist', async (_event, playlistId: number, trackPath: string) => {
   await library.removeFromPlaylist(playlistId, trackPath)
-  publishCompanionPlaylistEvent(playlistId, 'items-changed')
 })
 
 ipcMain.handle('library:removePlaylistEntry', async (_event, playlistId: number, entryId: number) => {
   await library.removePlaylistEntry(playlistId, entryId)
-  publishCompanionPlaylistEvent(playlistId, 'items-changed')
 })
 
 ipcMain.handle('library:reassociatePlaylistEntry', async (
@@ -9973,12 +6889,10 @@ ipcMain.handle('library:reassociatePlaylistEntry', async (
   targetTrackPath: string
 ) => {
   await library.reassociatePlaylistEntry(playlistId, entryId, targetTrackPath)
-  publishCompanionPlaylistEvent(playlistId, 'items-changed')
 })
 
 ipcMain.handle('library:reorderPlaylistEntries', async (_event, playlistId: number, orderedEntryIds: number[]) => {
   await library.reorderPlaylistEntries(playlistId, orderedEntryIds)
-  publishCompanionPlaylistEvent(playlistId, 'items-changed')
 })
 
 ipcMain.handle('library:markPlaylistPlayed', async (_event, playlistId: number) => {
@@ -11893,7 +8807,11 @@ function queueLocalPcmStaticWaveformAnalysis(
       pcm,
       pcmByteLength,
       session.channels,
-    ).then((waveformData) => {
+    ).finally(() => {
+      // The stream already copied every chunk to the renderer, so this full-track
+      // decode has no reader left once the analysis is done.
+      if (session.stream && pcm.byteLength === pcm.buffer.byteLength) releaseArrayBuffer(pcm.buffer)
+    }).then((waveformData) => {
       const waveformAnalysisMs = roundMainDiagnosticMs(mainDiagnosticNow() - waveformStartedAtMs)
       const result: StaticTrackWaveformResult = waveformData
         ? {

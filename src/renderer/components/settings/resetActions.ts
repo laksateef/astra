@@ -1,28 +1,15 @@
 import { useAudioSettingsStore } from '../../stores/audioSettingsStore'
-import { useDiscordSettingsStore } from '../../stores/discordSettingsStore'
 import { EQ_DEVICE_PROFILE_STORAGE_KEY, EQ_STORAGE_KEY, useEQStore } from '../../stores/eqStore'
 import { ARTIST_BROWSE_MODE_STORAGE_KEY, useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { useRatingsStore } from '../../stores/ratingsStore'
 import { useListeningStatsStore } from '../../stores/listeningStatsStore'
 import { useThemeStore } from '../../stores/themeStore'
-import {
-  ANALYZER_PROFILES_STORAGE_KEY,
-  OSCILLOSCOPE_UNDERFILL_STORAGE_KEY,
-  SPECTRUM_HEATMAP_STORAGE_KEY,
-  VECTORSCOPE_MULTIBAND_STORAGE_KEY,
-  WAVEFORM_MULTIBAND_STORAGE_KEY,
-  useVisualizerSettingsStore
-} from '../../stores/visualizerSettingsStore'
-import { useLocalApiSettingsStore } from '../../stores/localApiSettingsStore'
-import { usePhoneRemoteSettingsStore } from '../../stores/phoneRemoteSettingsStore'
-import { useLastFmSettingsStore } from '../../stores/lastFmSettingsStore'
 import { useLyricsStore } from '../../stores/lyricsStore'
 import {
   LYRICS_DISPLAY_SETTINGS_STORAGE_KEY,
   useLyricsDisplaySettingsStore
 } from '../../stores/lyricsDisplaySettingsStore'
-import { clearDiscordCoverArtLookupCache } from '../../hooks/useDiscordPresence'
 import { PLAYER_VOLUME_STORAGE_KEY, usePlayerStore } from '../../stores/playerStore'
 import {
   ALBUM_SORT_MODE_STORAGE_KEY,
@@ -36,19 +23,13 @@ import {
   TRACKLIST_GENRE_VISIBILITY_STORAGE_KEY,
   TRACKLIST_PLAY_COUNT_VISIBILITY_STORAGE_KEY,
   LISTENING_STATS_ENABLED_STORAGE_KEY,
-  HOME_LAYOUT_STORAGE_KEY,
-  HOME_REDISCOVERY_ROTATION_STORAGE_KEY,
-  HOME_SKY_TIME_STORAGE_KEY,
   PLAYLIST_BROWSER_SORT_STORAGE_KEY,
   PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_STORAGE_KEY,
   PLAYLIST_SIDEBAR_PINS_STORAGE_KEY,
   TRANSPORT_INFO_LINE_MODE_STORAGE_KEY,
 } from '../../constants/settingsStorageKeys'
 import {
-  ANALYZER_HEIGHT_STORAGE_KEY,
-  ANALYZER_RACK_VISIBILITY_STORAGE_KEY,
   ACTIVITY_INDICATOR_EXPERIMENT_STORAGE_KEY,
-  HOME_GREETING_TEXT_MODE_STORAGE_KEY,
   JUMP_TO_PLAYING_DESTINATION_STORAGE_KEY,
   UI_SCALE_STORAGE_KEY,
   useUIStore
@@ -80,31 +61,9 @@ export const RENDERER_SETTINGS_KEYS = [
   PLAYER_VOLUME_STORAGE_KEY,
   ASTRA_SESSION_STATE_STORAGE_KEY,
   ASTRA_SESSION_POSITION_CHECKPOINT_STORAGE_KEY,
-  'astra-discord-rpc-enabled',
-  'astra-discord-rpc-cover-art-enabled',
-  'astra-discord-rpc-small-icon-enabled',
-  'astra-discord-rpc-compact-status-mode-v1',
-  'astra-discord-rpc-expanded-info-mode-v1',
-  'astra-discord-rpc-link-destination-v1',
-  'astra-discord-rpc-pause-clear-minutes-v1',
-  'astra-discord-cover-art-cache-v1',
-  'astra-discord-cover-art-cache-v2',
-  'astra-discord-cover-art-cache-v3',
-  'astra-discord-cover-art-cache-v4',
-  ANALYZER_PROFILES_STORAGE_KEY,
-  OSCILLOSCOPE_UNDERFILL_STORAGE_KEY,
-  VECTORSCOPE_MULTIBAND_STORAGE_KEY,
-  WAVEFORM_MULTIBAND_STORAGE_KEY,
-  SPECTRUM_HEATMAP_STORAGE_KEY,
-  ANALYZER_HEIGHT_STORAGE_KEY,
-  ANALYZER_RACK_VISIBILITY_STORAGE_KEY,
   ACTIVITY_INDICATOR_EXPERIMENT_STORAGE_KEY,
   UI_SCALE_STORAGE_KEY,
-  HOME_GREETING_TEXT_MODE_STORAGE_KEY,
-  HOME_SKY_TIME_STORAGE_KEY,
   PLAYLIST_OVERVIEW_ADAPTIVE_HEADER_STORAGE_KEY,
-  HOME_LAYOUT_STORAGE_KEY,
-  HOME_REDISCOVERY_ROTATION_STORAGE_KEY,
   JUMP_TO_PLAYING_DESTINATION_STORAGE_KEY,
   TRANSPORT_INFO_LINE_MODE_STORAGE_KEY,
   INPUT_BINDINGS_STORAGE_KEY,
@@ -145,30 +104,12 @@ export async function resetAudioSettings(): Promise<string> {
 }
 
 export async function resetIntegrationSettings(): Promise<string> {
-  await useDiscordSettingsStore.getState().resetToDefaults()
-  const lastFmStatus = await useLastFmSettingsStore.getState().resetToDefaults()
-  if (!lastFmStatus) {
-    throw new Error('Failed to reset scrobbling settings.')
-  }
   const lyricsStatus = await useLyricsStore.getState().resetToDefaults()
   if (!lyricsStatus) {
     throw new Error('Failed to reset lyrics settings.')
   }
   useLyricsDisplaySettingsStore.getState().resetToDefaults()
-  const status = await useLocalApiSettingsStore.getState().resetToDefaults()
-  if (!status) {
-    throw new Error('Failed to reset local API settings.')
-  }
-  const phoneRemoteStatus = await usePhoneRemoteSettingsStore.getState().resetToDefaults()
-  if (!phoneRemoteStatus) {
-    throw new Error('Failed to reset phone remote settings.')
-  }
-  return 'Integrations reset (Discord, Scrobbling, Lyrics, Local API, and Phone Remote).'
-}
-
-export async function resetDiscordCoverArtCache(): Promise<string> {
-  clearDiscordCoverArtLookupCache()
-  return 'Discord cover art lookup cache reset.'
+  return 'Integrations reset (Lyrics).'
 }
 
 export async function resetEqSettings(): Promise<string> {
@@ -180,17 +121,11 @@ export async function resetAllSettings(): Promise<string> {
   useThemeStore.getState().resetToDefault()
   await useAudioSettingsStore.getState().resetToDefaults()
   usePlayerStore.getState().resetAudioPreferences()
-  await useDiscordSettingsStore.getState().resetToDefaults()
   useLyricsDisplaySettingsStore.getState().resetToDefaults()
   useEQStore.getState().resetToDefaults()
   clearRendererSettingsKeys()
-  useVisualizerSettingsStore.getState().resetToDefaults()
-  useUIStore.getState().resetAnalyzerRackPreferences()
   useUIStore.getState().resetUIScalePercent()
-  useUIStore.getState().resetHomeGreetingTextMode()
   useUIStore.getState().resetPlaylistOverviewAdaptiveHeaderEnabled()
-  useUIStore.getState().resetHomeSkyTimePreference()
-  useUIStore.getState().resetHomeLayoutPreference()
   useUIStore.getState().setActivityIndicatorExperimentEnabled(false)
   useUIStore.getState().resetJumpToPlayingDestination()
   useUIStore.getState().resetTransportInfoLineMode()

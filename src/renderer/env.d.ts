@@ -1,7 +1,5 @@
 /// <reference types="vite/client" />
-import type { NotchAPI } from '../types/notch'
 
-import { VisualizerDSP } from './audio/native/visualizer-dsp'
 import type {
     LocalPcmDecodeLimitRefusal,
     StaticTrackWaveformResult,
@@ -9,8 +7,6 @@ import type {
 import type {
     MiniPlayerCommand,
     MiniPlayerSnapshot,
-    MiniPlayerVisualizerMode,
-    MiniPlayerVisualizerStreamChunk,
     MiniPlayerWindowState
 } from '../types/miniPlayer'
 import type {
@@ -18,46 +14,6 @@ import type {
     LyricsPopoutSnapshot,
     LyricsPopoutWindowState
 } from '../types/lyricsPopout'
-import type {
-    ScopeKind,
-    ScopePopoutChunk,
-    ScopePopoutState
-} from '../types/scopePopout'
-import type {
-  LocalApiStatus
-} from '../types/localApi'
-import type {
-  CompanionApiRendererCommand,
-  CompanionApiScope
-} from '../types/companionApi'
-import type {
-  PhoneRemoteClientKind,
-  PhoneRemotePairedDevice,
-  PhoneRemotePairingTicket,
-  PhoneRemotePendingPairingRequest,
-  PhoneRemoteStatus
-} from '../types/phoneRemote'
-import type { PhoneSyncConflictResolution } from '../types/phoneSync'
-import type {
-  ParallaxAudioChunk,
-  ParallaxDiscoveryEvent,
-  ParallaxHostStreamStartOptions,
-  ParallaxHostNextStreamStartOptions,
-  ParallaxHostTimelinePublishOptions,
-  ParallaxOutputLatencyMetrics,
-  ParallaxPairedSink,
-  ParallaxSinkTelemetry,
-  ParallaxStatus,
-  ParallaxStreamInfo,
-  ParallaxTimelineEvent,
-  ParallaxTimelineState
-} from '../types/parallax'
-import type {
-    LastFmAuthFinishResult,
-    LastFmAuthStartResult,
-    LastFmCustomProfileInput,
-    LastFmStatus
-} from '../types/lastFm'
 import type {
     HrtfProfileBytesResult,
     HrtfProfileCandidateResult,
@@ -99,8 +55,6 @@ import type {
     NativeAudioPlaybackSnapshot,
     NativeAudioTrackLoadResult,
     NativeAudioTrackMetadata,
-    NativeAudioVisualizerTapDemand,
-    NativeAudioVisualizerChunk
 } from '../types/nativeAudio'
 import type {
     ProgressiveAudioLoadProgress,
@@ -227,35 +181,6 @@ type LocalAudioPcmDecodeResponse = LocalAudioPcmDecodeResult | LocalPcmDecodeLim
 
 declare global {
     interface Window {
-        // §22 Commit 1 — Parallax loopback (Windows-only WASAPI). See preload/index.ts for
-        // shape; null when the native module didn't load or platform isn't supported.
-        parallaxLoopbackAPI: {
-            isSupported(): { supported: boolean; reason?: string }
-            wallNowMs(): number
-            start(): {
-                ok: boolean
-                endpoint?: {
-                    deviceId: string
-                    deviceName: string
-                    sampleRate: number
-                    channelCount: number
-                    mixFormat: string
-                    bitsPerSample: number
-                }
-                error?: string
-            }
-            stop(): void
-            drain(): Array<{
-                firstFrameIndex: number
-                captureWallMs: number
-                frameCount: number
-                channelCount: number
-                pcm: Float32Array
-            }>
-            isRunning(): boolean
-        } | null
-        visualizerAPI: VisualizerDSP | null
-        visualizerAddonStatus: { available: boolean; reason: string | null }
         nativeAudioAPI: {
             initialize: () => Promise<NativeAudioCapabilities>
             getCapabilities: () => Promise<NativeAudioCapabilities>
@@ -273,8 +198,6 @@ declare global {
             getPlaybackSnapshot: () => Promise<NativeAudioPlaybackSnapshot>
             getNativeAudioDiagnosticReport: () => Promise<NativeAudioDiagnosticReport>
             getBufferMemoryStats: () => Promise<AudioBufferMemoryStats>
-            setVisualizerTapDemand: (demand: NativeAudioVisualizerTapDemand) => Promise<void>
-            flushVisualizerChunks: () => NativeAudioVisualizerChunk[]
             onEvent: (callback: (event: NativeAudioEvent) => void) => () => void
         }
         electronAPI: {
@@ -298,26 +221,18 @@ declare global {
                 publishRendererState: (state: TrayRendererState) => void
                 onCommand: (callback: (command: TrayRendererCommand) => void) => () => void
             }
-            notch: NotchAPI
             miniPlayer: {
                 open: () => Promise<void>
                 close: () => Promise<void>
                 getWindowState: () => Promise<MiniPlayerWindowState>
                 isCursorInsideWindow: () => Promise<boolean>
-                setVisualizerMode: (mode: MiniPlayerVisualizerMode) => Promise<MiniPlayerWindowState>
                 toggleAlwaysOnTop: () => Promise<MiniPlayerWindowState>
                 getSnapshot: () => Promise<MiniPlayerSnapshot | null>
                 publishSnapshot: (snapshot: MiniPlayerSnapshot) => void
-                publishQueueSnapshot: (snapshot: import('../types/miniPlayer').MiniPlayerQueueSnapshot) => void
-                publishVisualizerChunk: (chunk: MiniPlayerVisualizerStreamChunk) => void
                 sendCommand: (command: MiniPlayerCommand) => void
                 onSnapshot: (callback: (snapshot: MiniPlayerSnapshot) => void) => () => void
                 onCommand: (callback: (command: MiniPlayerCommand) => void) => () => void
                 onWindowState: (callback: (state: MiniPlayerWindowState) => void) => () => void
-                onVisualizerChunk: (callback: (chunk: MiniPlayerVisualizerStreamChunk) => void) => () => void
-            }
-            companionApi: {
-                onCommand: (callback: (command: CompanionApiRendererCommand) => void) => () => void
             }
             lyricsPopout: {
                 open: () => Promise<void>
@@ -329,14 +244,6 @@ declare global {
                 onSnapshot: (callback: (snapshot: LyricsPopoutSnapshot) => void) => () => void
                 onCommand: (callback: (command: LyricsPopoutCommand) => void) => () => void
                 onWindowState: (callback: (state: LyricsPopoutWindowState) => void) => () => void
-            }
-            scopePopout: {
-                open: (scope: ScopeKind) => Promise<ScopePopoutState>
-                recall: (scope: ScopeKind) => Promise<ScopePopoutState>
-                getState: () => Promise<ScopePopoutState>
-                publishChunk: (chunk: ScopePopoutChunk) => void
-                onState: (callback: (state: ScopePopoutState) => void) => () => void
-                onChunk: (callback: (chunk: ScopePopoutChunk) => void) => () => void
             }
             platform: NodeJS.Platform
             getAppVersion: () => Promise<string>
@@ -375,20 +282,6 @@ declare global {
                 logRendererTiming: (timing: LibraryDiagnosticsRendererTimingEvent) => Promise<boolean>
                 onStatus: (callback: (status: LibraryDiagnosticsStatus) => void) => () => void
             }
-            updates: {
-                checkForUpdates: () => Promise<{
-                    status: 'up-to-date' | 'update-available' | 'error'
-                    updateAvailable: boolean
-                    currentVersion: string
-                    latestTag: string | null
-                    latestVersion: string | null
-                    releaseName: string | null
-                    releaseUrl: string
-                    checkedAt: number
-                    message: string
-                }>
-                openReleasesPage: (releaseUrl?: string) => Promise<boolean>
-            }
             theme: {
                 setRuntimeIconDataUrl: (payload: string | RuntimeIconImageSetPayload) => void
             }
@@ -396,149 +289,6 @@ declare global {
                 configureGlobal: (requests: GlobalShortcutRegistrationRequest[]) => Promise<GlobalShortcutRegistrationResult[]>
                 onInput: (callback: (input: RawBindingInput) => void) => () => void
                 onGlobalAction: (callback: (actionId: InputActionId) => void) => () => void
-            }
-            discord: {
-                configure: (options: { enabled: boolean; coverArtEnabled: boolean; smallIconEnabled?: boolean; compactStatusMode?: 'title' | 'artist'; expandedInfoMode?: 'file-info' | 'album'; linkDestination?: 'off' | 'ytmusic' | 'lastfm'; pauseClearMinutes?: number }) => Promise<{ ok: boolean; connected: boolean; message: string }>
-                updatePresence: (update: {
-                    playbackState: 'stopped' | 'playing' | 'paused' | 'loading'
-                    currentTimeSeconds?: number
-                    durationSeconds?: number
-                    track?: {
-                        title: string
-                        artist?: string
-                        album?: string
-                        albumArtist?: string
-                        coverArtUrl?: string
-                        durationSeconds?: number
-                        format?: string
-                        sampleRate?: number
-                        bitDepth?: number
-                        bitrate?: number
-                        channels?: number
-                        codec?: string
-                        codecProfile?: string
-                        isAtmosJoc?: boolean
-                    } | null
-                }) => void
-                clearPresence: () => void
-                resolveCoverArt: (query: { album: string; artist?: string; albumArtist?: string; title?: string }) => Promise<
-                    | { status: 'hit'; url: string }
-                    | { status: 'not_found' }
-                    | { status: 'transient_error'; code?: string }
-                >
-            }
-            localApi: {
-                getStatus: () => Promise<LocalApiStatus>
-                setEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-                setControlsEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-                setLibrarySearchEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-                setLibraryWriteEnabled: (enabled: boolean) => Promise<LocalApiStatus>
-                setPort: (port: number) => Promise<LocalApiStatus>
-                rotateToken: () => Promise<LocalApiStatus>
-                resetToDefaults: () => Promise<LocalApiStatus>
-                onStatus: (callback: (status: LocalApiStatus) => void) => () => void
-            }
-            phoneRemote: {
-                getStatus: () => Promise<PhoneRemoteStatus>
-                createPairingTicket: (baseUrl?: string, clientKind?: PhoneRemoteClientKind) => Promise<PhoneRemotePairingTicket>
-                listPairedDevices: () => Promise<PhoneRemotePairedDevice[]>
-                listPendingPairingRequests: () => Promise<PhoneRemotePendingPairingRequest[]>
-                approvePairingRequest: (id: string, grantedScopes?: CompanionApiScope[]) => Promise<PhoneRemotePendingPairingRequest | null>
-                rejectPairingRequest: (id: string) => Promise<PhoneRemotePendingPairingRequest | null>
-                revokePairedDevice: (id: string) => Promise<PhoneRemotePairedDevice | null>
-                revokeAllPairedDevices: () => Promise<number>
-                setEnabled: (enabled: boolean) => Promise<PhoneRemoteStatus>
-                setPort: (port: number) => Promise<PhoneRemoteStatus>
-                setSyncEnabled: (enabled: boolean) => Promise<PhoneRemoteStatus>
-                requestSync: () => Promise<PhoneRemoteStatus>
-                resolveSyncConflict: (syncUid: string, resolution: PhoneSyncConflictResolution) => Promise<PhoneRemoteStatus>
-                resetToDefaults: () => Promise<PhoneRemoteStatus>
-                onStatus: (callback: (status: PhoneRemoteStatus) => void) => () => void
-            }
-            parallax: {
-                useHostPredictor: boolean
-                launchInZoneMode: boolean
-                getStatus: () => Promise<ParallaxStatus>
-                getEndpointIdentity: () => Promise<{ hostname: string; lanIps: string[] }>
-                fetchSinkArtwork: (streamId: string) => Promise<string | null>
-                requestSinkTrimUpdate: (
-                    outputDeviceId: string,
-                    outputDeviceLabel: string | null,
-                    advanceMs: number
-                ) => Promise<boolean>
-                listPairedSinks: () => Promise<ParallaxPairedSink[]>
-                setHostEnabled: (enabled: boolean) => Promise<ParallaxStatus>
-                setSinkEnabled: (enabled: boolean) => Promise<ParallaxStatus>
-                startDiscoveryBrowse: () => Promise<{ ok: true }>
-                stopDiscoveryBrowse: () => Promise<{ ok: true }>
-                onDiscoveryEvent: (callback: (event: ParallaxDiscoveryEvent) => void) => () => void
-                initiatePair: (sinkBaseUrl: string) => Promise<{
-                    pairingId: string
-                    sinkParallaxEndpointUuid: string | null
-                    sinkName: string
-                    expiresInSeconds: number
-                }>
-                submitPairPin: (
-                    pairingId: string,
-                    pin: string,
-                    sinkName?: string
-                ) => Promise<{ sinkId: string; sinkName: string; sinkParallaxEndpointUuid: string | null }>
-                cancelPair: (pairingId: string) => Promise<{ ok: boolean }>
-                cancelIncomingPair: () => Promise<{ ok: true }>
-                approveIncomingPair: () => Promise<{ ok: boolean }>
-                setHostPort: (port: number) => Promise<ParallaxStatus>
-                disconnectSink: () => Promise<ParallaxStatus>
-                publishHostStreamStart: (
-                    info: Omit<ParallaxStreamInfo, 'chunkFrames' | 'groupLatencyMs' | 'createdAt'>,
-                    options?: ParallaxHostStreamStartOptions
-                ) => Promise<ParallaxTimelineState>
-                publishHostNextStreamStart: (
-                    info: Omit<ParallaxStreamInfo, 'chunkFrames' | 'groupLatencyMs' | 'createdAt'>,
-                    options: ParallaxHostNextStreamStartOptions
-                ) => Promise<ParallaxTimelineState>
-                publishHostNextStreamCancel: () => Promise<void>
-                publishHostPromoteNextStream: () => Promise<ParallaxTimelineState | null>
-                publishHostAudioChunk: (chunk: ParallaxAudioChunk) => Promise<void>
-                publishHostTimeline: (timeline: ParallaxTimelineState, options?: ParallaxHostTimelinePublishOptions) => Promise<void>
-                publishHostEmitAnchor: (anchor: Omit<Extract<ParallaxTimelineEvent, { type: 'host-emit-anchor' }>, 'emittedAtHostTimeMs'>) => Promise<void>
-                stopHostStream: (streamId?: string) => Promise<void>
-                publishSinkTelemetry: (telemetry: ParallaxSinkTelemetry) => Promise<void>
-                reportHostLatency: (metrics: ParallaxOutputLatencyMetrics) => Promise<void>
-                revokePairedSink: (id: string) => Promise<ParallaxPairedSink | null>
-                renamePairedSink: (id: string, name: string) => Promise<ParallaxPairedSink | null>
-                setSinkPlaybackEnabled: (id: string, enabled: boolean) => Promise<ParallaxStatus>
-                setAllSinksPlaybackEnabled: (enabled: boolean) => Promise<ParallaxStatus>
-                revokeAllPairedSinks: () => Promise<number>
-                clearHostPresenceCache: (sinkId?: string) => Promise<ParallaxStatus>
-                resetToDefaults: () => Promise<ParallaxStatus>
-                setSinkTrim: (
-                    sinkId: string,
-                    outputDeviceId: string,
-                    outputDeviceLabel: string | null,
-                    advanceMs: number
-                ) => Promise<ParallaxStatus>
-                forgetSinkConnection: () => Promise<ParallaxStatus>
-                reconnectFromPersisted: () => Promise<ParallaxStatus>
-                startAutoReconnect: () => Promise<{ scheduled: boolean; reason?: 'no-persisted-connection' | 'host-mode-active' }>
-                onSinkPaired: (callback: () => void) => () => void
-                onStatus: (callback: (status: ParallaxStatus) => void) => () => void
-                onEvent: (callback: (event: ParallaxTimelineEvent) => void) => () => void
-                onAudioChunk: (callback: (chunk: ParallaxAudioChunk) => void) => () => void
-            }
-            lastFm: {
-                getStatus: () => Promise<LastFmStatus>
-                setEnabled: (enabled: boolean) => Promise<LastFmStatus>
-                createCustomProfile: (input: LastFmCustomProfileInput) => Promise<LastFmStatus>
-                updateCustomProfile: (profileId: string, input: LastFmCustomProfileInput) => Promise<LastFmStatus>
-                deleteCustomProfile: (profileId: string) => Promise<LastFmStatus>
-                setActiveProfile: (profileId: string) => Promise<LastFmStatus>
-                setProfileEnabled: (profileId: string, enabled: boolean) => Promise<LastFmStatus>
-                beginAuth: (profileId?: string) => Promise<LastFmAuthStartResult>
-                finishAuth: () => Promise<LastFmAuthFinishResult>
-                disconnect: () => Promise<LastFmStatus>
-                disconnectProfile: (profileId: string) => Promise<LastFmStatus>
-                resetToDefaults: () => Promise<LastFmStatus>
-                onStatus: (callback: (status: LastFmStatus) => void) => () => void
             }
             lyrics: {
                 getStatus: () => Promise<LyricsStatus>
@@ -729,14 +479,9 @@ declare global {
             openFileDialog: (options: { title?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>
             readTextFile: (filePath: string) => Promise<string>
             readFileAsDataUrl: (filePath: string) => Promise<string | null>
-            writeSettingsTransferFile: (filePath: string, content: string) => Promise<boolean>
             writeFile: (filePath: string, content: string) => Promise<boolean>
             revealFileInFolder: (filePath: string) => Promise<boolean>
             statsShare: {
-                copyPng: (bytes: Uint8Array) => Promise<boolean>
-                savePng: (bytes: Uint8Array, suggestedFileName: string) => Promise<string | null>
-            }
-            signalShare: {
                 copyPng: (bytes: Uint8Array) => Promise<boolean>
                 savePng: (bytes: Uint8Array, suggestedFileName: string) => Promise<string | null>
             }

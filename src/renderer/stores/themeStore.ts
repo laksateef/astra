@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import { useVisualizerSettingsStore } from './visualizerSettingsStore'
 
 export type ThemePresetId = 'default' | 'graphite' | 'editor' | 'midnight' | 'studio' | 'crimson' | 'light'
 export type AccentSource = 'theme' | 'cover-art'
@@ -680,7 +679,6 @@ export const useThemeStore = create<ThemeSettingsState>((set, get) => {
     applyNonAccentTokensToDocument(targetTokens)
     document.documentElement.dataset.themePreset = nextState.presetId
     applyAccentTokensToDocument(initialTokens.accent, initialTokens.accentHover, initialTokens.accentGlow, isLight)
-    useVisualizerSettingsStore.getState().setLineColor(initialTokens.accent)
 
     set({
       presetId: nextState.presetId,
@@ -710,7 +708,6 @@ export const useThemeStore = create<ThemeSettingsState>((set, get) => {
         },
       }))
       applyAccentTokensToDocument(targetTokens.accent, targetTokens.accentHover, targetTokens.accentGlow, isLight)
-      useVisualizerSettingsStore.getState().setLineColor(targetTokens.accent)
       return
     }
 
@@ -718,7 +715,6 @@ export const useThemeStore = create<ThemeSettingsState>((set, get) => {
     const endRgb = hexToRgb(targetTokens.accent)
     if (!startRgb || !endRgb) {
       applyAccentTokensToDocument(targetTokens.accent, targetTokens.accentHover, targetTokens.accentGlow, isLight)
-      useVisualizerSettingsStore.getState().setLineColor(targetTokens.accent)
       set((state) => ({
         resolvedTokens: {
           ...state.resolvedTokens,
@@ -757,7 +753,6 @@ export const useThemeStore = create<ThemeSettingsState>((set, get) => {
       const accentGlow = deriveAccentGlow(accent)
 
       applyAccentTokensToDocument(accent, accentHover, accentGlow, isLight)
-      useVisualizerSettingsStore.getState().setLineColor(accent)
       set((state) => ({
         resolvedTokens: {
           ...state.resolvedTokens,
@@ -770,7 +765,6 @@ export const useThemeStore = create<ThemeSettingsState>((set, get) => {
       if (progress >= 1) {
         accentAnimationFrame = null
         applyAccentTokensToDocument(targetTokens.accent, targetTokens.accentHover, targetTokens.accentGlow, isLight)
-        useVisualizerSettingsStore.getState().setLineColor(targetTokens.accent)
         set((state) => ({
           resolvedTokens: {
             ...state.resolvedTokens,

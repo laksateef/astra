@@ -19,38 +19,7 @@ function installNavigationMock(): void {
   })
 }
 
-test('combined navigation returns Home-origin Library details and restores them with Forward', async () => {
-  installNavigationMock()
-  useUIStore.setState({
-    activeView: 'library',
-    viewBackHistory: ['home'],
-    viewForwardHistory: []
-  })
-  useLibraryStore.setState({
-    viewMode: 'artists',
-    selectedAlbum: null,
-    selectedArtist: 'Artist A',
-    selectedGenre: null,
-    selectedYear: null,
-    selectionOrigin: 'home',
-    selectionHistory: [],
-    selectionForwardHistory: [],
-    trackPaths: [],
-    fullTrackPaths: [],
-    trackByPath: new Map()
-  })
-
-  assert.equal(await navigateInputBack(), true)
-  assert.equal(useUIStore.getState().activeView, 'home')
-  assert.equal(useLibraryStore.getState().selectedArtist, null)
-  assert.deepEqual(useUIStore.getState().viewForwardHistory, ['library'])
-
-  assert.equal(await navigateInputForward(), true)
-  assert.equal(useUIStore.getState().activeView, 'library')
-  assert.equal(useLibraryStore.getState().selectedArtist, 'Artist A')
-})
-
-test('global Back continues to traverse Library detail history', async () => {
+test('global Back and Forward traverse Library detail history', async () => {
   installNavigationMock()
   useUIStore.setState({
     activeView: 'library',
@@ -78,6 +47,9 @@ test('global Back continues to traverse Library detail history', async () => {
   assert.equal(useUIStore.getState().activeView, 'library')
   assert.equal(useLibraryStore.getState().selectedArtist, 'Artist A')
   assert.equal(useLibraryStore.getState().selectionForwardHistory.length, 1)
+
+  assert.equal(await navigateInputForward(), true)
+  assert.equal(useLibraryStore.getState().selectedArtist, 'Artist B')
 })
 
 test('Library genre detail back returns to Genres root', async () => {

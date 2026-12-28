@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { PlaybackSourceContext } from '../../types/playbackSource'
-import { normalizePlaybackSourceContext, playbackSourceKey, resolveCurrentPlaybackSource } from '../../shared/home/playbackSources'
+import { normalizePlaybackSourceContext, playbackSourceKey, resolveCurrentPlaybackSource } from '../../shared/playback/playbackSources'
 export type { PlaybackSourceContext } from '../../types/playbackSource'
 import {
   audioEngine,
@@ -21,7 +21,6 @@ import { extractWaveformPeaks } from '../audio/waveformExtractor'
 import { useLibraryStore, type DbTrack } from './libraryStore'
 import { usePlaylistStore } from './playlistStore'
 import { resolveOutputDeviceLabel, useAudioSettingsStore, type ReplayGainMode } from './audioSettingsStore'
-import { useParallaxStore } from './parallaxStore'
 import { logMemoryDiagnosticsEvent } from '../utils/memoryDiagnostics'
 import { selectUpcomingLoudnessWarmupTracks } from '../utils/loudnessWarmup'
 import {
@@ -389,6 +388,10 @@ const MAX_STANDARD_PREBUFFER_TOTAL_BYTES = 384 * 1024 * 1024
 const LOCAL_PROGRESSIVE_DECODED_BYTES = MAX_STANDARD_PREBUFFER_TRACK_BYTES
 const LOUDNESS_WARMUP_UPCOMING_TRACKS = 1
 export const GAPLESS_PREBUFFER_LEAD_SECONDS = 15
+// A decoded track costs about 20 MB per minute, so Standard playback only holds the next
+// one near the handoff. The extra margin over the lead above covers slow disks and leaves
+// room for the late retry.
+export const STANDARD_PREBUFFER_LEAD_SECONDS = 30
 const GAPLESS_PREBUFFER_TIMER_TOLERANCE_MS = 250
 const MAX_GAPLESS_PREBUFFER_TIMER_MS = 2_147_000_000
 export const ADAPTIVE_PREBUFFER_SETTLE_MS = 1000
@@ -397,7 +400,7 @@ export const CONTEXT_HYDRATION_BATCH_SIZE = 200
 const STANDARD_TRANSITION_COALESCE_MS = 75
 export const PLAYER_VOLUME_STORAGE_KEY = 'astra-player-volume-v1'
 const NATIVE_REMOTE_FAILURE_MESSAGE = 'Native exclusive playback is local-file-only. Switch to Standard to play remote or progressive sources.'
-const IAMF_NATIVE_FAILURE_MESSAGE = 'Eclipsa (IAMF) and Parallax sources are Standard-only. Switch to Standard to play this track.'
+const IAMF_NATIVE_FAILURE_MESSAGE = 'Eclipsa (IAMF) sources are Standard-only. Switch to Standard to play this track.'
 let nextQueueItemId = 1
 let nextPlaybackAttemptId = 1
 
@@ -1419,29 +1422,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     }
   }
 
-  const isParallaxSinkModeActive = (): boolean => {
-    return Boolean(useParallaxStore.getState().status?.sink.connected)
-  }
-
-  const playWithParallaxIfNeeded = async (
-    track: Track | null | undefined,
-    isCurrent: () => boolean = () => true
-  ): Promise<void> => {
-    if (!isCurrent()) throw new SupersededPlaybackLoadError()
-    if (isParallaxSinkModeActive()) return
-    const parallaxStore = useParallaxStore.getState()
-    const resumeTimeline = await parallaxStore.resumeHostPlayback(track)
-    if (!isCurrent()) throw new SupersededPlaybackLoadError()
-    if (resumeTimeline) {
-      await audioEngine.playCurrentBufferOnParallaxTimeline(resumeTimeline)
-      return
-    }
-    const timeline = track ? await useParallaxStore.getState().prepareHostPlayback(track) : null
-    if (!isCurrent()) throw new SupersededPlaybackLoadError()
-    if (timeline) {
-      await audioEngine.playCurrentBufferOnParallaxTimeline(timeline)
-      return
-    }
+  const playIfCurrent = async (isCurrent: () => boolean): Promise<void> => {
     if (!isCurrent()) throw new SupersededPlaybackLoadError()
     await audioEngine.play()
   }
@@ -1486,10 +1467,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     } else {
       audioEngine.clearNextBuffer()
     }
-    // §21 Gapless sink handoff — the pre-announced next stream (if any) is now stale; withdraw it
-    // from sinks. Idempotent: a no-op when nothing is pending. Re-published when the next prebuffer
-    // completes.
-    void useParallaxStore.getState().cancelHostNextStream()
   }
 
   const beginLoadRequest = (): number => {
@@ -1503,14 +1480,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     activeLoadRequestId += 1
     clearScheduledPrebufferTimer()
     invalidatePrebufferRequest()
-  }
-
-  const blockLocalPlaybackInParallaxSinkMode = (): boolean => {
-    if (!isParallaxSinkModeActive()) return false
-    invalidateLoadRequest()
-    pendingManualLoadCueTrack = null
-    finalizeRecentPlaySession()
-    return true
   }
 
   const isActiveLoadRequest = (requestId: number): boolean => {
@@ -1690,7 +1659,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     const cancelNativePrebufferDecode = audioEngine.getPlaybackOutputMode() !== 'standard'
       && hasInFlightWork
     invalidatePrebufferRequest()
-    void useParallaxStore.getState().cancelHostNextStream()
     if (audioEngine.getPlaybackOutputMode() !== 'standard') {
       if (cancelNativePrebufferDecode) audioEngine.cancelPendingNativeDecode()
       void runNativeControlAfterActiveTransition(intentId, () => audioEngine.clearNextBuffer())
@@ -2076,7 +2044,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
           segmentKey: checkpointSegmentKey,
           trackPath: session.trackPath,
           sourcePlaylistId: session.sourcePlaylistId,
-          sourceContext: session.sourceContext,
           sessionStartedAt: session.sessionStartedAt,
           segmentStartedAt: session.segmentStartedAt,
           observedAt,
@@ -2501,11 +2468,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
       invalidatePrebufferRequest()
     }
 
-    if (isParallaxSinkModeActive()) {
-      clearBufferedNextTrack()
-      return
-    }
-
     const state = get()
     const expectedTrack = resolveExpectedPrebufferTrack(state)
     const expectedTrackPath = expectedTrack?.path ?? null
@@ -2549,10 +2511,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
 
     if (audioEngine.nextBufferedTrackPath === expectedTrackPath) {
       clearScheduledPrebufferTimer()
-      // Eager decode may have installed the buffer long before Parallax's
-      // announcement window. Re-enter its existing deferred scheduler on
-      // resume so a pause cannot leave behind a stale boundary timer.
-      void useParallaxStore.getState().publishHostNextStream(expectedTrack)
       return
     }
     if (
@@ -2632,7 +2590,13 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     }
 
     if (delayMs > 0) {
-      const settleDelayMs = Math.min(ADAPTIVE_PREBUFFER_SETTLE_MS, delayMs)
+      const settleDelayMs = Math.min(
+        Math.max(
+          ADAPTIVE_PREBUFFER_SETTLE_MS,
+          getGaplessPrebufferDelayMs(currentTime, duration, STANDARD_PREBUFFER_LEAD_SECONDS)
+        ),
+        delayMs
+      )
       scheduleTimer(settleDelayMs, () => {
         if (settleDelayMs >= delayMs) {
           startIfStillEligible()
@@ -2903,8 +2867,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     options?: PlaybackContextOptions,
     hydrationPlan?: PlaybackContextHydrationPlan
   ): Promise<void> => {
-    if (blockLocalPlaybackInParallaxSinkMode()) return
-
     const commandStartedAtMs = hydrationPlan?.commandStartedAtMs ?? performance.now()
     contextHydrationGeneration += 1
     resetContextHydrationTracking()
@@ -2979,7 +2941,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
           clearScheduledPrebufferTimer()
           invalidatePrebufferRequest()
           if (hadNativePrebufferInFlight) audioEngine.cancelPendingNativeDecode()
-          void useParallaxStore.getState().cancelHostNextStream()
           return runNativeControlAfterActiveTransition(contextIntentId, () => audioEngine.clearNextBuffer())
         })()
       : (() => {
@@ -3190,8 +3151,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
 
     // Load a track
     loadTrack: async (track: Track, audioData: ArrayBuffer) => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return false
-
       const loadIntentId = beginPlaybackIntent()
       supersedeInteractiveLoudnessAnalysis(track.path)
       const loadStart = performance.now()
@@ -3416,8 +3375,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
 
     // Playback controls
     play: async () => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
-
       const state = get()
       const pendingInterruption = pendingPlaybackInterruptionReconciliation
       if (
@@ -3652,10 +3609,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
       })
       const backendStart = performance.now()
       try {
-        const resumePlayback = (): Promise<void> => playWithParallaxIfNeeded(
-          resumedTrack,
-          () => isCurrentPlaybackIntent(resumeIntentId)
-        )
+        const resumePlayback = (): Promise<void> => playIfCurrent(() => isCurrentPlaybackIntent(resumeIntentId))
         if (audioEngine.getPlaybackOutputMode() !== 'standard') {
           // Native play includes the device-start handshake. Publish it through
           // the same control barrier as pause/stop/clear so a following target
@@ -3691,7 +3645,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     },
 
     pause: () => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
       const pendingTarget = getCommittedTransitionTarget()
       if (pendingTarget) {
         const standaloneTrackPath = standaloneTransitionTrackPath === pendingTarget.path
@@ -3731,7 +3684,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
           pendingPlaybackInterruptionReconciliation = null
           applyPlaybackInterruptionReconciliation(reconciliation)
         }
-        void useParallaxStore.getState().pauseHostPlayback()
         return
       }
       if (audioEngine.getPlaybackOutputMode() !== 'standard') {
@@ -3745,12 +3697,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
       } else {
         audioEngine.pause()
       }
-      void useParallaxStore.getState().pauseHostPlayback()
     },
 
     togglePlay: async () => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
-
       const state = get()
       if (pendingPlaybackInterruptionReconciliation) {
         await get().play()
@@ -3768,7 +3717,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     },
 
     stop: () => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
       const pendingTarget = getCommittedTransitionTarget()
       const standaloneTrackPath = pendingTarget && standaloneTransitionTrackPath === pendingTarget.path
         ? pendingTarget.path
@@ -3783,7 +3731,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
       pendingPlaybackInterruptionReconciliation = null
       audioEngine.cancelPendingNativeDecode()
       supersedeInteractiveLoudnessAnalysis(null)
-      void useParallaxStore.getState().stopHostPlayback()
       invalidateLoadRequest()
       pendingManualLoadCueTrack = null
       finalizeRecentPlaySession()
@@ -3872,13 +3819,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     },
 
     seek: async (time: number) => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
       const seekIntentId = playbackIntentGeneration
 
-      // §21 Gapless sink handoff — a seek moves the current track's boundary, invalidating the
-      // pre-announced next stream's scheduled crossover. Withdraw it; this boundary falls back to the
-      // Phase-1 sink follow.
-      void useParallaxStore.getState().cancelHostNextStream()
 
       const state = get()
       if (state.restoredTrackNeedsLoad) {
@@ -3895,17 +3837,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
       const seekTime = state.currentTrack?.sourceType && state.currentTrack.sourceType !== 'local'
         ? Math.max(0, Math.min(time, state.remoteBufferedSeconds))
         : time
-      const parallaxSeekTimeline = await useParallaxStore.getState().prepareHostSeek(
-        seekTime,
-        state.playbackState === 'playing'
-      )
-      if (!isCurrentPlaybackIntent(seekIntentId)) return
-      if (parallaxSeekTimeline && state.playbackState === 'playing') {
-        await audioEngine.playCurrentBufferOnParallaxTimeline(parallaxSeekTimeline)
-        if (!isCurrentPlaybackIntent(seekIntentId)) return
-        schedulePreBufferNextTrack()
-        return
-      }
       if (audioEngine.getPlaybackOutputMode() !== 'standard') {
         await runSerializedNativeSeek(seekIntentId, seekTime)
       } else {
@@ -3938,7 +3869,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
 
     // Queue actions
     startPlaybackContext: async (tracks: Track[], startIndex = 0, options) => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
       const commandStartedAtMs = performance.now()
       const playbackIntentId = beginPlaybackIntent()
       await startPlaybackContextEntries(createQueueEntriesFromTracks(tracks), startIndex, options, {
@@ -3949,7 +3879,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     },
 
     startPlaybackContextByPaths: async (paths: string[], startIndex = 0, options) => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
       const commandStartedAtMs = performance.now()
       const playbackIntentId = beginPlaybackIntent()
       const { entries, missingPaths } = preparePlaybackContextPaths(paths)
@@ -4195,8 +4124,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     },
 
     playQueuedItem: async (queueId, options) => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
-
       const commandStartedAtMs = performance.now()
       const state = { ...get() }
       let item = state.queueItems.find((candidate) => candidate.queueId === queueId)
@@ -4268,8 +4195,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     },
 
     playNext: async () => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
-
       const playbackIntent = nextPlaybackIntentOverride ?? 'next'
       nextPlaybackIntentOverride = null
       const commandStartedAtMs = performance.now()
@@ -4478,8 +4403,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
     },
 
     playPrevious: async () => {
-      if (blockLocalPlaybackInParallaxSinkMode()) return
-
       const commandStartedAtMs = performance.now()
       const state = get()
       const hasCommittedTransition = getCommittedTransitionTarget(state) !== null
@@ -4702,11 +4625,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
         })
       }
 
-      if (blockLocalPlaybackInParallaxSinkMode()) {
-        finishAttempt('superseded')
-        return 'superseded'
-      }
-
       const loadRequestId = beginLoadRequest()
       attemptLoadRequestId = loadRequestId
       const manualStart = Boolean(options.manualStart)
@@ -4775,7 +4693,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
           throwIfSupersededLoad(loadRequestId)
           const backendStart = performance.now()
           try {
-            await playWithParallaxIfNeeded(resolvedTrack, () => isActiveLoadRequest(loadRequestId))
+            await playIfCurrent(() => isActiveLoadRequest(loadRequestId))
           } finally {
             attemptBackendStartMs = performance.now() - backendStart
             const timings = audioEngine.getLastLoadTimings()
@@ -4854,7 +4772,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
             throwIfSupersededLoad(loadRequestId)
             const backendStart = performance.now()
             try {
-              await playWithParallaxIfNeeded(resolvedTrack, () => isActiveLoadRequest(loadRequestId))
+              await playIfCurrent(() => isActiveLoadRequest(loadRequestId))
             } finally {
               attemptBackendStartMs = performance.now() - backendStart
             }
@@ -5179,7 +5097,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
         throwIfSupersededLoad(loadRequestId)
         const backendStart = performance.now()
         try {
-          await playWithParallaxIfNeeded(resolvedTrack, () => isActiveLoadRequest(loadRequestId))
+          await playIfCurrent(() => isActiveLoadRequest(loadRequestId))
         } finally {
           attemptBackendStartMs = performance.now() - backendStart
         }
@@ -5283,11 +5201,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
 
     // Pre-buffer the next track for gapless playback
     _preBufferNextTrack: async () => {
-      if (isParallaxSinkModeActive()) {
-        clearBufferedNextTrack()
-        return
-      }
-
       const bufferStart = performance.now()
       const prebufferRequestId = beginPrebufferRequest()
       const state = get()
@@ -5475,7 +5388,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
             }
 
             // Both decoders intentionally install an ordinary AudioBuffer.
-            // Verify ownership before declaring success; an eager miss gets
+            // Verify ownership before declaring success; an early miss gets
             // one retry in the final 15-second window.
             if (audioEngine.nextBufferedTrackPath !== nextTrack.path) {
               if (isActivePrebufferRequest(prebufferRequestId)) {
@@ -5510,10 +5423,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
               loudnessMs: engineTimings?.analysisMs ?? null
             })
             prebufferRetryAtLateTrackPath = null
-            // §21 Gapless sink handoff — the next track is decoded; pre-announce it to connected
-            // sinks so they pre-buffer and cross the boundary gaplessly. No-op unless hosting with
-            // sinks on a Standard-mode local track.
-            void useParallaxStore.getState().publishHostNextStream(nextTrack)
             return
           } catch (error) {
             if (isSupersededAudioLoadError(error) || !isActivePrebufferRequest(prebufferRequestId)) {
@@ -5804,7 +5713,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
 
       // Handle gapless transition - advance queue without reloading
       audioEngine.on('gaplessTransition', () => {
-        if (isParallaxSinkModeActive()) return
         const state = get()
         // A queued gapless callback can outlive the buffer it belongs to. Once a
         // newer explicit transition has committed its target, only the matching
@@ -5874,23 +5782,12 @@ export const usePlayerStore = create<PlayerStore>((set, get) => {
         startRecentPlaySession(nextTrack.path)
         prebufferAttemptedTrackPath = null
 
-        // §21 Gapless sink handoff. Promote the pre-announced next stream so sinks cross the boundary
-        // gaplessly. promoteHostNextStream falls back to the Phase-1 boundary start
-        // (startHostStreamForCurrentPlayback) when nothing was pre-announced — so sinks always follow.
-        void useParallaxStore
-          .getState()
-          .promoteHostNextStream(nextTrack)
-          .catch(() => {
-            /* host streaming is best-effort; errors surface via parallaxStore */
-          })
-
         // Schedule the NEXT next track for the new handoff window.
         schedulePreBufferNextTrack()
       })
 
       // Handle non-gapless track end (when no next track buffered)
       audioEngine.on('ended', () => {
-        if (isParallaxSinkModeActive()) return
         // Ignore a stale end notification while a newer click/skip owns the
         // committed target. Its load will establish the next authoritative state.
         if (getCommittedTransitionTarget(get())) return
@@ -5967,34 +5864,6 @@ useAudioSettingsStore.subscribe((nextState, prevState) => {
   const playerState = usePlayerStore.getState()
   playerState._clearBufferedNextTrack()
   playerState._schedulePreBufferNextTrack({ invalidatePending: true })
-})
-
-// When a sink joins while this instance is already a host playing/paused a local track, start a
-// Parallax stream anchored at the current position so the sink syncs to the in-progress song
-// instead of waiting (and forcing a restart on the next play). See parallaxStore for the anchor.
-let hostAutoStreamStartInFlight = false
-useParallaxStore.subscribe((nextState, prevState) => {
-  const nextCount = nextState.status?.host.activePlaybackSinkCount ?? 0
-  const prevCount = prevState.status?.host.activePlaybackSinkCount ?? 0
-  if (prevCount > 0 && nextCount === 0) {
-    nextState.handleHostPlaybackAudienceLost()
-    return
-  }
-  if (nextCount <= 0 || nextCount <= prevCount) return
-  if (hostAutoStreamStartInFlight) return
-
-  const playerState = usePlayerStore.getState()
-  const track = playerState.currentTrack
-  if (!track) return
-  const playbackState = playerState.playbackState
-  if (playbackState !== 'playing' && playbackState !== 'paused') return
-
-  hostAutoStreamStartInFlight = true
-  void nextState
-    .startHostStreamForCurrentPlayback(track, playbackState === 'playing')
-    .finally(() => {
-      hostAutoStreamStartInFlight = false
-    })
 })
 
 export function getPlayerDiagnosticsSnapshot(): {

@@ -12,7 +12,6 @@ import type {
 
 const BYTES_PER_MB = 1024 * 1024
 const KB_PER_MB = 1024
-const MS_PER_SECOND = 1000
 const RENDERER_REQUEST_TIMEOUT_MS = 1200
 const IMMEDIATE_SAMPLE_THROTTLE_MS = 1200
 const CSV_COLUMNS = [
@@ -57,7 +56,6 @@ const CSV_COLUMNS = [
   'delta_renderer_old_space_mb',
   'delta_track_artwork_mb',
   'delta_waveform_cache_mb',
-  'delta_discord_cache_mb',
   'renderer_private_mb',
   'renderer_process_rss_mb',
   'renderer_process_heap_used_mb',
@@ -139,8 +137,6 @@ const CSV_COLUMNS = [
   'audio_remote_buffered_seconds',
   'audio_remote_buffered_frames',
   'audio_remote_analyzed_frames',
-  'audio_visualizer_consumer_count',
-  'audio_pending_visualizer_chunks_total',
   'queue_user_count',
   'queue_auto_count',
   'queue_playback_history_count',
@@ -175,26 +171,6 @@ const CSV_COLUMNS = [
   'artwork_request_count',
   'cover_art_accent_entries',
   'cover_art_accent_mb',
-  'discord_enabled',
-  'discord_cover_art_enabled',
-  'discord_cover_art_entries',
-  'discord_cover_art_hit_entries',
-  'discord_cover_art_not_found_entries',
-  'discord_cover_art_transient_error_entries',
-  'discord_cover_art_estimated_mb',
-  'discord_cover_art_oldest_entry_age_seconds',
-  'discord_cover_art_newest_entry_age_seconds',
-  'discord_cover_art_max_entries',
-  'discord_pending_lookups',
-  'visualizer_is_running',
-  'visualizer_fft_size',
-  'visualizer_spectrogram_fft_size',
-  'visualizer_hidden_scope_count',
-  'visualizer_active_scope_count',
-  'visualizer_open_scopes_json',
-  'visualizer_active_scopes_json',
-  'visualizer_mini_mode',
-  'scope_popouts_json',
   'library_total_track_count',
   'library_visible_track_count',
   'library_full_track_count',
@@ -252,7 +228,6 @@ interface SampleMemorySummary {
   rendererOldSpaceMb: number | null
   trackArtworkMb: number | null
   waveformCacheMb: number | null
-  discordCacheMb: number | null
 }
 
 interface AppMetricsSummary {
@@ -342,10 +317,6 @@ function kbToMb(value: number | null | undefined): number {
   return roundNumber(value / KB_PER_MB)
 }
 
-function msToSeconds(value: number | null | undefined): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null
-  return roundNumber(value / MS_PER_SECOND)
-}
 
 function jsonStringify(value: unknown): string {
   try {
@@ -703,7 +674,6 @@ export class MemoryDiagnosticsService {
       rendererOldSpaceMb: snapshot ? bytesToMb(snapshot.heapSpaces.oldSpaceUsedBytes) : null,
       trackArtworkMb: snapshot ? bytesToMb(snapshot.queue.retainedArtworkDataBytes) : null,
       waveformCacheMb: snapshot ? bytesToMb(snapshot.caches.waveformBytes) : null,
-      discordCacheMb: snapshot ? bytesToMb(snapshot.caches.discordCoverArtEstimatedBytes) : null
     }
     const delta = this.computeDelta(summary)
     this.lastSampleSummary = summary
@@ -734,7 +704,6 @@ export class MemoryDiagnosticsService {
       delta_renderer_old_space_mb: delta.rendererOldSpaceMb,
       delta_track_artwork_mb: delta.trackArtworkMb,
       delta_waveform_cache_mb: delta.waveformCacheMb,
-      delta_discord_cache_mb: delta.discordCacheMb,
       renderer_private_mb: snapshot?.rendererPrivateMb ?? null,
       renderer_process_rss_mb: bytesToMb(snapshot?.rendererProcessRssBytes),
       renderer_process_heap_used_mb: bytesToMb(snapshot?.rendererProcessHeapUsedBytes),
@@ -838,8 +807,6 @@ export class MemoryDiagnosticsService {
       audio_remote_buffered_seconds: snapshot?.audio.remoteBufferedSeconds ?? null,
       audio_remote_buffered_frames: snapshot?.audio.remoteBufferedFrames ?? null,
       audio_remote_analyzed_frames: snapshot?.audio.remoteAnalyzedFrames ?? null,
-      audio_visualizer_consumer_count: snapshot?.audio.visualizerConsumerCount ?? null,
-      audio_pending_visualizer_chunks_total: snapshot?.audio.pendingVisualizerChunksTotal ?? null,
       queue_user_count: snapshot?.queue.userQueueCount ?? null,
       queue_auto_count: snapshot?.queue.autoQueueCount ?? null,
       queue_playback_history_count: snapshot?.queue.playbackHistoryCount ?? null,
@@ -874,26 +841,6 @@ export class MemoryDiagnosticsService {
       artwork_request_count: snapshot?.caches.artworkRequests ?? null,
       cover_art_accent_entries: snapshot?.caches.coverArtAccentEntries ?? null,
       cover_art_accent_mb: bytesToMb(snapshot?.caches.coverArtAccentBytes),
-      discord_enabled: snapshot?.discordEnabled ?? null,
-      discord_cover_art_enabled: snapshot?.discordCoverArtEnabled ?? null,
-      discord_cover_art_entries: snapshot?.caches.discordCoverArtEntries ?? null,
-      discord_cover_art_hit_entries: snapshot?.caches.discordCoverArtHitEntries ?? null,
-      discord_cover_art_not_found_entries: snapshot?.caches.discordCoverArtNotFoundEntries ?? null,
-      discord_cover_art_transient_error_entries: snapshot?.caches.discordCoverArtTransientErrorEntries ?? null,
-      discord_cover_art_estimated_mb: bytesToMb(snapshot?.caches.discordCoverArtEstimatedBytes),
-      discord_cover_art_oldest_entry_age_seconds: msToSeconds(snapshot?.caches.discordCoverArtOldestEntryAgeMs),
-      discord_cover_art_newest_entry_age_seconds: msToSeconds(snapshot?.caches.discordCoverArtNewestEntryAgeMs),
-      discord_cover_art_max_entries: snapshot?.caches.discordCoverArtMaxEntries ?? null,
-      discord_pending_lookups: snapshot?.caches.discordPendingLookups ?? null,
-      visualizer_is_running: snapshot?.visualizer.isRunning ?? null,
-      visualizer_fft_size: snapshot?.visualizer.fftSize ?? null,
-      visualizer_spectrogram_fft_size: snapshot?.visualizer.spectrogramFftSize ?? null,
-      visualizer_hidden_scope_count: snapshot?.visualizer.hiddenScopeCount ?? null,
-      visualizer_active_scope_count: snapshot?.visualizer.activeScopeCount ?? null,
-      visualizer_open_scopes_json: snapshot?.visualizer.openScopes ?? null,
-      visualizer_active_scopes_json: snapshot?.visualizer.activeScopes ?? null,
-      visualizer_mini_mode: snapshot?.visualizer.miniVisualizerMode ?? null,
-      scope_popouts_json: snapshot?.scopePopouts ?? null,
       library_total_track_count: snapshot?.library.totalTrackCount ?? null,
       library_visible_track_count: snapshot?.library.visibleTrackCount ?? null,
       library_full_track_count: snapshot?.library.fullTrackCount ?? null,
@@ -1001,7 +948,6 @@ export class MemoryDiagnosticsService {
         rendererOldSpaceMb: null,
         trackArtworkMb: null,
         waveformCacheMb: null,
-        discordCacheMb: null
       }
     }
     return {
@@ -1024,10 +970,7 @@ export class MemoryDiagnosticsService {
         : roundNumber(next.trackArtworkMb - previous.trackArtworkMb),
       waveformCacheMb: next.waveformCacheMb === null || previous.waveformCacheMb === null
         ? null
-        : roundNumber(next.waveformCacheMb - previous.waveformCacheMb),
-      discordCacheMb: next.discordCacheMb === null || previous.discordCacheMb === null
-        ? null
-        : roundNumber(next.discordCacheMb - previous.discordCacheMb)
+        : roundNumber(next.waveformCacheMb - previous.waveformCacheMb)
     }
   }
 

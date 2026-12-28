@@ -1,0 +1,331 @@
+// What Rust shows and what the interface asks of it. Rust fills the properties (src/app.rs).
+
+export struct TrackRow {
+    title: string,
+    artist: string,
+    album: string,
+    format: string,
+    length: string,
+    year: string,
+    plays: string,
+    added: string,
+    rating: float,
+    favorite: bool,
+    selected: bool,
+    art: image,
+    playing: bool,
+}
+
+export enum BranchKind { closed, open, track }
+
+export struct Group {
+    title: string,
+    subtitle: string,
+    detail: string,
+    art: image,
+    index: int,
+    // In the tree of folders.
+    depth: int,
+    branch: BranchKind,
+}
+
+export struct GroupRow { groups: [Group] }
+
+export struct LyricLine { text: string, at: float }
+
+/// Shared by all windows.
+export global Player {
+    in property <bool> has-track;
+    in property <bool> playing;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> quality;
+    in property <image> art;
+    /// Only filled in full screen.
+    in property <image> large-art;
+    in property <image> waveform;
+    in property <float> position;
+    in property <float> duration;
+    in property <string> elapsed: "0:00";
+    in property <string> remaining: "0:00";
+    in property <float> volume;
+    in property <bool> muted;
+    in property <bool> shuffle;
+    /// 0: off, 1: whole queue, 2: this track.
+    in property <int> repeat;
+    in property <bool> favorite;
+    in property <float> rating;
+    in property <string> up-next;
+    /// Year, genre and format, for full screen.
+    in property <string> details;
+    in property <bool> mini-open;
+    in property <bool> lyrics-open;
+    in property <bool> fullscreen;
+
+    callback toggle-play();
+    callback next();
+    callback previous();
+    /// Position in the track, from 0 to 1.
+    callback seek(float);
+    callback seek-to(/* seconds */ float);
+    callback set-volume(float);
+    callback toggle-mute();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-favorite();
+    callback rate(float);
+    callback toggle-mini();
+    callback toggle-lyrics-window();
+    callback toggle-fullscreen();
+    callback waveform-size(length, length);
+}
+
+export enum Page { library, lyrics, stats, settings }
+
+export enum Tab { tracks, albums, artists, genres, years, folders, playlists }
+
+export enum Sort { title, artist, album, year, rating, plays, added, format, length }
+
+export enum GroupSort { name, artist, year, added, size }
+
+/// What an opened group is, for what can be done with it.
+export enum DetailKind { plain, playlist, rules }
+
+export global Shelf {
+    in-out property <Page> page;
+    in property <Tab> tab;
+    in property <Sort> sort: Sort.artist;
+    in property <bool> descending;
+    in property <GroupSort> group-sort;
+    in property <[TrackRow]> tracks;
+    in property <[GroupRow]> groups;
+    in property <int> columns: 1;
+    in property <string> summary;
+    in property <bool> empty;
+    in property <bool> scanning;
+    in property <int> selected;
+    /// Row to bring into view, each time `reveal-count` changes.
+    in property <int> reveal;
+    in property <int> reveal-count;
+
+    in property <bool> detail-open;
+    /// False while an opened group keeps its own order.
+    in property <bool> detail-sorted;
+    in property <DetailKind> detail-kind;
+    in property <Group> detail;
+
+    in property <bool> show-year;
+    in property <bool> show-rating;
+    in property <bool> show-plays;
+    in property <bool> show-added;
+
+    in property <[TrackRow]> queue;
+    in property <int> queue-length;
+    /// The place of the playing track in the queue.
+    in property <int> queue-at;
+    in-out property <bool> queue-open;
+    in-out property <bool> info-open;
+    in property <[string]> playlists;
+
+    callback open-tab(Tab);
+    callback open-favorites();
+    callback sort-by(Sort);
+    callback sort-groups(GroupSort);
+    callback toggle-column(Sort);
+    in-out property <string> search-text;
+    callback search(string);
+    callback width-changed(length);
+    callback open-group(int);
+    callback close-group();
+    callback play(int);
+    callback play-all(/* shuffled */ bool);
+    callback locate();
+
+    callback select(int, /* add */ bool, /* up to here */ bool);
+    callback select-all();
+    /// The actions on a row apply to the whole selection when the row is part of it.
+    callback play-next(int);
+    callback enqueue(int);
+    callback favorite(int);
+    callback rate(int, float);
+    callback add-to-playlist(int, /* place in `playlists`, -1 for a new one */ int);
+    callback take-from-playlist(int);
+    callback move-in-playlist(int, int);
+    callback open-album(int);
+    callback open-artist(int);
+    callback edit-tags(int);
+    callback show-file(int);
+
+    callback group-play(int, /* shuffled */ bool);
+    callback group-enqueue(int, /* next */ bool);
+    callback group-add-to-playlist(int, int);
+
+    callback new-playlist(/* with rules */ bool);
+    callback import-playlist();
+    callback export-playlist();
+    callback rename-playlist();
+    callback edit-rules();
+    callback delete-playlist();
+
+    callback queue-play(int);
+    callback queue-remove(int);
+    callback queue-move(int, int);
+    callback queue-clear();
+    callback queue-save();
+}
+
+export global Words {
+    in property <[LyricLine]> lines;
+    in property <string> plain;
+    in property <int> current: -1;
+    in property <string> source;
+    in property <string> message;
+    /// Shift of the times, in seconds.
+    in property <float> offset;
+    callback refresh();
+    callback import();
+    callback shift(float);
+
+    /// The current line cut in words, when their times are known, and how many have started.
+    in property <[string]> words;
+    in property <int> sung;
+}
+
+export struct Shortcut { name: string, keys: string, changed: bool }
+
+export global Shortcuts {
+    in property <[Shortcut]> list;
+    /// The one waiting for its new keys, or -1.
+    in property <int> waiting: -1;
+    /// Raised when the search field is asked for.
+    in property <int> searches;
+    callback pressed(string, bool, bool, bool, bool) -> bool;
+    callback change(int);
+    callback reset(int);
+}
+
+export struct Fact { name: string, value: string }
+
+export struct Swatch { name: string, tint: color, active: bool }
+
+export global Preferences {
+    in property <[string]> folders;
+    in property <bool> online-lyrics;
+    in property <string> version;
+
+    in property <[string]> devices;
+    in property <int> device;
+    in property <int> normalization;
+    in property <float> loudness-target;
+    in property <bool> limiter;
+    in property <bool> fade;
+    in property <string> gain;
+    /// 0: off, 1: two speakers, 2: surround.
+    in property <int> spatial;
+    in property <float> spatial-angle: 30;
+
+    in property <[string]> themes;
+    in property <int> theme;
+    in property <[Swatch]> accents;
+    in property <bool> accent-from-cover;
+
+    callback add-folder();
+    callback remove-folder(int);
+    callback rescan();
+    callback toggle-online-lyrics();
+    callback refresh-devices();
+    callback choose-device(int);
+    callback choose-normalization(int);
+    callback set-loudness-target(float);
+    callback toggle-limiter();
+    callback choose-spatial(int);
+    callback set-spatial-angle(float);
+    callback toggle-fade();
+    callback choose-theme(int);
+    callback choose-accent(int);
+    callback toggle-accent-from-cover();
+}
+
+export struct Ranked { title: string, subtitle: string, value: string, share: float, art: image }
+
+export struct Bar { label: string, share: float, value: string }
+
+export global Stats {
+    /// 0: 7 days, 1: 30 days, 2: a year, 3: everything.
+    in property <int> range: 1;
+    in property <bool> by-time;
+    in property <[Fact]> totals;
+    in property <[Bar]> activity;
+    in property <[Ranked]> tracks;
+    in property <[Ranked]> artists;
+    in property <[Ranked]> albums;
+    in property <bool> empty;
+    callback refresh(/* range */ int, /* by time */ bool);
+}
+
+export global Info {
+    in property <[Fact]> facts;
+    callback show-file();
+    callback edit-tags();
+}
+
+export enum DialogKind { none, name, confirm, tags, rules }
+
+export struct Rule { field: int, operator: int, operators: [string], value: string, valued: bool }
+
+/// The window in front of the others, one at a time.
+export global Dialog {
+    in-out property <DialogKind> kind;
+    in property <string> title;
+    in property <string> message;
+    in property <string> action;
+    in-out property <string> name;
+
+    // Tags. A placeholder says that the tracks differ; the field is then left alone.
+    in-out property <[string]> values;
+    in property <[string]> hints;
+    in property <string> cover;
+
+    in property <[Rule]> rules;
+    in property <[string]> fields;
+    in-out property <bool> any;
+    in-out property <int> sort;
+    in-out property <bool> descending;
+    in-out property <string> limit;
+
+    callback accept();
+    callback choose-cover();
+    callback add-rule();
+    callback remove-rule(int);
+    callback set-rule-field(int, int);
+    callback set-rule-operator(int, int);
+    callback set-rule-value(int, string);
+}
+
+export struct Found { title: string, subtitle: string, kind: string, art: image }
+
+/// The quick search over everything.
+export global Finder {
+    in-out property <bool> open;
+    in property <[Found]> results;
+    in-out property <int> selected;
+    callback search(string);
+    callback choose(int);
+}
+
+export global Status {
+    in property <string> cpu: "–";
+    in property <string> memory: "–";
+    in property <string> notice;
+}
+
+export global Frame {
+    in property <bool> pinned: true;
+    callback drag();
+    callback drag-mini();
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+    callback toggle-pin();
+}

@@ -48,13 +48,6 @@ import {
   serializeArtistNames
 } from '../../shared/library/artistCredits'
 import { buildTrackSyncKey, normalizeSyncKeyPart } from '../../shared/sync/identity'
-import type {
-  SyncFavorite,
-  SyncKeyTombstone,
-  SyncPlaylist,
-  SyncPlaylistEntry,
-  SyncUidTombstone
-} from '../../types/phoneSync'
 import {
   normalizeDynamicPlaylistRules,
   serializeDynamicPlaylistRules,
@@ -73,7 +66,6 @@ import { normalizeTrackRating, type TrackRatingEntry } from '../../shared/rating
 import {
   LISTENING_STATS_TRANSFER_VERSION,
   createEmptyListeningStatsImportResult,
-  createStatsTransferTrackDictionary,
   decodeListeningCountsPayload,
   decodeListeningHistoryPayload,
   encodeListeningCountsPayload,
@@ -82,12 +74,8 @@ import {
   type ListeningCountsPayload,
   type ListeningHistoryPayload,
   type ListeningStatsImportResult,
-  type StatsTransferFavoriteTuple,
-  type StatsTransferPlayTuple,
-  type StatsTransferRatingTuple,
   type StatsTransferSegmentTuple,
   type StatsTransferSessionTuple,
-  type StatsTransferTrackIdentity,
   type StatsTransferTrackTuple
 } from '../../shared/stats/statsTransfer'
 import {
@@ -102,10 +90,6 @@ import {
   type LatestLibrarySyncSummary
 } from './libraryLatestSync'
 import { sanitizeLyricsLines } from './lyricsParsing'
-import type { HomeDashboard, HomeDashboardQuery, HomeReleaseSummary, HomePlaybackSourceSummary } from '../../types/home'
-import type { PlaybackSourceContext } from '../../types/playbackSource'
-import { normalizePlaybackSourceContext, playbackSourceKey } from '../../shared/home/playbackSources'
-import { getLocalDayKey, HOME_SHELF_ITEM_LIMIT, selectHomeRediscovery } from '../../shared/home/homeDashboard'
 import type { LyricsFormat, LyricsLine, LyricsProvider } from '../../types/lyrics'
 import type {
   JellyfinSourceLastStatus,
@@ -123,10 +107,7 @@ import type {
   ListeningStatsApplyRequest,
   ListeningStatsBucketGranularity,
   ListeningStatsDashboard,
-  ListeningStatsExportBundle,
-  ListeningStatsExportRequest,
   ListeningStatsQuery,
-  ListeningStatsTransferAvailability,
   ListeningStatsRange,
   ListeningStatsRankedAlbum,
   ListeningStatsRankedArtist,
@@ -494,14 +475,6 @@ export interface Playlist {
   auto_cover_hash: string | null
   track_count: number
   missing_track_count: number
-}
-
-export interface CompanionApiPlaylistTarget {
-  id: number
-  name: string
-  kind: PlaylistKind
-  remote_source_id: number | null
-  artwork_hash: string | null
 }
 
 export interface PlaylistTrackEntry {
@@ -1408,12 +1381,10 @@ interface DerivedAlbumIdentityRow {
 
 let libraryWriteGeneration = 0
 let trackSnapshot: LibraryTrackSnapshot | null = null
-let homeReleaseSummaryCache: { dataVersion: number; releases: HomeReleaseSummary[] } | null = null
 
 const SNAPSHOT_WRITE_STATEMENT_PATTERN = /^\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b/im
 const SNAPSHOT_ALWAYS_INVALIDATE_PATTERN = /^\s*(?:CREATE|DROP|ALTER|ROLLBACK)\b/im
 const SNAPSHOT_SOURCE_TABLE_PATTERN = /\b(?:tracks|track_metadata_overrides|app_meta)\b/i
-const HOME_RELEASE_SOURCE_TABLE_PATTERN = /\b(?:tracks|track_metadata_overrides|favorites)\b/i
 
 function invalidateLibraryTrackSnapshot(): void {
   libraryWriteGeneration += 1
@@ -1421,10 +1392,6 @@ function invalidateLibraryTrackSnapshot(): void {
 }
 
 function noteLibrarySqlMutation(sql: string): void {
-  if (SNAPSHOT_ALWAYS_INVALIDATE_PATTERN.test(sql)
-    || (SNAPSHOT_WRITE_STATEMENT_PATTERN.test(sql) && HOME_RELEASE_SOURCE_TABLE_PATTERN.test(sql))) {
-    homeReleaseSummaryCache = null
-  }
   if (SNAPSHOT_ALWAYS_INVALIDATE_PATTERN.test(sql)) {
     invalidateLibraryTrackSnapshot()
     return
@@ -2889,8 +2856,8 @@ export async function initDatabase(): Promise<void> {
   // before any imports or path-repair work can create repeated occurrences.
   db.run('DROP INDEX IF EXISTS idx_playlist_tracks_membership')
 
-  // Desktop<->mobile LAN sync (phoneSync.ts): playlist sync identity, deletion
-  // tombstones, and incoming favorites that haven't matched a local track yet.
+  // LAN sync tables from upstream Astra. Kept so a library database stays
+  // interchangeable between Astra and this fork.
   db.run(`
     CREATE TABLE IF NOT EXISTS favorite_tombstones (
       sync_key TEXT PRIMARY KEY NOT NULL,
@@ -2942,21 +2909,6 @@ export async function initDatabase(): Promise<void> {
   `)
   db.run('CREATE INDEX IF NOT EXISTS idx_home_sources_recent ON home_playback_sources(last_played_at DESC)')
   db.run('CREATE INDEX IF NOT EXISTS idx_home_sources_track ON home_playback_sources(track_id)')
-  if (!db.get("SELECT 1 FROM app_meta WHERE key = 'home_sources_migrated_v1'")) {
-    beginLibraryWriteTransaction()
-    try {
-      for (const playlist of db.all<{ id: number; last_played_at: number }>(
-        'SELECT id, last_played_at FROM playlists WHERE last_played_at IS NOT NULL'
-      )) {
-        upsertHomePlaybackSource({ type: 'playlist', playlistId: playlist.id }, null, playlist.last_played_at)
-      }
-      writeAppMetaValue('home_sources_migrated_v1', '1')
-      commitLibraryWriteTransaction()
-    } catch (error) {
-      rollbackLibraryWriteTransaction()
-      throw error
-    }
-  }
 
   // Older versions recorded completion for these whole-library backfills but
   // could not distinguish "checked and absent" from "not checked" per row.
@@ -3007,7 +2959,6 @@ export function closeDatabase(): void {
     db = null
   }
   invalidateLibraryTrackSnapshot()
-  homeReleaseSummaryCache = null
 }
 
 export function setReplayGainScanEnabled(enabled: boolean): void {
@@ -3494,7 +3445,6 @@ function moveTrackChildRows(oldPath: string, newPath: string): void {
     // conflict) — the surviving path's data wins.
     db.run(`DELETE FROM ${table} WHERE track_path = ?`, [oldPath])
   }
-  moveHomeTrackSource(oldPath, newPath)
   movePlayOriginRows(oldPath, newPath)
   db.run('UPDATE recently_played SET track_path = ? WHERE track_path = ?', [newPath, oldPath])
 }
@@ -4087,17 +4037,6 @@ export function getTrackByPath(trackPath: string): DbTrack | null {
     WHERE t.path = ?
     LIMIT 1
   `, [trackPath]) ?? null
-  return row ? attachAlbumIdentityKeys([row])[0] ?? null : null
-}
-
-export function getTrackById(trackId: number): DbTrack | null {
-  if (!db || !Number.isInteger(trackId) || trackId <= 0) return null
-  const row = db.get<DbTrackRow>(`
-    SELECT ${EFFECTIVE_TRACK_SELECT_COLUMNS}
-    ${EFFECTIVE_TRACK_FROM_CLAUSE}
-    WHERE t.id = ?
-    LIMIT 1
-  `, [trackId]) ?? null
   return row ? attachAlbumIdentityKeys([row])[0] ?? null : null
 }
 
@@ -5867,303 +5806,6 @@ export function getAlbums(options: AlbumListOptions = {}): Album[] {
       if (artistCompare !== 0) return artistCompare
       return a.identity_key.localeCompare(b.identity_key)
     })
-  })
-}
-
-function buildHomeReleaseSummary(group: AlbumSummaryAccumulator): HomeReleaseSummary {
-  return {
-    identity_key: group.identityKey,
-    album: pickMostFrequentDisplayVariant(group.albumVariants, UNKNOWN_ALBUM_NAME),
-    artist: pickMostFrequentDisplayVariant(group.artistVariants, UNKNOWN_ARTIST_NAME),
-    year: group.year,
-    artwork_hash: pickMostFrequentArtworkHash(group.artworkCounts, group.firstArtworkHash),
-    track_count: group.trackCount,
-    available_track_count: group.availableTrackCount,
-    play_count: group.playCount,
-    favorite_track_count: group.favoriteTrackCount,
-    last_played_at: group.lastPlayedAt,
-    latest_added_at: group.latestAddedAt
-  }
-}
-
-function getHomeReleaseSummaries(): HomeReleaseSummary[] {
-  if (!db) return []
-  // Local mutations invalidate explicitly; data_version also catches commits
-  // from another connection without invalidating on unrelated app_meta writes.
-  const dataVersion = db.get<{ data_version: number }>('PRAGMA data_version')!.data_version
-  if (homeReleaseSummaryCache?.dataVersion === dataVersion) return homeReleaseSummaryCache.releases
-  const releases = measureLibraryQuery('buildHomeReleaseSummaries', () => {
-    const favoritePaths = new Set(db!.all<{ track_path: string }>(
-      'SELECT track_path FROM favorites'
-    ).map((row) => row.track_path))
-    return Array.from(collectAlbumSummaryGroups(null, favoritePaths).values())
-      .filter((group) => isAlbumGroupEligible(group, { includeSingles: true }))
-      .map(buildHomeReleaseSummary)
-      .filter((release) => release.available_track_count > 0)
-  })
-  homeReleaseSummaryCache = { dataVersion, releases }
-  return releases
-}
-
-function resolveHomePlaylistSource(
-  source: Extract<PlaybackSourceContext, { type: 'playlist' }>,
-  playedAt: number
-): HomePlaybackSourceSummary | null {
-  if (!db) return null
-  const playlist = source.playlistId === -1 ? null : db.get<{
-    name: string; kind: string; dynamic_rules_json: string | null; custom_cover_hash: string | null
-  }>('SELECT name, kind, dynamic_rules_json, custom_cover_hash FROM playlists WHERE id = ?', [source.playlistId])
-  if (source.playlistId !== -1 && !playlist) return null
-
-  const dynamic = playlist?.kind === 'dynamic'
-  let suffix: string
-  let params: unknown[]
-  if (dynamic) {
-    // Invalid saved rules hide only this card, matching the playlist-list API.
-    let rules: DynamicPlaylistRulesV2
-    try { rules = parseDynamicPlaylistRules(playlist.dynamic_rules_json) } catch { return null }
-    const filter = buildDynamicPlaylistWhereClause(rules)
-    suffix = `${filter.joins} WHERE ${filter.where} ORDER BY ${buildDynamicPlaylistOrderByClause(rules)}`
-    if (rules.limit !== null) suffix += ' LIMIT ?'
-    params = [...filter.params, ...(rules.limit === null ? [] : [rules.limit])]
-  } else if (source.playlistId === -1) {
-    suffix = 'INNER JOIN favorites f ON f.track_path = t.path ORDER BY f.added_at DESC'
-    params = []
-  } else {
-    suffix = 'INNER JOIN playlist_tracks pt ON pt.track_path = t.path WHERE pt.playlist_id = ? ORDER BY pt.position ASC, pt.id ASC'
-    params = [source.playlistId]
-  }
-
-  // Count and select artwork inside SQLite. A card must not transfer/hydrate an
-  // entire playlist (or rebuild the library identity snapshot) to describe it.
-  const summary = db.get<{
-    track_count: number; available: number | null; artwork_hash: string | null; base_artwork_hash: string | null
-  }>(`WITH source_tracks AS (
-    SELECT t.is_available, t.artwork_hash AS base_artwork_hash,
-      CASE WHEN COALESCE(o.artwork_cleared, 0) = 1 THEN NULL
-        ELSE COALESCE(o.artwork_hash, t.artwork_hash) END AS artwork_hash
-    ${EFFECTIVE_TRACK_FROM_CLAUSE}
-    ${suffix}
-  ) SELECT COUNT(*) AS track_count, MAX(COALESCE(is_available, 1) != 0) AS available,
-    (SELECT artwork_hash FROM source_tracks LIMIT 1) AS artwork_hash,
-    (SELECT base_artwork_hash FROM source_tracks LIMIT 1) AS base_artwork_hash
-    FROM source_tracks`, params)!
-  if (!summary.available) return null
-  const artworkHash = playlist?.custom_cover_hash
-    ?? (!dynamic && playlist ? summary.base_artwork_hash : null)
-    ?? summary.artwork_hash
-  return {
-    key: playbackSourceKey(source), source,
-    title: playlist?.name ?? 'Favorites',
-    subtitle: dynamic ? 'Dynamic playlist' : 'Playlist',
-    detail: `${summary.track_count} ${summary.track_count === 1 ? 'track' : 'tracks'}`,
-    artwork_hash: artworkHash,
-    last_played_at: playedAt
-  }
-}
-
-function upsertHomePlaybackSource(source: PlaybackSourceContext, trackId: number | null, playedAt: number): void {
-  if (!db) return
-  const key = source.type === 'track' ? `track:${trackId}` : playbackSourceKey(source)
-  db.run(`
-    INSERT INTO home_playback_sources (source_key, source_json, track_id, last_played_at)
-    VALUES (?, ?, ?, ?)
-    ON CONFLICT(source_key) DO UPDATE SET
-      source_json = CASE WHEN excluded.last_played_at >= home_playback_sources.last_played_at
-        THEN excluded.source_json ELSE home_playback_sources.source_json END,
-      last_played_at = MAX(home_playback_sources.last_played_at, excluded.last_played_at)
-  `, [key, JSON.stringify(source), source.type === 'track' ? trackId : null, playedAt])
-}
-
-function moveHomeTrackSource(oldPath: string, newPath: string): void {
-  if (!db) return
-  const oldTrack = db.get<{ id: number }>('SELECT id FROM tracks WHERE path = ?', [oldPath])
-  const newTrack = db.get<{ id: number }>('SELECT id FROM tracks WHERE path = ?', [newPath])
-  if (!oldTrack || !newTrack || oldTrack.id === newTrack.id) return
-  const history = db.get<{ last_played_at: number }>(
-    'SELECT last_played_at FROM home_playback_sources WHERE track_id = ?', [oldTrack.id]
-  )
-  if (!history) return
-  upsertHomePlaybackSource({ type: 'track', trackPath: newPath }, newTrack.id, history.last_played_at)
-  db.run('DELETE FROM home_playback_sources WHERE track_id = ?', [oldTrack.id])
-}
-
-interface HomeSourceLookups {
-  artists?: ArtistRecord[]
-  genres?: GenreRecord[]
-}
-
-function resolveHomePlaybackSource(
-  source: PlaybackSourceContext,
-  playedAt: number,
-  releases: readonly HomeReleaseSummary[],
-  artistMode: ArtistBrowseMode,
-  lookups: HomeSourceLookups
-): HomePlaybackSourceSummary | null {
-  let title: string
-  let subtitle: string
-  let detail: string
-  let artworkHash: string | null = null
-  let tracks: DbTrack[] = []
-  const trackCount = (count: number) => `${count} ${count === 1 ? 'track' : 'tracks'}`
-  switch (source.type) {
-    case 'track': {
-      const track = getTrackByPath(source.trackPath)
-      if (!track || track.is_available === 0) return null
-      title = track.title
-      subtitle = track.artist
-      detail = 'Track'
-      artworkHash = track.artwork_hash
-      break
-    }
-    case 'album': {
-      const albumSource = source
-      const release = releases.find((entry) => albumSource.identityKey
-        ? entry.identity_key === albumSource.identityKey
-        : normalizeKey(entry.album) === normalizeKey(albumSource.album)
-          && (!albumSource.albumArtist || normalizeKey(entry.artist) === normalizeKey(albumSource.albumArtist)))
-      if (!release) return null
-      source = { type: 'album', album: release.album, albumArtist: release.artist, identityKey: release.identity_key }
-      title = release.album
-      subtitle = release.artist
-      detail = trackCount(release.track_count) + (release.year ? ` · ${release.year}` : '')
-      artworkHash = release.artwork_hash
-      break
-    }
-    case 'playlist': {
-      return resolveHomePlaylistSource(source, playedAt)
-    }
-    case 'artist': {
-      const artistName = source.artist
-      const artist = (lookups.artists ??= getArtists(artistMode)).find((entry) => normalizeKey(entry.artist) === normalizeKey(artistName))
-      if (!artist) return null
-      source = { type: 'artist', artist: artist.artist }
-      tracks = getTracksByArtist(artist.artist, artistMode)
-      title = artist.artist
-      subtitle = 'Artist'
-      detail = trackCount(tracks.length)
-      artworkHash = artist.artwork_hash
-      break
-    }
-    case 'genre': {
-      const genreName = source.genre
-      const genre = (lookups.genres ??= getGenres()).find((entry) => normalizeKey(entry.genre) === normalizeKey(genreName))
-      if (!genre) return null
-      source = { type: 'genre', genre: genre.genre }
-      tracks = getTracksByGenre(genre.genre)
-      title = genre.genre
-      subtitle = 'Genre'
-      detail = trackCount(tracks.length)
-      artworkHash = genre.artwork_hash
-      break
-    }
-    case 'year': {
-      tracks = getTracksByYear(source.year === 'unknown' ? null : source.year)
-      title = source.year === 'unknown' ? 'Unknown Year' : String(source.year)
-      subtitle = 'Year'
-      detail = trackCount(tracks.length)
-      artworkHash = tracks.find((track) => track.artwork_hash)?.artwork_hash ?? null
-      break
-    }
-  }
-  if (source.type !== 'track' && source.type !== 'album' && !tracks.some((track) => track.is_available !== 0)) return null
-  return { key: playbackSourceKey(source), source, title, subtitle, detail, artwork_hash: artworkHash, last_played_at: playedAt }
-}
-
-interface HomeSourceRow {
-  source_json: string
-  track_id: number | null
-  last_played_at: number
-}
-
-function* readRecentHomeSourceRows(): Generator<HomeSourceRow> {
-  // Resolve outside a live SQLite cursor: hydration may refresh derived album
-  // identities in a write transaction. Read bounded pages until Home is full.
-  const pageSize = 60
-  for (let offset = 0; db; offset += pageSize) {
-    const rows = db.all<HomeSourceRow>(
-      'SELECT source_json, track_id, last_played_at FROM home_playback_sources ORDER BY last_played_at DESC, source_key LIMIT ? OFFSET ?',
-      [pageSize, offset]
-    )
-    yield* rows
-    if (rows.length < pageSize) return
-  }
-}
-
-export function getHomeDashboard(query: HomeDashboardQuery = {}): HomeDashboard {
-  return measureLibraryQuery('getHomeDashboard', () => {
-    const now = new Date()
-    const dayKey = getLocalDayKey(now)
-    if (!db) {
-      return { day_key: dayKey, recent_sources: [], active_source: null, recent_releases: [], rediscover_releases: [], newly_added_releases: [] }
-    }
-
-    const releases = getHomeReleaseSummaries()
-
-    const artistMode = query.artistBrowseMode === 'strict' ? 'strict' : 'canonical'
-    const lookups: HomeSourceLookups = {}
-    const recentSources: HomePlaybackSourceSummary[] = []
-    const seenSourceKeys = new Set<string>()
-    for (const row of readRecentHomeSourceRows()) {
-      let source: PlaybackSourceContext | null
-      try { source = normalizePlaybackSourceContext(JSON.parse(row.source_json)) } catch { continue }
-      if (!source) continue
-      if (source.type === 'track') {
-        const track = row.track_id === null ? null : getTrackById(row.track_id)
-        if (!track) continue
-        source = { type: 'track', trackPath: track.path }
-      }
-      const summary = resolveHomePlaybackSource(source, row.last_played_at, releases, artistMode, lookups)
-      if (!summary || seenSourceKeys.has(summary.key)) continue
-      recentSources.push(summary)
-      seenSourceKeys.add(summary.key)
-      if (recentSources.length >= HOME_SHELF_ITEM_LIMIT) break
-    }
-    const activeSource = normalizePlaybackSourceContext(query.activeSource)
-    const activeSummary = activeSource
-      ? recentSources.find((entry) => entry.key === playbackSourceKey(activeSource))
-        ?? resolveHomePlaybackSource(activeSource, 0, releases, artistMode, lookups)
-      : null
-
-    const jumpBackInReleaseLimit = Number.isFinite(query.jumpBackInReleaseLimit)
-      ? Math.max(6, Math.min(HOME_SHELF_ITEM_LIMIT, Math.trunc(query.jumpBackInReleaseLimit!)))
-      : HOME_SHELF_ITEM_LIMIT
-    const rediscoverLimit = Number.isFinite(query.rediscoverLimit)
-      ? Math.max(8, Math.min(HOME_SHELF_ITEM_LIMIT, Math.trunc(query.rediscoverLimit!)))
-      : HOME_SHELF_ITEM_LIMIT
-    const newlyAddedLimit = Number.isFinite(query.newlyAddedLimit)
-      ? Math.max(8, Math.min(HOME_SHELF_ITEM_LIMIT, Math.trunc(query.newlyAddedLimit!)))
-      : HOME_SHELF_ITEM_LIMIT
-
-    const recentReleases = releases
-      .filter((release) => release.last_played_at !== null)
-      .sort((a, b) => (b.last_played_at ?? 0) - (a.last_played_at ?? 0) || a.identity_key.localeCompare(b.identity_key))
-      .slice(0, HOME_SHELF_ITEM_LIMIT)
-    const excluded = new Set<string>([
-      ...recentReleases.slice(0, jumpBackInReleaseLimit).map((release) => release.identity_key),
-      ...(Array.isArray(query.excludedReleaseIdentityKeys)
-        ? query.excludedReleaseIdentityKeys.filter((key): key is string => typeof key === 'string' && key.length <= 1024)
-        : [])
-    ])
-    const rediscoverReleases = selectHomeRediscovery(releases, {
-      now: now.getTime(),
-      dayKey,
-      rotation: Number.isFinite(query.rotation) ? Math.max(0, Math.trunc(query.rotation!)) : 0,
-      limit: rediscoverLimit,
-      excludedIdentityKeys: excluded
-    })
-    const newlyAddedReleases = [...releases]
-      .sort((a, b) => b.latest_added_at - a.latest_added_at || a.identity_key.localeCompare(b.identity_key))
-      .slice(0, newlyAddedLimit)
-
-    return {
-      day_key: dayKey,
-      recent_sources: recentSources,
-      active_source: activeSummary,
-      recent_releases: recentReleases.map((release) => ({ ...release })),
-      rediscover_releases: rediscoverReleases,
-      newly_added_releases: newlyAddedReleases.map((release) => ({ ...release }))
-    }
   })
 }
 
@@ -9460,7 +9102,7 @@ export async function syncSubsonicFavoriteTrackIds(
 export async function removeFavorite(trackPath: string): Promise<void> {
   if (!db) return
   // Record a deletion tombstone so a mobile LAN sync propagates the unfavorite
-  // instead of resurrecting it from the peer's copy (phoneSync.ts).
+  // instead of resurrecting it from the peer's copy.
   const syncKey = trackSyncKeyForPath(trackPath)
   if (syncKey) {
     db.run('INSERT OR REPLACE INTO favorite_tombstones (sync_key, deleted_at) VALUES (?, ?)', [syncKey, Date.now()])
@@ -9834,15 +9476,6 @@ export async function checkpointListeningSession(
       if (qualification.changes > 0) {
         qualifiedNow = true
         qualifyListeningSession(track, sourcePlaylistId, observedAt)
-        // Missing source metadata from older clients is only trustworthy for playlists.
-        let source = normalizePlaybackSourceContext(checkpoint.sourceContext === undefined
-          ? (sourcePlaylistId !== null ? { type: 'playlist', playlistId: sourcePlaylistId } : null)
-          : checkpoint.sourceContext)
-        if (source?.type === 'track' && source.trackPath !== track.path) source = null
-        if (source?.type === 'album') {
-          source = { ...source, identityKey: track.album_identity_key ?? source.identityKey }
-        }
-        if (source) upsertHomePlaybackSource(source, track.id, observedAt)
       }
     }
 
@@ -10271,232 +9904,6 @@ export async function clearDetailedListeningHistory(): Promise<ListeningHistoryS
   return { generation, startedAt: null }
 }
 
-// ── Listening stats transfer ─────────────────────────────
-//
-// Serializes play counts, ratings, favorites and detailed listening history so they can
-// ride inside the settings transfer file, and merges them back on another install. Track
-// paths never match across machines, so every row travels with its metadata identity and
-// is re-resolved locally through the same matcher playlist import uses.
-//
-// Import is merge-only: the larger value always wins, so a mistaken import can never
-// destroy local stats. See shared/stats/statsTransfer.ts for the wire format.
-
-/**
- * A backstop against pathological data rather than a real ceiling: settings exports have
- * their own generous write limit, and at roughly 300 bytes per session this is far more
- * history than continuous listening could produce in a lifetime.
- */
-export const DEFAULT_LISTENING_HISTORY_EXPORT_MAX_SESSIONS = 500_000
-
-export function getListeningStatsTransferAvailability(): ListeningStatsTransferAvailability {
-  if (!db) return { hasHistory: false, sessionCount: 0 }
-  const generation = ensureListeningHistoryGeneration()
-  const row = db.get<{ count?: unknown }>(
-    'SELECT COUNT(*) AS count FROM listening_sessions WHERE generation = ?',
-    [generation]
-  )
-  const sessionCount = Number(row?.count) || 0
-  return { hasHistory: sessionCount > 0, sessionCount }
-}
-
-export function exportListeningStatsTransfer(
-  request: ListeningStatsExportRequest = {}
-): ListeningStatsExportBundle {
-  const emptyCounts: ListeningCountsPayload = {
-    v: LISTENING_STATS_TRANSFER_VERSION,
-    tracks: [],
-    origins: [],
-    plays: [],
-    ratings: [],
-    favorites: []
-  }
-  if (!db) {
-    return {
-      counts: {
-        encoded: encodeListeningCountsPayload(emptyCounts),
-        trackCount: 0,
-        playCount: 0,
-        ratingCount: 0,
-        favoriteCount: 0
-      },
-      history: null
-    }
-  }
-
-  const countsDictionary = createStatsTransferTrackDictionary()
-  const plays: StatsTransferPlayTuple[] = []
-  const ratings: StatsTransferRatingTuple[] = []
-  const favorites: StatsTransferFavoriteTuple[] = []
-
-  // Exported per originating install, not as a single total, so the receiving library can
-  // add this machine's plays to its own without either side being counted twice.
-  const originIds: string[] = []
-  const originIndexById = new Map<string, number>()
-  const originIndexOf = (originId: string): number => {
-    const existing = originIndexById.get(originId)
-    if (existing !== undefined) return existing
-    const index = originIds.length
-    originIds.push(originId)
-    originIndexById.set(originId, index)
-    return index
-  }
-
-  for (const row of db.all<Record<string, unknown>>(`
-    SELECT o.track_path AS path, o.origin_id, o.play_count, o.last_played_at,
-           t.title, t.artist, t.album, t.album_artist
-    FROM ${PLAY_ORIGIN_TABLE} o
-    LEFT JOIN tracks t ON t.path = o.track_path
-    WHERE o.play_count > 0 OR o.last_played_at IS NOT NULL
-  `)) {
-    const path = typeof row.path === 'string' ? row.path : ''
-    const originId = typeof row.origin_id === 'string' ? row.origin_id : ''
-    if (!path || !originId) continue
-    const lastPlayedAt = row.last_played_at === null ? null : Number(row.last_played_at) || null
-    plays.push([
-      countsDictionary.indexOf(identityFromRow(row)),
-      originIndexOf(originId),
-      Math.max(0, Math.trunc(Number(row.play_count) || 0)),
-      lastPlayedAt
-    ])
-  }
-
-  // LEFT JOIN, not INNER: track_ratings and favorites deliberately have no foreign key and
-  // no delete trigger so they survive a remote resync, which means they legitimately hold
-  // paths with no track row. Those export with path-only identity and re-match on the same
-  // machine via the exact-path fast path.
-  for (const row of db.all<Record<string, unknown>>(`
-    SELECT r.track_path AS path, r.rating, r.updated_at,
-           t.title, t.artist, t.album, t.album_artist
-    FROM track_ratings r
-    LEFT JOIN tracks t ON t.path = r.track_path
-  `)) {
-    const path = typeof row.path === 'string' ? row.path : ''
-    if (!path) continue
-    const rating = normalizeTrackRating(row.rating)
-    if (rating === null) continue
-    ratings.push([countsDictionary.indexOf(identityFromRow(row)), rating, Number(row.updated_at) || 0])
-  }
-
-  for (const row of db.all<Record<string, unknown>>(`
-    SELECT f.track_path AS path, f.added_at,
-           t.title, t.artist, t.album, t.album_artist
-    FROM favorites f
-    LEFT JOIN tracks t ON t.path = f.track_path
-  `)) {
-    const path = typeof row.path === 'string' ? row.path : ''
-    if (!path) continue
-    favorites.push([countsDictionary.indexOf(identityFromRow(row)), Number(row.added_at) || 0])
-  }
-
-  const counts: ListeningCountsPayload = {
-    v: LISTENING_STATS_TRANSFER_VERSION,
-    tracks: countsDictionary.tuples(),
-    origins: originIds,
-    plays,
-    ratings,
-    favorites
-  }
-
-  const bundle: ListeningStatsExportBundle = {
-    counts: {
-      encoded: encodeListeningCountsPayload(counts),
-      trackCount: countsDictionary.size(),
-      playCount: plays.length,
-      ratingCount: ratings.length,
-      favoriteCount: favorites.length
-    },
-    history: null
-  }
-
-  if (request.includeHistory !== true) return bundle
-
-  const generation = ensureListeningHistoryGeneration()
-  const maxSessions = Number.isFinite(Number(request.maxSessions)) && Number(request.maxSessions) > 0
-    ? Math.trunc(Number(request.maxSessions))
-    : DEFAULT_LISTENING_HISTORY_EXPORT_MAX_SESSIONS
-  const sessionsTotal = Number(db.get<{ count?: unknown }>(
-    'SELECT COUNT(*) AS count FROM listening_sessions WHERE generation = ?',
-    [generation]
-  )?.count) || 0
-
-  const historyDictionary = createStatsTransferTrackDictionary()
-  const sessions: StatsTransferSessionTuple[] = []
-  const sessionIndexById = new Map<number, number>()
-
-  for (const row of db.all<Record<string, unknown>>(`
-    SELECT id, session_key, track_path, title, artist, album, album_artist,
-           source_type, duration_seconds, started_at, ended_at, listened_seconds, qualified_at
-    FROM listening_sessions
-    WHERE generation = ?
-    ORDER BY started_at DESC, id DESC
-    LIMIT ?
-  `, [generation, maxSessions])) {
-    const sessionId = Number(row.id)
-    const sessionKey = typeof row.session_key === 'string' ? row.session_key : ''
-    if (!Number.isInteger(sessionId) || !sessionKey) continue
-
-    sessionIndexById.set(sessionId, sessions.length)
-    sessions.push([
-      historyDictionary.indexOf({
-        ...trackPathHashes(typeof row.track_path === 'string' ? row.track_path : ''),
-        title: typeof row.title === 'string' ? row.title : '',
-        artist: typeof row.artist === 'string' ? row.artist : '',
-        album: typeof row.album === 'string' ? row.album : '',
-        albumArtist: typeof row.album_artist === 'string' ? row.album_artist : ''
-      }),
-      sessionKey,
-      typeof row.source_type === 'string' ? row.source_type : 'local',
-      finiteNonNegative(row.duration_seconds),
-      Number(row.started_at) || 0,
-      row.ended_at === null ? null : Number(row.ended_at) || null,
-      finiteNonNegative(row.listened_seconds),
-      row.qualified_at === null ? null : Number(row.qualified_at) || null
-    ])
-  }
-
-  const segments: StatsTransferSegmentTuple[] = []
-  const sessionIds = Array.from(sessionIndexById.keys())
-  for (let offset = 0; offset < sessionIds.length; offset += SQLITE_SAFE_MAX_VARIABLES) {
-    const chunk = sessionIds.slice(offset, offset + SQLITE_SAFE_MAX_VARIABLES)
-    const placeholders = chunk.map(() => '?').join(', ')
-    for (const row of db.all<Record<string, unknown>>(`
-      SELECT session_id, segment_key, started_at, last_observed_at, ended_at, listened_seconds
-      FROM listening_segments
-      WHERE session_id IN (${placeholders})
-    `, chunk)) {
-      const sessionIndex = sessionIndexById.get(Number(row.session_id))
-      const segmentKey = typeof row.segment_key === 'string' ? row.segment_key : ''
-      if (sessionIndex === undefined || !segmentKey) continue
-      segments.push([
-        sessionIndex,
-        segmentKey,
-        Number(row.started_at) || 0,
-        Number(row.last_observed_at) || 0,
-        row.ended_at === null ? null : Number(row.ended_at) || null,
-        finiteNonNegative(row.listened_seconds)
-      ])
-    }
-  }
-
-  bundle.history = {
-    encoded: encodeListeningHistoryPayload({
-      v: LISTENING_STATS_TRANSFER_VERSION,
-      historyStartedAt: readListeningHistoryStartedAt(),
-      sessionsTotal,
-      truncated: sessionsTotal > sessions.length,
-      tracks: historyDictionary.tuples(),
-      sessions,
-      segments
-    }),
-    sessionCount: sessions.length,
-    segmentCount: segments.length,
-    sessionsTotal,
-    truncated: sessionsTotal > sessions.length
-  }
-
-  return bundle
-}
-
 /**
  * A short digest of a track path, for same-machine matching without disclosing the path.
  * Truncated to 16 hex chars: collisions within one library are negligible, and a miss just
@@ -10516,16 +9923,6 @@ function trackPathHashes(trackPath: string): { pathHash: string; pathFoldHash: s
   }
 }
 
-function identityFromRow(row: Record<string, unknown>): StatsTransferTrackIdentity {
-  const path = typeof row.path === 'string' ? row.path : ''
-  return {
-    ...trackPathHashes(path),
-    title: typeof row.title === 'string' ? row.title : '',
-    artist: typeof row.artist === 'string' ? row.artist : '',
-    album: typeof row.album === 'string' ? row.album : '',
-    albumArtist: typeof row.album_artist === 'string' ? row.album_artist : ''
-  }
-}
 
 // Joins the fields of a track tuple into one comparable identity key.
 const STATS_TRANSFER_IDENTITY_SEPARATOR = '\u001f'
@@ -10545,7 +9942,7 @@ interface StatsTransferResolver {
 
 /**
  * One full-table read feeding the metadata matcher, a path lookup, and the album identity
- * keys. `createTrackMetadataMatcher()` would do the same work but force a second read.
+ * keys.
  */
 function buildStatsTransferTrackResolver(): StatsTransferResolver {
   const rows = readAllTrackRowsUnordered()
@@ -10644,7 +10041,7 @@ export async function applyExternalListeningImport(
     plays: file.plays.map(([trackIndex, playCount, lastPlayedAt]) => [
       trackIndex, 0, playCount, lastPlayedAt
     ]),
-    // Ratings and favorites remain exclusive to Astra-to-Astra settings transfer. External
+    // Ratings and favorites are never imported this way. External
     // listening imports carry only data that can be removed cleanly by source.
     ratings: [],
     favorites: []
@@ -11654,78 +11051,6 @@ export function getPlaylists(): Playlist[] {
   ))
 }
 
-/** Stable creation order, bounded at the database; never evaluates dynamic rules. */
-export function getCompanionApiPlaylistPage(afterId: number, limit: number): {
-  items: Array<{ id: number; track_count: number | null }>
-  total: number
-} {
-  if (!db) return { items: [], total: 0 }
-  if (!Number.isSafeInteger(afterId) || afterId < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 51) {
-    throw new Error('Invalid companion playlist page.')
-  }
-  const items = db.all<{ id: number; track_count: number | null }>(`
-    SELECT p.id, CASE WHEN p.kind = 'dynamic' THEN NULL ELSE (
-      SELECT COUNT(*) FROM playlist_tracks pt
-      INNER JOIN tracks t ON t.path = pt.track_path WHERE pt.playlist_id = p.id
-    ) END AS track_count
-    FROM playlists p WHERE p.id > ? ORDER BY p.id ASC LIMIT ?
-  `, [afterId, limit])
-  const total = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM playlists')?.count ?? 0
-  return { items, total }
-}
-
-export function getCompanionApiPlaylistTarget(playlistId: number): CompanionApiPlaylistTarget | null {
-  if (!db || !Number.isInteger(playlistId) || playlistId <= 0) return null
-  const row = db.get<{
-    id?: unknown
-    name?: unknown
-    kind?: unknown
-    remote_source_id?: unknown
-    custom_cover_hash?: unknown
-    auto_cover_hash?: unknown
-  }>(`
-    SELECT
-      p.id,
-      p.name,
-      p.kind,
-      p.remote_source_id,
-      p.custom_cover_hash,
-      (
-        SELECT t.artwork_hash
-        FROM playlist_tracks pt
-        INNER JOIN tracks t ON t.path = pt.track_path
-        WHERE pt.playlist_id = p.id
-        ORDER BY pt.position ASC, pt.id ASC
-        LIMIT 1
-      ) AS auto_cover_hash
-    FROM playlists p
-    WHERE p.id = ?
-    LIMIT 1
-  `, [playlistId])
-  const id = Number(row?.id)
-  if (!Number.isInteger(id) || id <= 0 || typeof row?.name !== 'string') return null
-  return {
-    id,
-    name: row.name,
-    kind: row.kind === 'dynamic' ? 'dynamic' : 'normal',
-    remote_source_id: row.remote_source_id !== null
-      && row.remote_source_id !== undefined
-      && Number.isInteger(Number(row.remote_source_id))
-      ? Number(row.remote_source_id)
-      : null,
-    artwork_hash: typeof row.custom_cover_hash === 'string'
-      ? row.custom_cover_hash
-      : typeof row.auto_cover_hash === 'string'
-        ? row.auto_cover_hash
-        : null
-  }
-}
-
-export function isCompanionApiPlaylistWritable(playlistId: number): boolean {
-  const playlist = getCompanionApiPlaylistTarget(playlistId)
-  return Boolean(playlist && playlist.kind === 'normal' && playlist.remote_source_id === null)
-}
-
 export async function createPlaylist(name: string): Promise<Playlist> {
   if (!db) throw new Error('Database not initialized')
   const now = Date.now()
@@ -12318,44 +11643,6 @@ export async function removePlaylistEntry(playlistId: number, entryId: number): 
   renumberPlaylistEntries(playlistId)
   db.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [Date.now(), playlistId])
   await saveDatabase()
-}
-
-export async function moveCompanionApiPlaylistTrack(
-  playlistId: number,
-  trackPath: string,
-  requestedPosition: number
-): Promise<boolean> {
-  if (!db || !isCompanionApiPlaylistWritable(playlistId)) return false
-  if (typeof trackPath !== 'string' || !trackPath || !Number.isInteger(requestedPosition) || requestedPosition < 0) {
-    return false
-  }
-
-  const rows = db.all<{ id?: unknown; track_path?: unknown }>(`
-    SELECT id, track_path
-    FROM playlist_tracks
-    WHERE playlist_id = ?
-    ORDER BY position ASC, id ASC
-  `, [playlistId])
-  const currentIndex = rows.findIndex((row) => row.track_path === trackPath)
-  if (currentIndex < 0) return false
-
-  const [moved] = rows.splice(currentIndex, 1)
-  const targetIndex = Math.min(requestedPosition, rows.length)
-  rows.splice(targetIndex, 0, moved)
-  const now = Date.now()
-  beginLibraryWriteTransaction()
-  try {
-    rows.forEach((row, index) => {
-      db!.run('UPDATE playlist_tracks SET position = ? WHERE id = ?', [index, row.id])
-    })
-    db!.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [now, playlistId])
-    commitLibraryWriteTransaction()
-  } catch (error) {
-    rollbackLibraryWriteTransaction()
-    throw error
-  }
-  await saveDatabase()
-  return true
 }
 
 export async function reassociatePlaylistEntry(
@@ -13390,26 +12677,6 @@ export async function cleanupMissingTracks(options: ScanWriteOptions = {}): Prom
   return removed
 }
 
-// ── Desktop<->Mobile LAN sync (phoneSync.ts) ─────────────────────────────────
-// Favorites and playlist entries cross devices as metadata identity keys
-// (shared/sync/identity.ts); playlists cross as sync_uid rows. Everything here
-// either serializes local state for GET /v1/sync/state or applies a merged
-// diff from POST /v1/sync/apply. Apply-variants deliberately use the caller's
-// timestamps and never write tombstones for the rows they touch — otherwise an
-// applied change would look like a fresh local edit on the next sync and
-// ping-pong between devices.
-
-export interface TrackMetadataQuery {
-  title: string
-  artist: string
-  album: string
-  sourcePath?: string | null
-}
-
-export type TrackMetadataMatch = MetadataMatchResult
-
-export type TrackMetadataMatcher = (query: TrackMetadataQuery) => TrackMetadataMatch
-
 function trackSyncKeyForPath(trackPath: string): string | null {
   const row = readEffectiveTrackRowsByPaths([trackPath])[0]
   if (!row) return null
@@ -13427,306 +12694,3 @@ function clearFavoriteSyncRowsForPaths(trackPaths: readonly string[]): void {
   }
 }
 
-export function createTrackMetadataMatcher(): TrackMetadataMatcher {
-  const lookup = buildPlaylistImportLookupIndex(readAllTrackRowsUnordered())
-  return (query) => matchTrackReference({
-    path: query.sourcePath,
-    title: query.title,
-    artist: query.artist,
-    album: query.album
-  }, lookup)
-}
-
-export function ensurePlaylistSyncUids(): void {
-  if (!db) return
-  const rows = db.all<{ id?: unknown }>(`
-    SELECT id FROM playlists
-    WHERE sync_uid IS NULL
-      AND remote_source_type IS NULL
-      AND remote_source_id IS NULL
-  `)
-  for (const row of rows) {
-    const id = Number(row.id)
-    if (!Number.isInteger(id) || id <= 0) continue
-    // Assigning identity is not an edit: leave updated_at untouched.
-    db.run('UPDATE playlists SET sync_uid = ? WHERE id = ?', [randomUUID(), id])
-  }
-}
-
-export function getSyncFavoritesState(): { favorites: SyncFavorite[]; tombstones: SyncKeyTombstone[] } {
-  if (!db) return { favorites: [], tombstones: [] }
-
-  const addedAtByPath = new Map<string, number>()
-  for (const row of db.all<{ track_path?: unknown; added_at?: unknown }>('SELECT track_path, added_at FROM favorites')) {
-    if (typeof row.track_path === 'string' && row.track_path.length > 0) {
-      addedAtByPath.set(row.track_path, Number(row.added_at) || 0)
-    }
-  }
-
-  const favoritesByKey = new Map<string, SyncFavorite>()
-  for (const row of readEffectiveTrackRowsByPaths(Array.from(addedAtByPath.keys()))) {
-    if (!normalizeSyncKeyPart(row.title)) continue
-    const key = buildTrackSyncKey(row.title, row.artist, row.album)
-    const addedAt = addedAtByPath.get(row.path) ?? 0
-    const existing = favoritesByKey.get(key)
-    if (!existing || existing.addedAt < addedAt) {
-      favoritesByKey.set(key, { key, title: row.title, artist: row.artist, album: row.album, addedAt })
-    }
-  }
-
-  // Pending favorites re-enter sync state so they keep propagating to peers
-  // even while unresolved locally.
-  for (const row of db.all<{ sync_key?: unknown; title?: unknown; artist?: unknown; album?: unknown; added_at?: unknown }>(
-    'SELECT sync_key, title, artist, album, added_at FROM favorite_sync_pending'
-  )) {
-    if (typeof row.sync_key !== 'string' || row.sync_key.length === 0) continue
-    if (favoritesByKey.has(row.sync_key)) continue
-    favoritesByKey.set(row.sync_key, {
-      key: row.sync_key,
-      title: typeof row.title === 'string' ? row.title : '',
-      artist: typeof row.artist === 'string' ? row.artist : '',
-      album: typeof row.album === 'string' ? row.album : '',
-      addedAt: Number(row.added_at) || 0
-    })
-  }
-
-  const tombstones: SyncKeyTombstone[] = []
-  for (const row of db.all<{ sync_key?: unknown; deleted_at?: unknown }>('SELECT sync_key, deleted_at FROM favorite_tombstones')) {
-    if (typeof row.sync_key !== 'string' || row.sync_key.length === 0) continue
-    tombstones.push({ key: row.sync_key, deletedAt: Number(row.deleted_at) || 0 })
-  }
-
-  return { favorites: Array.from(favoritesByKey.values()), tombstones }
-}
-
-export function getFavoriteTrackPathsBySyncKey(): Map<string, string[]> {
-  const result = new Map<string, string[]>()
-  if (!db) return result
-  const paths = getFavoritePaths()
-  for (const row of readEffectiveTrackRowsByPaths(paths)) {
-    if (!normalizeSyncKeyPart(row.title)) continue
-    const key = buildTrackSyncKey(row.title, row.artist, row.album)
-    const bucket = result.get(key)
-    if (bucket) {
-      bucket.push(row.path)
-    } else {
-      result.set(key, [row.path])
-    }
-  }
-  return result
-}
-
-/** Read-only preflight includes playlists which have not received a sync UID yet. */
-export function getDynamicPlaylistSyncRules(): { kind: 'dynamic'; dynamicRules: string | null }[] {
-  if (!db) return []
-  return db.all<{ dynamic_rules_json: string | null }>(`
-    SELECT dynamic_rules_json FROM playlists
-    WHERE kind = 'dynamic' AND remote_source_type IS NULL AND remote_source_id IS NULL
-  `).map((row) => ({ kind: 'dynamic', dynamicRules: row.dynamic_rules_json }))
-}
-
-export function getSyncPlaylistsState(): { playlists: SyncPlaylist[]; tombstones: SyncUidTombstone[] } {
-  if (!db) return { playlists: [], tombstones: [] }
-
-  const playlists: SyncPlaylist[] = []
-  const rows = db.all<{
-    id?: unknown
-    name?: unknown
-    kind?: unknown
-    dynamic_rules_json?: unknown
-    created_at?: unknown
-    updated_at?: unknown
-    sync_uid?: unknown
-  }>(`
-    SELECT id, name, kind, dynamic_rules_json, created_at, updated_at, sync_uid
-    FROM playlists
-    WHERE sync_uid IS NOT NULL
-      AND remote_source_type IS NULL
-      AND remote_source_id IS NULL
-  `)
-
-  for (const row of rows) {
-    const id = Number(row.id)
-    if (!Number.isInteger(id) || id <= 0) continue
-    if (typeof row.sync_uid !== 'string' || row.sync_uid.length === 0) continue
-    const kind = row.kind === 'dynamic' ? 'dynamic' : 'normal'
-
-    let entries: SyncPlaylistEntry[] | null = null
-    if (kind === 'normal') {
-      entries = getPlaylistTrackEntries(id).map((entry) => ({
-        title: entry.track?.title ?? entry.title ?? '',
-        artist: entry.track?.artist ?? entry.artist ?? '',
-        album: entry.track?.album ?? entry.album ?? '',
-        durationSeconds: typeof entry.track?.duration === 'number' ? entry.track.duration : null,
-        position: entry.position,
-        addedAt: entry.added_at,
-        sourcePath: entry.track_path || null
-      }))
-    }
-
-    playlists.push({
-      syncUid: row.sync_uid,
-      name: typeof row.name === 'string' ? row.name : '',
-      kind,
-      dynamicRules: kind === 'dynamic' && typeof row.dynamic_rules_json === 'string' ? row.dynamic_rules_json : null,
-      createdAt: Number(row.created_at) || 0,
-      updatedAt: Number(row.updated_at) || 0,
-      entries
-    })
-  }
-
-  const tombstones: SyncUidTombstone[] = []
-  for (const row of db.all<{ sync_uid?: unknown; deleted_at?: unknown }>('SELECT sync_uid, deleted_at FROM playlist_tombstones')) {
-    if (typeof row.sync_uid !== 'string' || row.sync_uid.length === 0) continue
-    tombstones.push({ syncUid: row.sync_uid, deletedAt: Number(row.deleted_at) || 0 })
-  }
-
-  return { playlists, tombstones }
-}
-
-export function resolvePendingSyncFavorites(matcher?: TrackMetadataMatcher): number {
-  if (!db) return 0
-  const pending = db.all<{ sync_key?: unknown; title?: unknown; artist?: unknown; album?: unknown; added_at?: unknown }>(
-    'SELECT sync_key, title, artist, album, added_at FROM favorite_sync_pending'
-  )
-  if (pending.length === 0) return 0
-
-  const match = matcher ?? createTrackMetadataMatcher()
-  let resolved = 0
-  for (const row of pending) {
-    if (typeof row.sync_key !== 'string' || row.sync_key.length === 0) continue
-    const result = match({
-      title: typeof row.title === 'string' ? row.title : '',
-      artist: typeof row.artist === 'string' ? row.artist : '',
-      album: typeof row.album === 'string' ? row.album : ''
-    })
-    if (result.kind !== 'matched') continue
-    db.run('INSERT OR IGNORE INTO favorites (track_path, added_at) VALUES (?, ?)', [
-      result.trackPath,
-      Number(row.added_at) || Date.now()
-    ])
-    db.run('DELETE FROM favorite_sync_pending WHERE sync_key = ?', [row.sync_key])
-    resolved += 1
-  }
-  return resolved
-}
-
-export function upsertPendingSyncFavorite(item: SyncFavorite): void {
-  if (!db) return
-  db.run(
-    'INSERT OR REPLACE INTO favorite_sync_pending (sync_key, title, artist, album, added_at) VALUES (?, ?, ?, ?, ?)',
-    [item.key, item.title, item.artist, item.album, item.addedAt]
-  )
-}
-
-export function applySyncedFavoriteAdd(trackPath: string, syncKey: string, addedAt: number): void {
-  if (!db) return
-  db.run('INSERT OR REPLACE INTO favorites (track_path, added_at) VALUES (?, ?)', [trackPath, addedAt])
-  db.run('DELETE FROM favorite_tombstones WHERE sync_key = ?', [syncKey])
-  db.run('DELETE FROM favorite_sync_pending WHERE sync_key = ?', [syncKey])
-}
-
-export function applySyncedFavoriteRemove(trackPaths: readonly string[], syncKey: string, deletedAt: number): void {
-  if (!db) return
-  for (const trackPath of trackPaths) {
-    db.run('DELETE FROM favorites WHERE track_path = ?', [trackPath])
-  }
-  db.run('DELETE FROM favorite_sync_pending WHERE sync_key = ?', [syncKey])
-  db.run('INSERT OR REPLACE INTO favorite_tombstones (sync_key, deleted_at) VALUES (?, ?)', [syncKey, deletedAt])
-}
-
-export function replaceSyncedPlaylist(
-  input: SyncPlaylist,
-  matcher: TrackMetadataMatcher
-): { status: 'created' | 'replaced' | 'skipped-incompatible'; entriesMatched: number; entriesFallback: number } {
-  if (!db) throw new Error('Database not initialized')
-
-  const kind = input.kind === 'dynamic' ? 'dynamic' : 'normal'
-  let rulesJson: string | null = null
-  if (kind === 'dynamic') {
-    try {
-      rulesJson = serializeDynamicPlaylistRules(normalizeDynamicPlaylistRules(JSON.parse(input.dynamicRules ?? '')))
-    } catch {
-      return { status: 'skipped-incompatible', entriesMatched: 0, entriesFallback: 0 }
-    }
-  }
-
-  const existing = db.get<{ id?: unknown }>('SELECT id FROM playlists WHERE sync_uid = ?', [input.syncUid])
-  const existingId = existing ? Number(existing.id) : NaN
-  let playlistId: number
-  let created = false
-  if (Number.isInteger(existingId) && existingId > 0) {
-    playlistId = existingId
-    db.run('UPDATE playlists SET name = ?, kind = ?, dynamic_rules_json = ?, updated_at = ? WHERE id = ?', [
-      input.name,
-      kind,
-      rulesJson,
-      input.updatedAt,
-      playlistId
-    ])
-  } else {
-    const insertResult = db.run(
-      'INSERT INTO playlists (name, kind, dynamic_rules_json, created_at, updated_at, sync_uid) VALUES (?, ?, ?, ?, ?, ?)',
-      [input.name, kind, rulesJson, input.createdAt, input.updatedAt, input.syncUid]
-    )
-    playlistId = Number(insertResult.lastInsertRowid)
-    created = true
-  }
-
-  db.run('DELETE FROM playlist_tracks WHERE playlist_id = ?', [playlistId])
-  db.run('DELETE FROM playlist_tombstones WHERE sync_uid = ?', [input.syncUid])
-
-  let entriesMatched = 0
-  let entriesFallback = 0
-  if (kind === 'normal' && Array.isArray(input.entries)) {
-    const orderedEntries = [...input.entries].sort((a, b) => a.position - b.position)
-    let position = 0
-    for (const entry of orderedEntries) {
-      const match = matcher({
-        title: entry.title,
-        artist: entry.artist,
-        album: entry.album,
-        sourcePath: entry.sourcePath
-      })
-      let trackPath: string
-      let matched = false
-      if (match.kind === 'matched') {
-        trackPath = match.trackPath
-        matched = true
-      } else {
-        const sourcePath = typeof entry.sourcePath === 'string' ? entry.sourcePath.trim() : ''
-        trackPath = sourcePath || `astra-sync://unmatched/${buildTrackSyncKey(entry.title, entry.artist, entry.album)}`
-      }
-      db.run(
-        'INSERT INTO playlist_tracks (playlist_id, track_path, position, added_at, fallback_title, fallback_artist, fallback_album) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [
-          playlistId,
-          trackPath,
-          position++,
-          Number(entry.addedAt) || input.updatedAt,
-          matched ? null : entry.title || null,
-          matched ? null : entry.artist || null,
-          matched ? null : entry.album || null
-        ]
-      )
-      if (matched) {
-        entriesMatched += 1
-      } else {
-        entriesFallback += 1
-      }
-    }
-  }
-
-  return { status: created ? 'created' : 'replaced', entriesMatched, entriesFallback }
-}
-
-export function applySyncedPlaylistDelete(syncUid: string, deletedAt: number): void {
-  if (!db) return
-  const row = db.get<{ id?: unknown }>('SELECT id FROM playlists WHERE sync_uid = ?', [syncUid])
-  const id = row ? Number(row.id) : NaN
-  if (Number.isInteger(id) && id > 0) {
-    db.run('DELETE FROM playlist_tracks WHERE playlist_id = ?', [id])
-    db.run('DELETE FROM playlists WHERE id = ?', [id])
-  }
-  db.run('INSERT OR REPLACE INTO playlist_tombstones (sync_uid, deleted_at) VALUES (?, ?)', [syncUid, deletedAt])
-}

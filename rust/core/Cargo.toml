@@ -1,0 +1,26 @@
+[package]
+name = "astra-core"
+version = "0.1.0"
+description = "Playback, library, lyrics and usage meters of Astra light"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+cpal = "0.16"
+ebur128 = "0.1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+karbon-audio = { version = "0.3.9", default-features = false, features = ["wma"] }
+lofty = "0.22"
+realfft = "3"
+rtrb = "0.3"
+rubato = "0.16"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.5", features = ["all"] }
+unsafe-libopus = "0.2.0"
+ureq = { version = "3", features = ["platform-verifier"] }
+walkdir = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

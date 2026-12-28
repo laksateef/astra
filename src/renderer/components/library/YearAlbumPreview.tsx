@@ -90,8 +90,6 @@ export default function YearAlbumPreview({
           <button
             type="button"
             className="year-album-preview-toggle"
-            data-controller-focusable="true"
-            data-controller-key="year-albums:toggle"
             aria-expanded={isExpanded}
             onClick={() => setIsExpanded((expanded) => !expanded)}
           >
@@ -104,11 +102,6 @@ export default function YearAlbumPreview({
         ref={gridRef}
         className="year-album-preview-grid"
         style={{ gridTemplateColumns: `repeat(${layout.columnCount}, minmax(0, 1fr))` }}
-        data-controller-scroll
-        data-controller-group="year-albums"
-        data-controller-axis="grid"
-        data-controller-action-rows="true"
-        data-controller-auto-items="true"
       >
         {albums.length > 0 ? (
           visibleAlbums.map((album, index) => (
@@ -118,6 +111,7 @@ export default function YearAlbumPreview({
               style={isExpanded && index >= layout.collapsedItemCount
                 ? { animationDelay: `${Math.min(index - layout.collapsedItemCount, 8) * 18}ms` } as CSSProperties
                 : undefined}
+              revealKey={`album:${album.identity_key}`}
               title={album.album}
               revealTitle
               revealSubtitle={album.artist}
@@ -132,8 +126,6 @@ export default function YearAlbumPreview({
                 event.stopPropagation()
                 onAlbumContextMenu(album, event.clientX, event.clientY)
               }}
-              controllerKey={`album:${album.identity_key}`}
-              controllerIndex={index}
               searchQuery={searchQuery}
               badge={album.is_new && <span className="library-latest-sync-pill year-album-preview-sync-pill" title="Added in latest library sync">NEW</span>}
             />

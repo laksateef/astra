@@ -2,31 +2,19 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { TRANSPORT_INFO_LINE_MODE_STORAGE_KEY } from '../constants/settingsStorageKeys.ts'
 import {
-  DEFAULT_HOME_GREETING_TEXT_MODE,
   DEFAULT_JUMP_TO_PLAYING_DESTINATION,
   DEFAULT_TRANSPORT_INFO_LINE_MODE,
   DEFAULT_UI_SCALE_PERCENT,
-  HOME_GREETING_TEXT_MODE_STORAGE_KEY,
   JUMP_TO_PLAYING_DESTINATION_STORAGE_KEY,
   MAX_UI_SCALE_PERCENT,
   MIN_UI_SCALE_PERCENT,
   UI_SCALE_STEP_PERCENT,
   getNextUIScalePercent,
-  normalizeHomeGreetingTextMode,
   normalizeJumpToPlayingDestination,
   normalizeTransportInfoLineMode,
   resolveAppViewTransitionDirection,
   useUIStore
 } from './uiStore.ts'
-
-test('normalizeHomeGreetingTextMode accepts binary clock and defaults unknown values', () => {
-  assert.equal(normalizeHomeGreetingTextMode('messages'), 'messages')
-  assert.equal(normalizeHomeGreetingTextMode('clock'), 'clock')
-  assert.equal(normalizeHomeGreetingTextMode('binary-clock'), 'binary-clock')
-  assert.equal(normalizeHomeGreetingTextMode('off'), 'off')
-  assert.equal(normalizeHomeGreetingTextMode('unknown'), DEFAULT_HOME_GREETING_TEXT_MODE)
-  assert.equal(normalizeHomeGreetingTextMode(null), DEFAULT_HOME_GREETING_TEXT_MODE)
-})
 
 test('getNextUIScalePercent increases and decreases by the configured UI scale step', () => {
   assert.equal(
@@ -77,21 +65,21 @@ test('resolveAppViewTransitionDirection follows sidebar order', () => {
 })
 
 test('setActiveView commits navigation when the View Transition API is unavailable', () => {
-  useUIStore.setState({ activeView: 'home', viewBackHistory: [], viewForwardHistory: [] })
+  useUIStore.setState({ activeView: 'eq', viewBackHistory: [], viewForwardHistory: [] })
 
   useUIStore.getState().setActiveView('library')
   assert.equal(useUIStore.getState().activeView, 'library')
 
-  useUIStore.getState().setActiveView('home')
-  assert.equal(useUIStore.getState().activeView, 'home')
+  useUIStore.getState().setActiveView('eq')
+  assert.equal(useUIStore.getState().activeView, 'eq')
 })
 
 test('view navigation tracks back and forward history and clears forward on fresh navigation', () => {
-  useUIStore.setState({ activeView: 'home', viewBackHistory: [], viewForwardHistory: [] })
+  useUIStore.setState({ activeView: 'eq', viewBackHistory: [], viewForwardHistory: [] })
 
   useUIStore.getState().setActiveView('library')
   useUIStore.getState().setActiveView('settings')
-  assert.deepEqual(useUIStore.getState().viewBackHistory, ['home', 'library'])
+  assert.deepEqual(useUIStore.getState().viewBackHistory, ['eq', 'library'])
 
   assert.equal(useUIStore.getState().navigateViewBack(), true)
   assert.equal(useUIStore.getState().activeView, 'library')
@@ -264,42 +252,6 @@ test('transport info line mode updates state, persists, and resets to output', (
   }
 })
 
-test('Home greeting text mode persists binary clock and resets to messages', () => {
-  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  const values = new Map<string, string>()
-  const storage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      values.set(key, value)
-    },
-    removeItem: (key: string) => {
-      values.delete(key)
-    }
-  }
-
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: storage
-  })
-
-  try {
-    useUIStore.getState().setHomeGreetingTextMode('binary-clock')
-    assert.equal(useUIStore.getState().homeGreetingTextMode, 'binary-clock')
-    assert.equal(values.get(HOME_GREETING_TEXT_MODE_STORAGE_KEY), 'binary-clock')
-
-    useUIStore.getState().resetHomeGreetingTextMode()
-    assert.equal(useUIStore.getState().homeGreetingTextMode, DEFAULT_HOME_GREETING_TEXT_MODE)
-    assert.equal(values.get(HOME_GREETING_TEXT_MODE_STORAGE_KEY), DEFAULT_HOME_GREETING_TEXT_MODE)
-  } finally {
-    useUIStore.setState({ homeGreetingTextMode: DEFAULT_HOME_GREETING_TEXT_MODE })
-    if (originalDescriptor) {
-      Object.defineProperty(globalThis, 'localStorage', originalDescriptor)
-    } else {
-      delete (globalThis as { localStorage?: unknown }).localStorage
-    }
-  }
-})
-
 test('track reveal requests clear only after the matching request id is consumed', () => {
   const ui = useUIStore.getState()
 
@@ -347,25 +299,10 @@ test('fullscreen lyrics visibility toggles independently of fullscreen state', (
   assert.equal(useUIStore.getState().fullscreenLyricsVisible, false)
 })
 
-test('Signal sharing freezes a metadata-only target until the modal closes', () => {
-  const target = { artist: 'ナナツカゼ', title: 'Replay', duration: 213.6 }
-
-  useUIStore.getState().openSignalShare(target)
-  target.title = 'Changed after opening'
-
-  assert.deepEqual(useUIStore.getState().signalShareTarget, {
-    artist: 'ナナツカゼ',
-    title: 'Replay',
-    duration: 213.6
-  })
-
-  useUIStore.getState().closeSignalShare()
-  assert.equal(useUIStore.getState().signalShareTarget, null)
-})
 
 test('session restore applies core view state without transient history or overlays', () => {
   useUIStore.setState({
-    activeView: 'home',
+    activeView: 'eq',
     viewBackHistory: ['library'],
     viewForwardHistory: ['settings'],
     showQueue: false,

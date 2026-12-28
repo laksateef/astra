@@ -1,4 +1,3 @@
-import type { MultichannelAudioChunk } from './audioAnalysis'
 
 export type PlaybackOutputMode = 'standard' | 'exclusive' | 'bitperfect'
 
@@ -240,15 +239,6 @@ export interface NativeAudioTrackLoadTimings {
   probeMs: number
   decodeMs: number
   nativeLoadMs: number
-}
-
-export interface NativeAudioVisualizerChunk extends MultichannelAudioChunk {}
-
-export interface NativeAudioVisualizerTapDemand {
-  oscilloscope: boolean
-  spectrum: boolean
-  vectorscope: boolean
-  vumeter: boolean
 }
 
 export type NativeAudioEvent =

@@ -3,7 +3,6 @@ import test from 'node:test'
 import {
   FAVORITES_PLAYLIST_ID,
   buildAllDisplayPlaylists,
-  buildHomePlaylists,
   buildSidebarPlaylistSections,
   getDefaultSidebarPinnedPlaylistIds,
   normalizePlaylistBrowserSortMode,
@@ -81,14 +80,6 @@ test('empty Favorites is hidden without disturbing its saved pin position', () =
   )
 
   assert.deepEqual(sections.sidebarPinnedPlaylists.map((entry) => entry.id), [2, 1])
-})
-
-test('Home ordering remains recency based and independent from sidebar pins', () => {
-  const playlists = [
-    playlist(1, { last_played_at: 100 }),
-    playlist(2, { last_played_at: 300 })
-  ]
-  assert.deepEqual(buildHomePlaylists(playlists, favorites).map((entry) => entry.id), [FAVORITES_PLAYLIST_ID, 2, 1])
 })
 
 test('playlist browser sort modes preserve Favorites and sort user playlists', () => {

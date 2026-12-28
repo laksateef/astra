@@ -1,6 +1,6 @@
 import { memo, type CSSProperties, type MouseEventHandler, type ReactNode } from 'react'
 import { highlightSearchMatch } from '../../utils/searchHighlight'
-import type { HomePlaybackControlState } from '../home/HomePlaybackControl'
+import type { PlaybackControlState } from './PlaybackGlyph'
 import LibraryCardPlaybackControl from './LibraryCardPlaybackControl'
 import HoverRevealText from '../common/HoverRevealText'
 import { useHoverRevealCard } from '../../hooks/useHoverRevealCard'
@@ -10,12 +10,11 @@ interface LibraryCollectionCardProps {
   subtitle: ReactNode
   metadata?: ReactNode
   artwork: ReactNode
-  playback: HomePlaybackControlState
+  playback: PlaybackControlState
   onOpen: () => void
   onPlay: () => void
   onContextMenu?: MouseEventHandler<HTMLElement>
-  controllerKey: string
-  controllerIndex: number
+  revealKey: string
   searchQuery?: string
   className?: string
   style?: CSSProperties
@@ -24,14 +23,14 @@ interface LibraryCollectionCardProps {
   revealSubtitle?: string
 }
 
-/** The compact horizontal member of Home's media-card family. */
+/** A compact horizontal media card. */
 function LibraryCollectionCard({
   title, subtitle, metadata, artwork, playback, onOpen, onPlay, onContextMenu,
-  controllerKey, controllerIndex, searchQuery = '', className = '', style, badge,
+  revealKey, searchQuery = '', className = '', style, badge,
   revealTitle = false, revealSubtitle
 }: LibraryCollectionCardProps) {
   const revealEnabled = revealTitle || revealSubtitle !== undefined
-  const reveal = useHoverRevealCard(`${controllerKey}:${searchQuery}`, revealEnabled)
+  const reveal = useHoverRevealCard(`${revealKey}:${searchQuery}`, revealEnabled)
   return (
     <article {...reveal.cardProps} className={`home-collection-card home-hover-playback library-collection-card ${className}${playback.playing || playback.pending ? ' has-playback-indicator' : ''}`} style={style} onContextMenu={onContextMenu}>
       <button
@@ -40,11 +39,6 @@ function LibraryCollectionCard({
         onClick={onOpen}
         aria-label={`Open ${title}${revealSubtitle ? ` by ${revealSubtitle}` : ''}`}
         title={!revealEnabled || reveal.reducedMotion ? `${title}${revealSubtitle ? ` — ${revealSubtitle}` : ''}` : undefined}
-        data-controller-focusable="true"
-        data-controller-context={onContextMenu ? 'true' : undefined}
-        data-controller-key={controllerKey}
-        data-controller-index={controllerIndex}
-        data-controller-action="open"
       >
         <span className="library-collection-artwork" aria-hidden="true">{artwork}</span>
         <span className="home-media-copy library-collection-copy">
@@ -62,9 +56,6 @@ function LibraryCollectionCard({
           title={title}
           state={playback}
           onPlay={onPlay}
-          controllerKey={controllerKey}
-          controllerIndex={controllerIndex}
-          contextMenu={Boolean(onContextMenu)}
         />
       </span>
       {badge}

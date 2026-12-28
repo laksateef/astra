@@ -1,15 +1,10 @@
-import { CSSProperties, memo, ReactElement, Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { CSSProperties, memo, ReactElement, Ref, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Grid, type CellComponentProps, type GridImperativeAPI } from 'react-window'
 import { resolveArtistGridLayout } from '../../utils/artistGridLayout'
 import { normalizeKey } from '../../utils/albumIdentity'
 import AlbumArtwork from './AlbumArtwork'
 import LibraryCollectionCard from './LibraryCollectionCard'
 import { getLibraryCardPlaybackState, type LibraryCardPlaybackSnapshot } from '../../utils/libraryCardPlayback'
-import {
-  CONTROLLER_VIRTUAL_MOVE_EVENT,
-  focusControllerTarget,
-  type ControllerVirtualMoveDetail
-} from '../../utils/controllerFocus'
 import {
   resolveGridHorizontalInset,
   resolveVirtualGridContentWidth
@@ -96,8 +91,7 @@ function GenreGridCellRenderer({
         playback={getLibraryCardPlaybackState({ type: 'genre', genre: genre.genre }, playback)}
         onOpen={() => onSelectGenre(genre)}
         onPlay={() => onPlayGenre(genre)}
-        controllerKey={`genre:${normalizeKey(genre.genre)}`}
-        controllerIndex={genreIndex}
+        revealKey={`genre:${normalizeKey(genre.genre)}`}
         searchQuery={searchQuery}
       />
     </div>
@@ -215,47 +209,6 @@ export default function GenreGrid({
     searchQuery
   }), [genres, playback, onPlayGenre, gridLayout.columnCount, onSelectGenre, searchQuery])
 
-  useEffect(() => {
-    const group = bodyRef.current
-    if (!group) return
-
-    let frameId = 0
-    const handleVirtualMove = (rawEvent: Event): void => {
-      const event = rawEvent as CustomEvent<ControllerVirtualMoveDetail>
-      const step = gridLayout.columnCount
-      const nextIndex = event.detail.currentIndex + (event.detail.direction === 'up' ? -step : step)
-      if (nextIndex < 0 || nextIndex >= genres.length) return
-      event.preventDefault()
-      const action = (document.activeElement as HTMLElement | null)?.dataset.controllerAction === 'play' ? 'play' : 'open'
-
-      gridApiRef.current?.scrollToRow({
-        index: Math.floor(nextIndex / gridLayout.columnCount),
-        align: 'center',
-        behavior: 'auto'
-      })
-
-      let attempts = 8
-      const focusMountedGenre = (): void => {
-        const selector = `[data-controller-focusable="true"][data-controller-index="${nextIndex}"]`
-        const target = bodyRef.current?.querySelector<HTMLElement>(`${selector}[data-controller-action="${action}"]`)
-          ?? bodyRef.current?.querySelector<HTMLElement>(`${selector}[data-controller-action="open"]`)
-        if (target) {
-          focusControllerTarget(target)
-          return
-        }
-        attempts -= 1
-        if (attempts > 0) frameId = window.requestAnimationFrame(focusMountedGenre)
-      }
-      frameId = window.requestAnimationFrame(focusMountedGenre)
-    }
-
-    group.addEventListener(CONTROLLER_VIRTUAL_MOVE_EVENT, handleVirtualMove)
-    return () => {
-      window.cancelAnimationFrame(frameId)
-      group.removeEventListener(CONTROLLER_VIRTUAL_MOVE_EVENT, handleVirtualMove)
-    }
-  }, [genres.length, gridLayout.columnCount])
-
   const viewportHeight = viewportSize.height > 0 ? viewportSize.height : rowHeight
 
   if (genres.length === 0) {
@@ -266,11 +219,6 @@ export default function GenreGrid({
     <div
       className="genre-grid-shell"
       ref={bodyRef}
-      data-controller-scroll
-      data-controller-group="library-genres"
-      data-controller-axis="grid"
-      data-controller-action-rows="true"
-      data-controller-virtual="true"
     >
       <Grid
         cellComponent={GenreGridCell}
