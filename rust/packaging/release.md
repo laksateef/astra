@@ -1,5 +1,17 @@
 > **Projet vibe codé** : écrit par une IA (Claude), dirigée par laksateef.
 
+## Nouveautés de la 0.2.0
+
+- **Interface refaite** pour ressembler à l'Astra d'origine
+- **5.1 et 7.1** : chaque canal sort sur son enceinte quand la sortie audio le permet
+- **Égaliseur** de retour, avec ses préréglages et l'import AutoEQ
+- **Discord** : affiche le morceau en cours (Settings > Integrations, désactivé au départ)
+- **Pochettes** dans la file d'attente, que tu peux masquer, comme celles des listes
+- Corrigé : la croix qui ne fermait plus la fenêtre sous Linux (Wayland), les fichiers AAC 5.1 qui ne se lisaient pas,
+  le plein écran et la taille de la fenêtre sous Windows
+
+**Pas encore essayé** : un vrai Discord (seulement un faux) et de vraies enceintes 5.1 ou 7.1 (seulement une sortie simulée).
+
 ## Quel fichier prendre ?
 
 | Système | Fichier |
@@ -13,9 +25,9 @@
 Tous sont pour les processeurs Intel et AMD 64 bits.
 
 > [!WARNING]
-> **Windows : jamais essayé sur un vrai PC.** Seul un essai automatique a été fait, sur une machine Windows Server dans le cloud :
-> le programme démarre, ouvre sa fenêtre, accepte un dossier de musique, et ses tests automatiques passent.
-> Le son, l'aspect de la fenêtre et l'usage sous Windows 10 ou 11 n'ont pas été vérifiés.
+> **Windows : jamais essayé sur un vrai PC.** La version 0.1.0 a été essayée dans une machine virtuelle Windows 11 : démarrage,
+> ajout de musique et son. La 0.2.0 n'a passé que l'essai automatique, sur une machine Windows Server dans le cloud : elle démarre,
+> ouvre sa fenêtre et accepte un dossier de musique. Sa nouvelle interface, le 5.1 et Discord n'ont pas été essayés sous Windows.
 
 Sous Windows, il manque les touches multimédias et la mesure de la mémoire.
 Le programme n'est pas signé : Windows peut afficher un avertissement au premier lancement.
@@ -24,13 +36,18 @@ Le programme n'est pas signé : Windows peut afficher un avertissement au premie
 
 > **Vibe coded project**: written by an AI (Claude), directed by laksateef.
 
+**New in 0.2.0**: interface redone to look like the original Astra, 5.1 and 7.1 on every speaker, the equalizer is back, the playing track
+on Discord (Settings > Integrations, off by default), covers in the queue. Fixed: the close button on Linux (Wayland), 5.1 AAC files,
+full screen and window size on Windows. **Not tried yet**: a real Discord (only a fake one)
+and real 5.1 or 7.1 speakers (only a simulated output).
+
 Take the `.deb` for Debian, Ubuntu and Mint, the `.rpm` for Fedora and openSUSE, the `.pkg.tar.zst` for Arch and CachyOS,
 the `.AppImage` or `.tar.gz` for any other recent Linux, and the `.zip` for Windows. All are for 64-bit Intel and AMD processors.
 
 > [!WARNING]
-> **Windows: never tried on a real PC.** It only had an automatic trial, on a Windows Server machine in the cloud:
-> the program starts, opens its window, accepts a music folder, and its automated tests pass.
-> Sound, the look of the window and use on Windows 10 or 11 have not been checked.
+> **Windows: never tried on a real PC.** Version 0.1.0 was tried in a Windows 11 virtual machine: starting, adding music and sound.
+> Version 0.2.0 only went through the automatic trial, on a Windows Server machine in the cloud: it starts, opens its window
+> and accepts a music folder. Its new interface, 5.1 and Discord have not been tried on Windows.
 
 On Windows there are no media keys and no memory meter. The program is not signed, so Windows may show a warning.
 
