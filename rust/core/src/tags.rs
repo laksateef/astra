@@ -75,7 +75,8 @@ pub fn write(file: &Path, changes: &Changes) -> Result<(), String> {
     let result = fs::copy(&file, &copy)
         .map_err(|e| e.to_string())
         .and_then(|_| edit(&copy, changes))
-        .and_then(|()| fs::File::open(&copy).and_then(|f| f.sync_all()).map_err(|e| e.to_string()))
+        // Open for writing, without which Windows refuses to flush it.
+        .and_then(|()| fs::OpenOptions::new().write(true).open(&copy).and_then(|f| f.sync_all()).map_err(|e| e.to_string()))
         .and_then(|()| fs::rename(&copy, &file).map_err(|e| e.to_string()));
     if result.is_err() {
         fs::remove_file(&copy).ok();
