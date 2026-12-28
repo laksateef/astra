@@ -81,8 +81,8 @@ sudo apt install build-essential pkg-config libasound2-dev libfontconfig-dev
 ```
 
 ```bash
-git clone https://github.com/laksateef/astra-light.git
-cd astra-light/rust
+git clone https://github.com/laksateef/astra.git
+cd astra/rust
 cargo build --release -p astra-native
 target/release/astra-native ~/Musique
 ```
