@@ -23,6 +23,10 @@ Written in Rust, with no embedded browser. No account, no ads, no telemetry.
 Astra light is a trimmed-down version of [Astra](https://github.com/Boof2015/astra), rebuilt as a native application.
 Give it a music folder and it takes care of the rest.
 
+> [!NOTE]
+> **This project is vibe coded.** The light version and the Rust version were written by an AI (Claude), directed by
+> [laksateef](https://github.com/laksateef). The code taken from Astra comes from its original author.
+
 **About 65 MB of memory while playing**, with a library of 13,000 tracks, and around 1% of one processor core
 (measured on Linux, KDE Wayland, on December 26, 2026).
 

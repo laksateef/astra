@@ -23,6 +23,10 @@
 Astra light est une version allégée d'[Astra](https://github.com/Boof2015/astra), refaite en natif.
 Tu lui donnes un dossier de musique, il s'occupe du reste.
 
+> [!NOTE]
+> **Projet vibe codé.** La version allégée et la version Rust ont été écrites par une IA (Claude), dirigée par
+> [laksateef](https://github.com/laksateef). Le code repris d'Astra vient de son auteur d'origine.
+
 **Environ 65 Mo de mémoire en lecture**, avec une bibliothèque de 13 000 morceaux, et autour de 1 % d'un cœur
 de processeur (mesuré sous Linux, KDE Wayland, le 26 décembre 2026).
 
