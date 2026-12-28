@@ -1,14 +1,7 @@
-# Dependencies
-node_modules/
+# Build output
+/rust/target/
 
-# Build outputs
-out/
-.astra-playback-benchmark/
-dist/
-native/build/
-native/iamf-wasm/build/
-
-# Electron
+# Logs
 *.log
 
 # IDE
@@ -23,17 +16,7 @@ Thumbs.db
 .env
 .env.local
 
-# Debug logs
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-# notes
+# Notes
 .local-plans/
 Untitled-1.md
 share
-
-# Tauri prototype
-tauri/dist/
-tauri/src-tauri/target/
-/rust/target/
-tauri/src-tauri/gen/

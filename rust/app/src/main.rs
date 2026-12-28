@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 slint::include_modules!();
 
-/// Folder shared with the Tauri prototype, so that its library is found without a new scan.
+/// Named after an earlier prototype. Changing it would lose the libraries already there.
 const FOLDER: &str = "io.github.laksateef.astra-tauri";
 
 fn user_dir(variable: &str, below_home: &str) -> PathBuf {

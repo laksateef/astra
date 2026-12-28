@@ -8,7 +8,8 @@
 - Modifications : © 2026 laksateef et les contributeurs d'Astra light, sous la même licence.
 - Point de départ : le commit `947ec5b` d'Astra, du 4 octobre 2026.
 - Modifications faites à partir du 26 décembre 2026 : retrait de fonctions (visualiseurs, Parallax, télécommande, scrobbling,
-  Discord et d'autres), prototype Tauri (`tauri/`), puis nouvelle version native en Rust (`rust/`).
+  Discord et d'autres), prototype Tauri, nouvelle version native en Rust (`rust/`),
+  puis retrait du code Electron et Tauri.
   Le détail daté de chaque changement est dans l'historique Git.
 
 Ce projet n'est ni affilié à l'auteur d'Astra, ni approuvé par lui. Le nom et le logo d'Astra viennent du projet d'origine ;
@@ -26,7 +27,8 @@ source correspondant à tout programme compilé.
 - Modifications: © 2026 laksateef and the Astra light contributors, under the same license.
 - Starting point: commit `947ec5b` of Astra, dated October 4, 2026.
 - Modified from December 26, 2026 onwards: features removed (visualizers, Parallax, phone remote, scrobbling, Discord and others),
-  a Tauri prototype (`tauri/`), then a new native version in Rust (`rust/`).
+  a Tauri prototype, a new native version in Rust (`rust/`),
+  then the Electron and Tauri code removed.
   The dated details of every change are in the Git history.
 
 This project is neither affiliated with nor endorsed by the author of Astra. The name and logo of Astra come from the original
@@ -38,8 +40,7 @@ any compiled program.
 
 ## Composants tiers / Third-party components
 
-- Version native / native version: [rust/THIRD_PARTY_LICENSES.txt](rust/THIRD_PARTY_LICENSES.txt)
-- Version Electron / Electron version: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
+- Bibliothèques / libraries: [rust/THIRD_PARTY_LICENSES.txt](rust/THIRD_PARTY_LICENSES.txt)
 - Polices / fonts: Inter ([OFL 1.1](rust/app/fonts/OFL-Inter.txt)), JetBrains Mono ([OFL 1.1](rust/app/fonts/OFL-JetBrainsMono.txt))
 - Mesures / measurements SADIE II, © 2018 University of York: [Apache 2.0](resources/hrtf/LICENSE.SADIE-II.txt).
   `rust/core/assets/hrtf.bin` en est une version modifiée / is a modified version, made by `rust/core/assets/make_hrtf.py`.

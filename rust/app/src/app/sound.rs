@@ -21,7 +21,6 @@ impl App {
             volume: settings.volume,
             muted: settings.muted,
             limiter: settings.limiter,
-            ..Default::default()
         };
         self.send(move |engine| drop(engine.call(Command::SetDsp(config))));
     }

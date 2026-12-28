@@ -382,7 +382,7 @@ pub(crate) mod tests {
     }
 
     fn write_wav(name: &str, rate: u32, frames: u32, sample: impl Fn(u32) -> f32) -> String {
-        let path = std::env::temp_dir().join(format!("astra-tauri-{}-{name}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("astra-{}-{name}.wav", std::process::id()));
         let data_len = frames * 4;
         let mut bytes = Vec::new();
         bytes.extend(b"RIFF");

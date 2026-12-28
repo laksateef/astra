@@ -1,5 +1,4 @@
-//! Reads lyrics from files and from the web, and parses the LRC format. The Tauri prototype
-//! only uses the reading part: Astra's own service does the rest there (tauri/lyrics.ts).
+//! Reads lyrics from files and from the web, and parses the LRC format.
 
 use std::path::Path;
 use std::time::Duration;
