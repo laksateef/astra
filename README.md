@@ -100,8 +100,8 @@ Télécharge le fichier de ton système dans la **[dernière version](https://gi
 
 > [!WARNING]
 > **Windows : jamais essayé sur un vrai PC.** La version 0.1.0 a été essayée dans une machine virtuelle Windows 11 : démarrage,
-> ajout de musique et son. Les versions 0.2.0 et 0.2.1 n'ont passé que l'essai automatique, sur une machine Windows Server dans le cloud : elle démarre,
-> ouvre sa fenêtre et accepte un dossier de musique. Sa nouvelle interface, le 5.1 et Discord n'ont pas été essayés sous Windows.
+> ajout de musique et son. Les versions 0.2.0 et 0.2.1 n'ont passé que l'essai automatique, sur une machine Windows Server dans le cloud : elles démarrent,
+> ouvrent leur fenêtre et acceptent un dossier de musique. La nouvelle interface, le 5.1 et Discord n'ont pas été essayés sous Windows.
 
 Le programme Windows n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 

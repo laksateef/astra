@@ -33,8 +33,8 @@ Tous sont pour les processeurs Intel et AMD 64 bits.
 
 > [!WARNING]
 > **Windows : jamais essayé sur un vrai PC.** La version 0.1.0 a été essayée dans une machine virtuelle Windows 11 : démarrage,
-> ajout de musique et son. Les versions 0.2.0 et 0.2.1 n'ont passé que l'essai automatique, sur une machine Windows Server dans le cloud : elle démarre,
-> ouvre sa fenêtre et accepte un dossier de musique. Sa nouvelle interface, le 5.1 et Discord n'ont pas été essayés sous Windows.
+> ajout de musique et son. Les versions 0.2.0 et 0.2.1 n'ont passé que l'essai automatique, sur une machine Windows Server dans le cloud : elles démarrent,
+> ouvrent leur fenêtre et acceptent un dossier de musique. La nouvelle interface, le 5.1 et Discord n'ont pas été essayés sous Windows.
 
 Sous Windows, il manque les touches multimédias et la mesure de la mémoire.
 Le programme n'est pas signé : Windows peut afficher un avertissement au premier lancement.
@@ -57,8 +57,8 @@ the `.AppImage` or `.tar.gz` for any other recent Linux, and the `.zip` for Wind
 
 > [!WARNING]
 > **Windows: never tried on a real PC.** Version 0.1.0 was tried in a Windows 11 virtual machine: starting, adding music and sound.
-> Versions 0.2.0 and 0.2.1 only went through the automatic trial, on a Windows Server machine in the cloud: it starts, opens its window
-> and accepts a music folder. Its new interface, 5.1 and Discord have not been tried on Windows.
+> Versions 0.2.0 and 0.2.1 only went through the automatic trial, on a Windows Server machine in the cloud: they start, open their window
+> and accept a music folder. The new interface, 5.1 and Discord have not been tried on Windows.
 
 On Windows there are no media keys and no memory meter. The program is not signed, so Windows may show a warning.
 

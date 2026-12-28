@@ -98,8 +98,8 @@ Download the file for your system from the **[latest release](https://github.com
 
 > [!WARNING]
 > **Windows: never tried on a real PC.** Version 0.1.0 was tried in a Windows 11 virtual machine: starting, adding music and sound.
-> Versions 0.2.0 and 0.2.1 only went through the automatic trial, on a Windows Server machine in the cloud: it starts, opens its window
-> and accepts a music folder. Its new interface, 5.1 and Discord have not been tried on Windows.
+> Versions 0.2.0 and 0.2.1 only went through the automatic trial, on a Windows Server machine in the cloud: they start, open their window
+> and accept a music folder. The new interface, 5.1 and Discord have not been tried on Windows.
 
 The Windows program is not signed: Windows may show a warning on first launch.
 
