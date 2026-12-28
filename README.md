@@ -111,15 +111,19 @@ La liste complète et les détails techniques sont dans [rust/README.md](rust/RE
 
 ## Origine
 
-Astra light est un dérivé non officiel d'[Astra](https://github.com/Boof2015/astra), créé par
+Astra light est une version modifiée et non officielle d'[Astra](https://github.com/Boof2015/astra), lecteur créé par
 [Boof2015](https://github.com/Boof2015). Pour la version complète, avec visualiseurs, écoute synchronisée sur plusieurs machines,
 scrobbling et paquets Windows, macOS et Linux, va voir le projet d'origine. Tu peux aussi
 [soutenir son auteur](https://ko-fi.com/boof2015).
 
-Astra light n'est pas suivi par l'auteur d'Astra : merci de ne pas lui signaler les problèmes de cette version.
+Ce projet n'est ni affilié à l'auteur d'Astra, ni approuvé ou suivi par lui : merci de ne pas lui signaler les problèmes de cette version.
 
 ## Licence
 
-[GPL-3.0](LICENSE), comme Astra. L'interface utilise [Slint](https://slint.dev), et l'audio spatial les mesures
-[SADIE II](resources/hrtf/ATTRIBUTION.md) de l'université de York.
-Les autres composants sont listés dans [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+[GPL-3.0](LICENSE), comme Astra : tu peux utiliser, modifier et partager Astra light, à condition de garder la même licence,
+les mentions d'origine et l'accès au code source. Sans aucune garantie.
+
+Astra light est une version modifiée d'Astra (© Boof2015 et ses contributeurs), modifiée depuis le 26 décembre 2026.
+Les mentions complètes sont dans [NOTICE.md](NOTICE.md), et les licences des composants dans
+[rust/THIRD_PARTY_LICENSES.txt](rust/THIRD_PARTY_LICENSES.txt) (version native) et
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) (version Electron).
