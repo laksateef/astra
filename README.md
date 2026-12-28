@@ -96,9 +96,9 @@ Télécharge le fichier de ton système dans la **[dernière version](https://gi
 | Windows 64 bits, non essayé sur un vrai PC | `.zip` | extraire le dossier, puis lancer `astra-light.exe` |
 
 > [!WARNING]
-> **Windows : jamais essayé sur un vrai PC.** Seul un essai automatique a été fait, sur une machine Windows Server dans le cloud :
-> le programme démarre, ouvre sa fenêtre, accepte un dossier de musique, et ses tests automatiques passent.
-> Le son, l'aspect de la fenêtre et l'usage sous Windows 10 ou 11 n'ont pas été vérifiés.
+> **Windows : jamais essayé sur un vrai PC.** La version 0.1.0 a été essayée dans une machine virtuelle Windows 11 : démarrage,
+> ajout de musique et son. La 0.2.0 n'a passé que l'essai automatique, sur une machine Windows Server dans le cloud : elle démarre,
+> ouvre sa fenêtre et accepte un dossier de musique. Sa nouvelle interface, le 5.1 et Discord n'ont pas été essayés sous Windows.
 
 Le programme Windows n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 

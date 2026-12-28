@@ -12,8 +12,13 @@ if ($first.MainWindowTitle -ne "Astra") { throw "No window: '$($first.MainWindow
 $second = Start-Process $program -ArgumentList "`"$env:SystemRoot\Media`"" -PassThru -RedirectStandardError second.log
 $null = $second.Handle
 if (-not $second.WaitForExit(10000)) { throw "Two at once" }
-Start-Sleep 5
 $library = "$env:USERPROFILE\.local\share\io.github.laksateef.astra-tauri"
+# The machine is slow at times: the folder has a minute to be read.
+foreach ($second_waited in 1..60) {
+    if (Select-String -Path "$library\*.json" -Pattern "Media" -Quiet) { break }
+    Start-Sleep 1
+}
+"waited $second_waited s"
 Get-ChildItem $library
 # What happened, should a check below fail.
 $first.Refresh()
