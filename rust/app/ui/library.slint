@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, HintArea, Label, Mono, IconButton, ActionButton, Choice, Button, Segments, PlayButton, Tab as TabButton, SearchField, Cover, Stars, Heart } from "widgets.slint";
-import { Shelf, Tab, Sort, GroupSort, DetailKind, TrackRow, Group, BranchKind, Player, Menus, MenuKind, Dialog, DialogKind, Preferences, Shortcuts } from "state.slint";
+import { Preferences, Shelf, Tab, Sort, GroupSort, DetailKind, TrackRow, Group, BranchKind, Player, Menus, MenuKind, Dialog, DialogKind, Preferences, Shortcuts } from "state.slint";
 
 /// Where the columns of the tracks are, for the width of the table.
 global Table {
@@ -114,8 +114,13 @@ component TrackLine inherits Rectangle {
         color: Theme.tertiary;
         horizontal-alignment: center;
     }
-    Cover { x: Table.title; width: 30px; height: 30px; art: root.track.art; }
-    Label { x: Table.title + 40px; width: 1.4 * Table.share - 52px; text: root.track.title; font-size: 14px; }
+    if Preferences.list-covers: Cover { x: Table.title; width: 30px; height: 30px; art: root.track.art; }
+    Label {
+        x: Table.title + (Preferences.list-covers ? 40px : 0px);
+        width: 1.4 * Table.share - (Preferences.list-covers ? 52px : 12px);
+        text: root.track.title;
+        font-size: 14px;
+    }
     if Shelf.show-artist: Label { x: Table.artist; width: Table.share - 12px; text: root.track.artist; color: Theme.secondary; }
     if Shelf.show-album: Label { x: Table.album; width: Table.share - 12px; text: root.track.album; font-size: 14px; color: Theme.tertiary; }
     if Shelf.show-year: Mono { x: Table.year; width: 40px; text: root.track.year; font-size: 13px; }

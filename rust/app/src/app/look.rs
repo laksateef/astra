@@ -159,6 +159,10 @@ impl App {
         let preferences = self.window.global::<Preferences>();
         preferences.set_theme(theme as i32);
         preferences.set_accent_from_cover(settings.accent_from_cover);
+        preferences.set_list_covers(settings.list_covers);
+        preferences.set_queue_covers(settings.queue_covers);
+        self.tracks.set_covered(settings.list_covers);
+        self.queue_list.set_covered(settings.queue_covers);
         let swatches: Vec<Swatch> = std::iter::once(("Theme", None))
             .chain(ACCENTS.iter().map(|(name, rgb)| (*name, Some(*rgb))))
             .map(|(name, rgb)| Swatch { name: name.into(), tint: color(rgb.unwrap_or(look.accent)), active: rgb == chosen })
@@ -214,6 +218,10 @@ impl App {
                 });
             }
         });
+        let on = change.clone();
+        preferences.on_toggle_list_covers(move || on(&|s| s.list_covers = !s.list_covers));
+        let on = change.clone();
+        preferences.on_toggle_queue_covers(move || on(&|s| s.queue_covers = !s.queue_covers));
         preferences.on_toggle_accent_from_cover(move || change(&|s| s.accent_from_cover = !s.accent_from_cover));
     }
 }

@@ -68,6 +68,8 @@ pub struct Settings {
     pub show_rating: bool,
     pub show_plays: bool,
     pub show_added: bool,
+    pub list_covers: bool,
+    pub queue_covers: bool,
     /// Paths of the queue, the place in it and the position in that track.
     pub queue: Vec<String>,
     pub queue_at: usize,
@@ -105,6 +107,8 @@ impl Default for Settings {
             show_rating: true,
             show_plays: false,
             show_added: false,
+            list_covers: true,
+            queue_covers: true,
             queue: Vec::new(),
             queue_at: 0,
             position: 0.0,

@@ -36,6 +36,8 @@ pub struct TrackList {
     anchor: Cell<usize>,
     this: Weak<Self>,
     covers: Rc<Covers>,
+    /// Rows without covers do not ask for them to be decoded.
+    covered: Cell<bool>,
     library: RefCell<Arc<Library>>,
     ids: RefCell<Vec<u32>>,
     playing: Cell<Option<u32>>,
@@ -52,12 +54,19 @@ impl TrackList {
             anchor: Cell::new(0),
             this: this.clone(),
             covers,
+            covered: Cell::new(true),
             library: RefCell::new(library),
             ids: RefCell::default(),
             playing: Cell::new(None),
             playing_place: Cell::new(None),
             notify: ModelNotify::default(),
         })
+    }
+
+    pub fn set_covered(&self, covered: bool) {
+        if self.covered.replace(covered) != covered {
+            self.notify.reset();
+        }
     }
 
     pub fn show(&self, library: &Arc<Library>, ids: Vec<u32>) {
@@ -156,7 +165,8 @@ impl Model for TrackList {
         let library = self.library.borrow();
         let track = library.tracks().get(id as usize)?;
         let this = self.this.clone();
-        let art = self.covers.get(&library, track.artwork_hash.as_ref(), SMALL, move || {
+        let hash = track.artwork_hash.as_ref().filter(|_| self.covered.get());
+        let art = self.covers.get(&library, hash, SMALL, move || {
             if let Some(this) = this.upgrade().filter(|this| row < this.row_count()) {
                 this.notify.row_changed(row);
             }
