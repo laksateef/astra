@@ -140,13 +140,14 @@ jobs:
           pattern: "{linux,windows}"
           path: dist
           merge-multiple: true
-      - name: Publish a new version
+      - name: Publish a new version, or update the text of the current one
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/app/Cargo.toml)
+          sed "s/@VERSION@/$version/g" rust/packaging/release.md > notes.md
           if gh release view "v$version" > /dev/null 2>&1; then
-            echo "v$version is already published."
+            echo "v$version is already published: its files stay, only its text follows release.md."
+            gh release edit "v$version" --notes-file notes.md
             exit
           fi
           (cd dist && sha256sum * > SHA256SUMS.txt)
-          sed "s/@VERSION@/$version/g" rust/packaging/release.md > notes.md
           gh release create "v$version" dist/* --target "$GITHUB_SHA" --title "Astra light $version" --notes-file notes.md
