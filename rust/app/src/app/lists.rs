@@ -53,6 +53,7 @@ pub(super) enum Task {
     /// Of a playlist to be, without a number.
     EditRules(Option<u64>),
     EditTags(Vec<String>, Option<PathBuf>),
+    SavePreset,
 }
 
 fn text_model(texts: impl IntoIterator<Item = impl Into<SharedString>>) -> ModelRc<SharedString> {
@@ -454,6 +455,7 @@ impl App {
                 self.open_list(List::Own(id));
             }
             Task::EditTags(paths, cover) => self.write_tags(paths, cover),
+            Task::SavePreset => self.save_preset(&name),
         }
     }
 

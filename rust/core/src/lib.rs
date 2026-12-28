@@ -5,6 +5,7 @@ pub mod collection;
 pub mod dsp;
 pub mod engine;
 pub mod heap;
+pub mod layout;
 pub mod library;
 pub mod lyrics;
 mod opus;

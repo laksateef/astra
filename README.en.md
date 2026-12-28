@@ -51,6 +51,8 @@ Give it a music folder and it takes care of the rest.
 - FLAC, MP3, AAC, M4A, OGG, Opus, WAV, AIFF, WMA, APE and WavPack
 - Gapless playback
 - Volume normalization by track or album (ReplayGain or measured from the file) and a limiter
+- Equalizer with up to 20 bands, presets and AutoEQ import
+- 5.1 and 7.1 sound on every speaker when the audio output has them, mixed down to stereo otherwise
 - Spatial audio for headphones
 
 **Library**
@@ -97,7 +99,6 @@ so keep the program in the same place afterwards.
 ## Current limits
 
 - Only tested on Linux; Windows and macOS have not been tried
-- 5.1 sound is mixed down to stereo or placed around the headphones
 - No playback from Jellyfin, Subsonic or Navidrome
 - No Dolby Atmos or IAMF
 

@@ -33,6 +33,8 @@ export struct GroupRow { groups: [Group] }
 
 export struct LyricLine { text: string, at: float }
 
+export struct Band { name: string, gain: float }
+
 /// Shared by all windows.
 export global Player {
     in property <bool> has-track;
@@ -81,7 +83,7 @@ export global Player {
     callback waveform-size(length, length);
 }
 
-export enum Page { library, lyrics, stats, settings }
+export enum Page { library, equalizer, lyrics, stats, settings }
 
 export enum Tab { tracks, albums, artists, genres, years, folders, playlists }
 
@@ -203,6 +205,38 @@ export global Shortcuts {
     callback pressed(string, bool, bool, bool, bool) -> bool;
     callback change(int);
     callback reset(int);
+}
+
+export global Sound {
+    in property <bool> enabled;
+    in property <float> preamp;
+    in property <[Band]> bands;
+    in property <[string]> presets;
+    in property <string> preset;
+    /// The current preset is one the listener saved.
+    in property <bool> custom;
+    in property <image> curve;
+    /// The band being adjusted, and what it is.
+    in property <int> selected;
+    in property <int> kind;
+    in property <string> frequency;
+    in property <float> frequency-place;
+    in property <string> width;
+    in property <float> width-place;
+    callback toggle();
+    callback curve-size(length, length);
+    callback select(int);
+    callback set-kind(int);
+    callback set-frequency(/* 0 to 1, 20 Hz to 20 kHz */ float);
+    callback set-width(float);
+    callback add-band();
+    callback remove-band();
+    callback import();
+    callback set-preamp(float);
+    callback set-band(int, float);
+    callback choose-preset(int);
+    callback save-preset();
+    callback delete-preset();
 }
 
 export struct Fact { name: string, value: string }

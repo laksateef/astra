@@ -28,7 +28,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use astra_core::collection::{Collection, Condition};
-use astra_core::engine::{self, Command, Engine};
+use astra_core::engine::{self, Command, Engine, Gain};
 use astra_core::library::{self, Library};
 use astra_core::lyrics::{self, Lyrics};
 use astra_core::{heap, source, usage};
@@ -41,7 +41,7 @@ use crate::queue::{Queue, Repeat};
 use crate::settings::{Normalization, Settings};
 use crate::shelf::{self, clock, GroupList, List, TrackList};
 use crate::{
-    BranchKind, DetailKind, Frame, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
+    Band, BranchKind, DetailKind, Frame, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
     Tab, Words,
 };
 
@@ -88,6 +88,10 @@ pub struct App {
     tracks: Rc<TrackList>,
     groups: Rc<GroupList>,
     queue_list: Rc<TrackList>,
+    bands: Rc<VecModel<Band>>,
+    /// The band being adjusted.
+    band: Cell<usize>,
+    curve_size: Cell<(f32, f32)>,
     found: RefCell<Vec<finder::Choice>>,
     search: RefCell<String>,
     /// Folders opened by the listener, and first ones closed.
@@ -180,6 +184,9 @@ impl App {
             groups: GroupList::new(covers.clone(), library.clone()),
             queue_list: TrackList::new(covers.clone(), library.clone(), collection.clone()),
             collection,
+            bands: Rc::default(),
+            band: Cell::new(0),
+            curve_size: Cell::default(),
             found: RefCell::default(),
             window,
             mini: RefCell::default(),
@@ -262,11 +269,7 @@ impl App {
         }));
         on!(self, preferences, on_set_loudness_target, |app, target| app.change_gain(|s| s.loudness_target = target));
         on!(self, preferences, on_toggle_limiter, |app| {
-            {
-                let limiter = &mut app.settings.borrow_mut().limiter;
-                *limiter = !*limiter;
-            }
-            app.apply_sound();
+            app.change_sound(|s| s.limiter = !s.limiter);
             app.show_preferences();
         });
         on!(self, preferences, on_toggle_fade, |app| {
@@ -809,10 +812,10 @@ impl App {
         self.playback.loaded.set(true);
         self.set_playing(play);
         self.notice("");
-        let gain_db = self.gain_of(self.queue.borrow().current());
+        let gain = self.gain_of(self.queue.borrow().current());
         self.send(move |engine| {
             let started = engine
-                .call(Command::Load { path, gain_db })
+                .call(Command::Load { path, gain })
                 .and_then(|_| if seconds > 0.0 { engine.call(Command::Seek(seconds)) } else { Ok(Value::Null) })
                 .and_then(|_| engine.call(if play { Command::Play } else { Command::Snapshot }));
             on_ui(move |app| {
@@ -846,7 +849,7 @@ impl App {
         let queue = self.queue.borrow();
         let next = queue.following(false).map(|at| queue.tracks[at]);
         let path = next.map(|id| self.library.borrow().tracks()[id as usize].path.clone());
-        let gain_db = self.gain_of(next);
+        let gain = self.gain_of(next);
         if let Some(path) = path.clone().filter(|_| self.needs_measure(next)) {
             std::thread::spawn(move || {
                 let Ok(analysis) = source::analyze(&path) else { return };
@@ -863,37 +866,44 @@ impl App {
             }
             if let Some(path) = path {
                 // If it cannot be read, the error is shown when its turn comes.
-                engine.call(Command::Preload { path, gain_db }).ok();
+                engine.call(Command::Preload { path, gain }).ok();
             }
         });
     }
 
     // --- Loudness --------------------------------------------------------------------------
 
-    /// What evens out the loudness of a track, in decibels, with where it comes from.
-    fn gain_and_origin(&self, id: Option<u32>) -> (f32, &'static str) {
+    /// What evens out the loudness of a track, with where it comes from.
+    fn gain_and_origin(&self, id: Option<u32>) -> (Gain, &'static str) {
+        let same = |gain| Gain { stereo: gain, around: gain };
         let settings = self.settings.borrow();
         let library = self.library.borrow();
-        let Some(track) = id.and_then(|id| library.tracks().get(id as usize)) else { return (0.0, "") };
+        let Some(track) = id.and_then(|id| library.tracks().get(id as usize)) else { return (Gain::default(), "") };
         let tagged = match settings.normalization {
-            Normalization::Off => return (0.0, ""),
+            Normalization::Off => return (Gain::default(), ""),
             Normalization::Track => track.replaygain_track_gain_db,
             Normalization::Album => track.replaygain_album_gain_db.or(track.replaygain_track_gain_db),
         };
         // ReplayGain aims at -18 LUFS. The limits are those of Astra.
         if let Some(gain) = tagged {
-            return ((gain as f32 + settings.loudness_target + 18.0).clamp(-18.0, 6.0), "ReplayGain");
+            return (same((gain as f32 + settings.loudness_target + 18.0).clamp(-18.0, 6.0)), "ReplayGain");
         }
+        let needed = |lufs: f32, peak: f32| {
+            let room = 20.0 * (0.98 / peak.max(1e-3)).log10();
+            (settings.loudness_target - lufs).clamp(-18.0, 6.0).min(room.max(-18.0))
+        };
         match self.collection.borrow().loudness.get(&track.path) {
+            // Measured when more than two channels were always folded down.
+            Some(found) if found.around.is_none() && (3..=8).contains(&track.channels.unwrap_or(2)) => (Gain::default(), ""),
             Some(found) => {
-                let room = 20.0 * (0.98 / found.peak.max(1e-3)).log10();
-                ((settings.loudness_target - found.lufs).clamp(-18.0, 6.0).min(room.max(-18.0)), "measured")
+                let stereo = needed(found.lufs, found.peak);
+                (Gain { stereo, around: found.around.map_or(stereo, |(lufs, peak)| needed(lufs, peak)) }, "measured")
             }
-            None => (0.0, ""),
+            None => (Gain::default(), ""),
         }
     }
 
-    fn gain_of(&self, id: Option<u32>) -> f32 {
+    fn gain_of(&self, id: Option<u32>) -> Gain {
         self.gain_and_origin(id).0
     }
 
@@ -903,16 +913,19 @@ impl App {
 
     fn measured(&self, path: &str, analysis: &source::Analysis) {
         // Silence is noted too, not to be measured again each time.
-        let found = analysis.loudness.unwrap_or(source::Loudness { lufs: -70.0, peak: 0.0 });
+        let found = analysis.loudness.unwrap_or(source::Loudness { lufs: -70.0, peak: 0.0, around: Some((-70.0, 0.0)) });
         self.collection.borrow_mut().loudness.insert(path.to_string(), found);
         self.collection_changed.set(true);
     }
 
     fn apply_gain(&self) {
         let (gain, origin) = self.gain_and_origin(self.queue.borrow().current());
-        self.send(move |engine| drop(engine.call(Command::SetGain(gain))));
-        let text = if origin.is_empty() { String::new() } else { format!("Current track: {gain:+.1} dB ({origin})") };
-        self.window.global::<Preferences>().set_gain(text.into());
+        self.send(move |engine| {
+            let around = engine.call(Command::SetGain(gain)).is_ok_and(|state| state["outputChannels"].as_u64() > Some(2));
+            let heard = if around { gain.around } else { gain.stereo };
+            let text = if origin.is_empty() { String::new() } else { format!("Current track: {heard:+.1} dB ({origin})") };
+            on_ui(move |app| app.window.global::<Preferences>().set_gain(text.into()));
+        });
     }
 
     fn change_gain(&self, change: impl FnOnce(&mut Settings)) {
@@ -1389,6 +1402,7 @@ impl App {
         self.refresh_library();
         self.show_folders();
         self.show_volume();
+        self.show_sound();
         self.apply_sound();
         self.apply_room();
         self.show_modes();

@@ -237,15 +237,19 @@ export component Tab inherits Rectangle {
     }
 }
 
-/// A slider from 0 to 1.
+/// A slider from 0 to 1. Vertical ones grow upwards.
 export component Slider inherits Rectangle {
     in property <float> value;
     in property <string> label;
+    in property <bool> vertical;
     in property <bool> enabled: true;
+    /// Where the colored part starts: 0.5 for a gain that can be negative.
+    in property <float> origin: 0;
     callback moved(float);
 
-    property <length> span: root.width - 12px;
-    property <length> handle: 6px + root.value * root.span;
+    property <length> span: (root.vertical ? root.height : root.width) - 12px;
+    property <length> handle: 6px + (root.vertical ? 1 - root.value : root.value) * root.span;
+    property <length> start: 6px + (root.vertical ? 1 - root.origin : root.origin) * root.span;
 
     accessible-role: slider;
     accessible-label: root.label;
@@ -255,37 +259,39 @@ export component Slider inherits Rectangle {
     opacity: root.enabled ? 1 : 0.4;
 
     function set(at: length) {
-        root.moved(clamp((at - 6px) / root.span, 0, 1));
+        root.moved(clamp((root.vertical ? 1 - (at - 6px) / root.span : (at - 6px) / root.span), 0, 1));
     }
 
     Rectangle {
-        width: root.span;
-        height: 3px;
+        width: root.vertical ? 3px : root.width - 12px;
+        height: root.vertical ? root.height - 12px : 3px;
         border-radius: 1.5px;
         background: Theme.tint.with-alpha(0.17);
     }
     Rectangle {
-        x: 6px;
-        width: root.handle - 6px;
-        height: 3px;
+        x: root.vertical ? (root.width - self.width) / 2 : min(root.start, root.handle);
+        y: root.vertical ? min(root.start, root.handle) : (root.height - self.height) / 2;
+        width: root.vertical ? 3px : abs((root.handle - root.start) / 1px) * 1px;
+        height: root.vertical ? abs((root.handle - root.start) / 1px) * 1px : 3px;
         border-radius: 1.5px;
         background: Theme.accent;
     }
     Rectangle {
-        x: root.handle - self.width / 2;
+        x: root.vertical ? (root.width - self.width) / 2 : root.handle - self.width / 2;
+        y: root.vertical ? root.handle - self.height / 2 : (root.height - self.height) / 2;
         width: 11px;
         height: 11px;
         border-radius: 5.5px;
         background: Theme.tint;
-        visible: touch.has-hover || touch.pressed;
+        visible: touch.has-hover || touch.pressed || root.vertical;
     }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        moved => { root.set(self.mouse-x); }
+        moved => { root.set(root.vertical ? self.mouse-y : self.mouse-x); }
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
-                root.set(self.mouse-x);
+                root.set(root.vertical ? self.mouse-y : self.mouse-x);
             }
         }
         scroll-event(event) => {
