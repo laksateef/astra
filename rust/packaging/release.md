@@ -26,6 +26,7 @@ Le programme n'est pas signé : Windows peut afficher un avertissement au premie
 
 Take the `.deb` for Debian, Ubuntu and Mint, the `.rpm` for Fedora and openSUSE, the `.pkg.tar.zst` for Arch and CachyOS,
 the `.AppImage` or `.tar.gz` for any other recent Linux, and the `.zip` for Windows. All are for 64-bit Intel and AMD processors.
+
 > [!WARNING]
 > **Windows: never tried on a real PC.** It only had an automatic trial, on a Windows Server machine in the cloud:
 > the program starts, opens its window, accepts a music folder, and its automated tests pass.
