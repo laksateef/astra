@@ -206,7 +206,10 @@ impl App {
             Action::Shuffle => self.toggle_shuffle(),
             Action::Repeat => self.cycle_repeat(),
             Action::Fullscreen => self.toggle_fullscreen(),
-            Action::Lyrics => shelf.set_page(if shelf.get_page() == Page::Lyrics { Page::Library } else { Page::Lyrics }),
+            Action::Lyrics => {
+                let words = self.window.global::<crate::Words>();
+                words.set_open(!words.get_open());
+            }
             Action::Queue => shelf.set_queue_open(!shelf.get_queue_open()),
             Action::Info => shelf.set_info_open(!shelf.get_info_open()),
             Action::Search => {
@@ -218,7 +221,10 @@ impl App {
             Action::SelectAll => shelf.invoke_select_all(),
             Action::Locate => shelf.invoke_locate(),
             Action::Back => {
-                if shelf.get_page() != Page::Library {
+                let words = self.window.global::<crate::Words>();
+                if words.get_open() {
+                    words.set_open(false);
+                } else if shelf.get_page() != Page::Library {
                     shelf.set_page(Page::Library);
                 } else if shelf.get_detail_open() {
                     self.close_group();

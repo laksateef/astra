@@ -1,0 +1,151 @@
+// What opens above the playback bar: the lyrics, the path of the sound and the equalizer.
+import { Theme, HintArea, Label, Mono, IconButton, Toggle, Choice } from "widgets.slint";
+import { Player, Words, Status, Sound, Shelf, Page, Menus, MenuKind } from "state.slint";
+import { LyricsView } from "pages.slint";
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> active;
+    callback clicked;
+    height: 22px;
+    width: name.preferred-width + 20px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent.with-alpha(0.5) : Theme.tint.with-alpha(0.18);
+    background: root.active ? Theme.accent.with-alpha(0.14) : Theme.tint.with-alpha(touch.has-hover ? 0.1 : 0.04);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    name := Mono { text: root.text; font-size: 9px; letter-spacing: 0.45px; color: root.active ? Theme.accent-text : Theme.tint.with-alpha(0.72); }
+    touch := HintArea { hint: root.hint; clicked => { root.clicked(); } }
+}
+
+export component LyricsShelf inherits Rectangle {
+    height: 168px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.tint.with-alpha(0.06);
+    background: Theme.overlay;
+    TouchArea { scroll-event => { accept } }
+    HorizontalLayout {
+        x: 18px;
+        y: 13px;
+        width: parent.width - 36px;
+        height: 22px;
+        spacing: 8px;
+        Mono { text: "LYRICS"; font-size: 10px; letter-spacing: 0.8px; color: Theme.tint.with-alpha(0.72); }
+        Mono { horizontal-stretch: 1; min-width: 0px; text: Words.source; font-size: 9px; letter-spacing: 0.35px; color: Theme.tint.with-alpha(0.52); }
+        if Words.lines.length > 0: Pill { text: "−0.1 S"; hint: "Show the lyrics 0.1 s earlier"; clicked => { Words.shift(-0.1); } }
+        if Words.offset != 0: Mono { text: (Words.offset > 0 ? "+" : "") + round(Words.offset * 10) / 10 + " s"; font-size: 9px; }
+        if Words.lines.length > 0: Pill { text: "+0.1 S"; hint: "Show the lyrics 0.1 s later"; clicked => { Words.shift(0.1); } }
+        if Player.has-track: Pill { text: "IMPORT"; hint: "Load the lyrics from a file"; clicked => { Words.import(); } }
+        if Player.has-track: Pill { text: "REFRESH"; hint: "Look for the lyrics again"; clicked => { Words.refresh(); } }
+        Pill { text: "POP OUT"; hint: "Show the lyrics in a separate window"; active: Player.lyrics-open; clicked => { Player.toggle-lyrics-window(); } }
+        IconButton {
+            width: 22px; height: 22px; border-radius: 11px; icon-size: 12px;
+            icon: @image-url("icons/shelf-down.svg");
+            label: "Close the lyrics";
+            clicked => { Words.open = false; }
+        }
+    }
+    LyricsView { x: 18px; y: 45px; width: parent.width - 36px; height: 110px; font-size: 14px; line-height: 34px; current-size: 17px; }
+}
+
+export component PipelineShelf inherits Rectangle {
+    height: 59px;
+    width: chain.preferred-width;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.overlay;
+    clip: true;
+    TouchArea { }
+    chain := HorizontalLayout {
+        padding-left: 17px;
+        padding-right: 17px;
+        padding-top: 11px;
+        padding-bottom: 10px;
+        for stage[index] in Status.pipeline: HorizontalLayout {
+            if index > 0: Rectangle {
+                width: 24px;
+                Image { width: 16px; height: 16px; source: @image-url("icons/arrow.svg"); colorize: Theme.tint.with-alpha(0.2); }
+            }
+            Rectangle {
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.tint.with-alpha(0.03);
+                HorizontalLayout {
+                    padding-left: 13px;
+                    padding-right: 13px;
+                    spacing: 8px;
+                    Image {
+                        y: 10px;
+                        width: 18px;
+                        height: 18px;
+                        source: index == 0 ? @image-url("icons/note.svg") : index == 1 ? @image-url("icons/decoder.svg") : index == 2 ? @image-url("icons/shuffle.svg")
+                            : index == 3 ? @image-url("icons/levels.svg") : @image-url("icons/speaker.svg");
+                        colorize: Theme.tint.with-alpha(0.45);
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        Mono { text: stage.name; font-size: 9px; letter-spacing: 0.45px; color: Theme.tint.with-alpha(0.35); }
+                        Mono { text: stage.value; font-size: 11px; color: Theme.tint.with-alpha(0.85); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component EqualizerPreview inherits Rectangle {
+    width: 432px;
+    height: 215px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.tint.with-alpha(0.1);
+    background: Theme.overlay;
+    TouchArea { scroll-event => { accept } }
+    Rectangle { x: 1px; y: 51px; width: parent.width - 2px; height: 1px; background: Theme.border; }
+    Mono { x: 14px; y: 17px; text: "EQ PREVIEW"; letter-spacing: 0.75px; color: Theme.tint.with-alpha(0.52); }
+    Toggle { x: 130px; y: 16px; label: "Equalizer"; on: Sound.enabled; clicked => { Sound.toggle(); } }
+    preset := Choice {
+        x: 178px; y: 11px; width: 110px;
+        text: Sound.preset == "" ? "Custom" : Sound.preset;
+        hint: "Choose a preset";
+        clicked => { Menus.open(MenuKind.presets, 0, { x: preset.absolute-position.x, y: preset.absolute-position.y + 34px }, false); }
+    }
+    Rectangle {
+        x: 296px; y: 15px; width: 94px; height: 21px;
+        border-radius: 4px; border-width: 1px; border-color: Theme.accent;
+        background: full.has-hover ? Theme.accent.with-alpha(0.12) : transparent;
+        accessible-role: button;
+        accessible-label: "Open the equalizer";
+        accessible-action-default => { full.clicked(); }
+        Mono { text: "OPEN FULL EQ"; font-size: 10px; color: Theme.accent; horizontal-alignment: center; }
+        full := HintArea { clicked => { Sound.preview = false; Shelf.page = Page.equalizer; } }
+    }
+    IconButton { x: 398px; y: 14px; width: 22px; height: 22px; icon-size: 11px; icon: @image-url("icons/close.svg"); label: "Close"; clicked => { Sound.preview = false; } }
+    Rectangle {
+        x: 1px; y: 52px; width: parent.width - 2px; height: 118px;
+        background: Theme.light ? white : black;
+        Rectangle { y: parent.height / 2; height: 1px; background: Theme.tint.with-alpha(0.1); }
+        Image {
+            width: 100%; height: 100%;
+            source: Sound.curve;
+            image-fit: fill;
+            colorize: Sound.enabled ? Theme.accent : Theme.tertiary;
+            init => { Sound.curve-size(self.width, self.height); }
+        }
+    }
+    Label { x: 14px; y: 180px; width: parent.width - 80px; height: 20px; text: Sound.preset == "" ? "Custom" : Sound.preset; }
+    Rectangle {
+        x: parent.width - 48px; y: 181px; width: 34px; height: 19px;
+        border-radius: 4px;
+        background: Theme.panel;
+        Mono { text: Sound.enabled ? "ON" : "OFF"; font-size: 10px; color: Sound.enabled ? Theme.accent : Theme.tertiary; horizontal-alignment: center; }
+    }
+}

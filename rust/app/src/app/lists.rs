@@ -9,7 +9,7 @@ use astra_core::tags::{self, Changes};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{on_ui, App};
-use crate::shelf::{self, clock, List};
+use crate::shelf::{self, List};
 use crate::{DetailKind, Dialog, DialogKind, Fact, Info, Rule, Shelf, Tab};
 
 const FIELDS: [(&str, Field); 13] = [
@@ -53,6 +53,7 @@ pub(super) enum Task {
     /// Of a playlist to be, without a number.
     EditRules(Option<u64>),
     EditTags(Vec<String>, Option<PathBuf>),
+    SavePreset,
 }
 
 fn text_model(texts: impl IntoIterator<Item = impl Into<SharedString>>) -> ModelRc<SharedString> {
@@ -224,6 +225,7 @@ impl App {
         self.collection_changed.set(true);
         self.tracks.refresh(tracks);
         self.show_marks();
+        self.show_pinned();
         if self.opened_list.get() == Some(List::Favorites) {
             self.refresh_library();
         }
@@ -258,6 +260,7 @@ impl App {
         self.collection_changed.set(true);
         self.save_collection();
         self.show_playlist_names();
+        self.show_pinned();
         if self.window.global::<Shelf>().get_tab() == Tab::Playlists {
             self.refresh_library();
         }
@@ -454,6 +457,7 @@ impl App {
                 self.open_list(List::Own(id));
             }
             Task::EditTags(paths, cover) => self.write_tags(paths, cover),
+            Task::SavePreset => self.save_preset(&name),
         }
     }
 
@@ -593,36 +597,36 @@ impl App {
         let library = self.library.borrow().clone();
         let current = self.queue.borrow().current();
         let track = current.and_then(|id| library.tracks().get(id as usize));
-        let mut facts = Vec::new();
+        let (mut facts, mut technical) = (Vec::new(), Vec::new());
+        let push = |list: &mut Vec<Fact>, name: &str, value: Option<String>| {
+            if let Some(value) = value.filter(|value| !value.is_empty()) {
+                list.push(Fact { name: name.into(), value: value.into() });
+            }
+        };
         if let Some(track) = track {
-            let mut fact = |name: &str, value: Option<String>| {
-                if let Some(value) = value.filter(|value| !value.is_empty()) {
-                    facts.push(Fact { name: name.into(), value: value.into() });
-                }
-            };
             let of = |number: Option<u32>, total: Option<u32>| {
                 number.map(|n| total.map_or(n.to_string(), |total| format!("{n} of {total}")))
             };
-            fact("Artist", Some(track.artist.clone()));
-            fact("Album", Some(track.album.clone()));
-            fact("Album artist", track.album_artist.clone());
-            fact("Genre", track.genre.clone());
-            fact("Year", track.year.map(|y| y.to_string()));
-            fact("Track", of(track.track_number, track.track_total));
-            fact("Disc", of(track.disc_number, track.disc_total));
-            fact("Length", Some(clock(track.duration)));
-            fact("Codec", Some(track.format.to_uppercase()));
-            fact("Sample rate", track.sample_rate.map(|r| format!("{} kHz", f64::from(r) / 1000.0)));
-            fact("Bit depth", track.bit_depth.map(|b| format!("{b}-bit")));
-            fact("Bitrate", track.bitrate.map(|b| format!("{} kbps", b / 1000)));
-            fact("Channels", track.channels.map(|c| c.to_string()));
+            push(&mut facts, "Album", Some(track.album.clone()));
+            push(&mut facts, "Album artist", track.album_artist.clone().filter(|name| *name != track.artist));
+            push(&mut facts, "Year", track.year.map(|y| y.to_string()));
+            push(&mut facts, "Genre", track.genre.clone());
+            push(&mut facts, "Track", of(track.track_number, track.track_total));
+            push(&mut facts, "Disc", of(track.disc_number, track.disc_total));
             let collection = self.collection.borrow();
             let loudness = collection.loudness.get(&track.path);
-            fact("Loudness", loudness.map(|l| format!("{:.1} LUFS", l.lufs)));
-            fact("Plays", collection.plays.get(&track.path).map(|p| p.count.to_string()));
-            fact("File", Some(track.path.clone()));
+            push(&mut facts, "Loudness", loudness.map(|l| format!("{:.1} LUFS", l.lufs)));
+            push(&mut facts, "Plays", collection.plays.get(&track.path).map(|p| p.count.to_string()));
+            push(&mut technical, "CODEC", Some(track.format.to_uppercase()));
+            push(&mut technical, "BIT DEPTH", track.bit_depth.map(|b| format!("{b}-bit")));
+            push(&mut technical, "SAMPLE RATE", track.sample_rate.map(|r| format!("{} kHz", f64::from(r) / 1000.0)));
+            push(&mut technical, "BITRATE", track.bitrate.map(|b| format!("{}kbps", b / 1000)));
+            push(&mut technical, "CHANNELS", track.channels.map(|c| super::chrome::layout_name(c.into())));
         }
-        self.window.global::<Info>().set_facts(ModelRc::new(VecModel::from(facts)));
+        let info = self.window.global::<Info>();
+        info.set_facts(ModelRc::new(VecModel::from(facts)));
+        info.set_technical(ModelRc::new(VecModel::from(technical)));
+        info.set_path(track.map(|t| t.path.as_str().into()).unwrap_or_default());
     }
 
     // --- Moving around ---------------------------------------------------------------------

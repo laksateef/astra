@@ -6,7 +6,7 @@ use slint::{Color, ComponentHandle, ModelRc, VecModel};
 
 use super::App;
 use crate::art::SMALL;
-use crate::{Preferences, Swatch, Theme};
+use crate::{Fact, Preferences, Swatch, Theme};
 
 struct Look {
     name: &'static str,
@@ -19,19 +19,29 @@ struct Look {
 }
 
 const WHITE: u32 = 0xffffff;
+/// What each theme is, under its name.
+const ABOUT: [&str; 7] = [
+    "Current Astra look",
+    "Neutral slate surfaces",
+    "High-clarity neutral dark",
+    "Deep blue-black contrast",
+    "Low-glare warm dark",
+    "Default theme with red accent",
+    "Bright daylight surfaces",
+];
 const LOOKS: [Look; 7] = [
     Look {
         name: "Default",
         light: false,
         surfaces: [0x000000, 0x0a0a0a, 0x050505],
-        inks: [(WHITE, 0.95), (WHITE, 0.6), (WHITE, 0.44), (WHITE, 0.1)],
+        inks: [(WHITE, 0.95), (WHITE, 0.6), (WHITE, 0.4), (WHITE, 0.08)],
         accent: 0x38bdf8,
     },
     Look {
         name: "Graphite",
         light: false,
         surfaces: [0x07080b, 0x141923, 0x0d1016],
-        inks: [(WHITE, 0.95), (0xdbe2ef, 0.72), (0xbecadf, 0.5), (WHITE, 0.11)],
+        inks: [(WHITE, 0.95), (0xdbe2ef, 0.72), (0xbecadf, 0.46), (WHITE, 0.11)],
         accent: 0x4fc3f7,
     },
     Look {
@@ -52,21 +62,21 @@ const LOOKS: [Look; 7] = [
         name: "Studio",
         light: false,
         surfaces: [0x0a0908, 0x1b1714, 0x12100e],
-        inks: [(0xfff7f0, 0.95), (0xf2d6bc, 0.67), (0xdeb696, 0.5), (0xffe8d6, 0.12)],
+        inks: [(0xfff7f0, 0.95), (0xf2d6bc, 0.67), (0xdeb696, 0.44), (0xffe8d6, 0.12)],
         accent: 0xff9f5b,
     },
     Look {
         name: "Crimson",
         light: false,
         surfaces: [0x000000, 0x0a0a0a, 0x050505],
-        inks: [(WHITE, 0.95), (WHITE, 0.6), (WHITE, 0.44), (WHITE, 0.1)],
+        inks: [(WHITE, 0.95), (WHITE, 0.6), (WHITE, 0.4), (WHITE, 0.08)],
         accent: 0xef4444,
     },
     Look {
         name: "Light",
         light: true,
         surfaces: [0xf6f7f9, 0xeceef2, 0xe2e5ea],
-        inks: [(0x000000, 0.92), (0x000000, 0.62), (0x000000, 0.5), (0x000000, 0.1)],
+        inks: [(0x000000, 0.92), (0x000000, 0.6), (0x000000, 0.42), (0x000000, 0.1)],
         accent: 0x0369a1,
     },
 ];
@@ -119,7 +129,7 @@ impl App {
         LOOKS.iter().position(|look| look.name == self.settings.borrow().theme).unwrap_or(0)
     }
 
-    pub(super) fn show_look(&self) {
+    pub(super) fn show_look(self: &Rc<Self>) {
         let theme = self.theme();
         let look = &LOOKS[theme];
         let settings = self.settings.borrow();
@@ -154,6 +164,10 @@ impl App {
             .map(|(name, rgb)| Swatch { name: name.into(), tint: color(rgb.unwrap_or(look.accent)), active: rgb == chosen })
             .collect();
         preferences.set_accents(ModelRc::new(VecModel::from(swatches)));
+        preferences.set_accent(format!("#{:06x}", chosen.unwrap_or(look.accent)).into());
+        drop(settings);
+        self.show_hero();
+        self.show_backdrops();
     }
 
     fn cover_accent(&self, light: bool) -> Option<Color> {
@@ -169,8 +183,9 @@ impl App {
 
     pub(super) fn connect_look(self: &Rc<Self>) {
         let preferences = self.window.global::<Preferences>();
-        let names: Vec<slint::SharedString> = LOOKS.iter().map(|look| look.name.into()).collect();
-        preferences.set_themes(ModelRc::new(VecModel::from(names)));
+        let themes: Vec<Fact> =
+            LOOKS.iter().zip(ABOUT).map(|(look, about)| Fact { name: look.name.into(), value: about.into() }).collect();
+        preferences.set_themes(ModelRc::new(VecModel::from(themes)));
         let weak = Rc::downgrade(self);
         let change = move |change: &dyn Fn(&mut crate::settings::Settings)| {
             if let Some(app) = weak.upgrade() {
@@ -187,6 +202,17 @@ impl App {
                 s.accent = (index as usize).checked_sub(1).map(|index| format!("#{:06x}", ACCENTS[index].1));
                 s.accent_from_cover = false;
             });
+        });
+        let on = change.clone();
+        preferences.on_set_accent(move |text| {
+            let text = text.trim().to_lowercase();
+            // Anything else than #rrggbb leaves the color as it is.
+            if text.len() == 7 && parse(&text).is_some() {
+                on(&|s| {
+                    s.accent = Some(text.clone());
+                    s.accent_from_cover = false;
+                });
+            }
         });
         preferences.on_toggle_accent_from_cover(move || change(&|s| s.accent_from_cover = !s.accent_from_cover));
     }

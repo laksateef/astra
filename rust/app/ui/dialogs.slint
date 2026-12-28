@@ -1,6 +1,6 @@
 import { ScrollView, ComboBox } from "std-widgets.slint";
-import { Theme, Label, Mono, IconButton, Button, Field, Cover } from "widgets.slint";
-import { Dialog, DialogKind, Finder } from "state.slint";
+import { Theme, HintArea, Label, Mono, IconButton, Button, Field, Cover } from "widgets.slint";
+import { Dialog, DialogKind, Finder, Shelf } from "state.slint";
 
 component TagField inherits HorizontalLayout {
     in property <string> name;
@@ -85,6 +85,24 @@ component RulesForm inherits VerticalLayout {
     }
 }
 
+component Kind inherits Rectangle {
+    in property <string> name;
+    in property <string> about;
+    callback clicked;
+    horizontal-stretch: 1;
+    height: 116px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.tint.with-alpha(touch.has-hover ? 0.24 : 0.12);
+    background: Theme.tint.with-alpha(touch.has-hover ? 0.07 : 0.035);
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    Label { x: 19px; y: 37px; height: 22px; text: root.name; font-size: 17px; font-weight: 600; }
+    Label { x: 19px; y: 64px; height: 17px; text: root.about; color: Theme.tint.with-alpha(0.54); }
+    touch := HintArea { clicked => { root.clicked(); } }
+}
+
 export component DialogLayer inherits Rectangle {
     background: #000000a0;
     // Keeps clicks from the page below.
@@ -98,16 +116,21 @@ export component DialogLayer inherits Rectangle {
     }
     init => { keys.focus(); }
     Rectangle {
-        width: Dialog.kind == DialogKind.rules ? 640px : 460px;
+        width: Dialog.kind == DialogKind.rules ? 640px : Dialog.kind == DialogKind.playlist ? 620px : 460px;
         height: content.preferred-height;
         border-radius: 14px;
         border-width: 1px;
         border-color: Theme.border;
-        background: Theme.panel;
+        background: Theme.overlay;
         content := VerticalLayout {
-            padding: 22px;
+            padding: 20px;
             spacing: 14px;
-            Label { text: Dialog.title; font-size: 17px; font-weight: 600; }
+            Label { text: Dialog.kind == DialogKind.playlist ? "Create Playlist" : Dialog.title; font-size: 16px; font-weight: 600; }
+            if Dialog.kind == DialogKind.playlist: HorizontalLayout {
+                spacing: 12px;
+                Kind { name: "Normal Playlist"; about: "Fixed track list"; clicked => { Dialog.kind = DialogKind.none; Shelf.new-playlist(false); } }
+                Kind { name: "Dynamic Playlist"; about: "Rule-based track list"; clicked => { Dialog.kind = DialogKind.none; Shelf.new-playlist(true); } }
+            }
             if Dialog.message != "": Label { text: Dialog.message; color: Theme.secondary; wrap: word-wrap; overflow: clip; }
             if Dialog.kind == DialogKind.name || Dialog.kind == DialogKind.rules: Field {
                 placeholder: "Name";
@@ -119,28 +142,29 @@ export component DialogLayer inherits Rectangle {
             if Dialog.kind == DialogKind.rules: RulesForm { }
             HorizontalLayout {
                 spacing: 10px;
-                alignment: end;
+                if Dialog.kind == DialogKind.playlist: Button { text: "Import"; hint: "Add a playlist from a file"; clicked => { Dialog.kind = DialogKind.none; Shelf.import-playlist(); } }
+                Rectangle { horizontal-stretch: 1; }
                 Button { text: "Cancel"; hint: "Close without changing anything"; clicked => { Dialog.kind = DialogKind.none; } }
-                Button { text: Dialog.action; hint: Dialog.action + " (Enter)"; active: true; clicked => { Dialog.accept(); } }
+                if Dialog.kind != DialogKind.playlist: Button { text: Dialog.action; hint: Dialog.action + " (Enter)"; active: true; clicked => { Dialog.accept(); } }
             }
         }
     }
 }
 
 export component FinderLayer inherits Rectangle {
-    background: #00000080;
+    background: #00000099;
     TouchArea {
         clicked => { Finder.open = false; }
         scroll-event => { accept }
     }
     Rectangle {
-        y: clamp((root.height - self.height) / 2, 8px, 70px);
-        width: 600px;
+        y: clamp((root.height - self.height) / 2, 8px, 72px);
+        width: min(780px, root.width - 40px);
         height: content.preferred-height;
         border-radius: 14px;
         border-width: 1px;
-        border-color: Theme.border;
-        background: Theme.panel;
+        border-color: Theme.tint.with-alpha(0.16);
+        background: Theme.overlay;
         // Over the area that closes on a click.
         TouchArea { }
         FocusScope {
@@ -153,7 +177,7 @@ export component FinderLayer inherits Rectangle {
             }
             content := VerticalLayout {
                 padding: 14px;
-                spacing: 2px;
+                spacing: 4px;
                 query := Field {
                     height: 42px;
                     placeholder: "Find a track, an album, an artist, a playlist…";
@@ -162,15 +186,15 @@ export component FinderLayer inherits Rectangle {
                 }
                 if query.text != "" && Finder.results.length == 0: Label { height: 40px; text: "Nothing found"; color: Theme.tertiary; horizontal-alignment: center; }
                 for found[index] in Finder.results: Rectangle {
-                    height: 42px;
-                    border-radius: 8px;
+                    height: 50px;
+                    border-radius: 9px;
                     background: Finder.selected == index ? Theme.accent.with-alpha(0.16) : touch.has-hover ? Theme.tint.with-alpha(0.05) : transparent;
                     touch := TouchArea { mouse-cursor: pointer; clicked => { Finder.choose(index); } }
                     HorizontalLayout {
                         padding-left: 8px;
                         padding-right: 12px;
                         spacing: 12px;
-                        Cover { y: 4px; width: 34px; height: 34px; art: found.art; }
+                        Cover { y: 7px; width: 36px; height: 36px; art: found.art; }
                         VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;

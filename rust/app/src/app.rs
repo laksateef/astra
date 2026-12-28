@@ -11,6 +11,7 @@ macro_rules! on {
     }};
 }
 
+mod chrome;
 mod finder;
 mod lists;
 mod look;
@@ -28,7 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use astra_core::collection::{Collection, Condition};
-use astra_core::engine::{self, Command, Engine};
+use astra_core::engine::{self, Command, Engine, Gain};
 use astra_core::library::{self, Library};
 use astra_core::lyrics::{self, Lyrics};
 use astra_core::{heap, source, usage};
@@ -42,7 +43,7 @@ use crate::queue::{Queue, Repeat};
 use crate::settings::{Normalization, Settings};
 use crate::shelf::{self, clock, GroupList, List, TrackList};
 use crate::{
-    BranchKind, DetailKind, Frame, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
+    Band, BranchKind, DetailKind, Frame, LyricsWindow, MainWindow, MiniWindow, Player, Preferences, Shelf, Sort, Status,
     Tab, Words,
 };
 
@@ -89,11 +90,21 @@ pub struct App {
     tracks: Rc<TrackList>,
     groups: Rc<GroupList>,
     queue_list: Rc<TrackList>,
+    bands: Rc<VecModel<Band>>,
+    /// The band being adjusted.
+    band: Cell<usize>,
+    curve_size: Cell<(f32, f32)>,
     found: RefCell<Vec<finder::Choice>>,
     search: RefCell<String>,
     /// Folders opened by the listener, and first ones closed.
     folders_toggled: RefCell<HashSet<String>>,
-    columns: Cell<usize>,
+    /// Width of the library page, which sets the columns and the picture behind a name.
+    page_width: Cell<f32>,
+    /// Cover behind the name of the opened group.
+    hero_art: RefCell<Option<String>>,
+    /// Sizes of the full screen and of the mini player, for their blurred covers.
+    stage_size: Cell<(f32, f32)>,
+    mini_size: Cell<(f32, f32)>,
     levels: RefCell<Vec<f32>>,
     waveform_size: Cell<(f32, f32)>,
     /// Before the full screen, on Windows.
@@ -122,28 +133,46 @@ pub fn on_ui(action: impl FnOnce(&Rc<App>) + Send + 'static) {
     .ok();
 }
 
-fn quality(track: &library::Track) -> String {
-    let rate = track.sample_rate.map(|r| format!(" · {} kHz", f64::from(r) / 1000.0)).unwrap_or_default();
-    let depth = track.bit_depth.map(|b| format!(" · {b}-bit")).unwrap_or_default();
-    format!("{}{rate}{depth}", track.format.to_uppercase())
-}
-
-/// Bars as wide as Astra's, in white: the interface colors them.
-fn draw_waveform(levels: &[f32], width: u32, height: u32, scale: f32) -> Image {
-    let (bar, step) = ((3.0 * scale).round().max(1.0) as u32, (5.0 * scale).round().max(2.0) as u32);
-    let bars = (width / step).max(1) as usize;
+/// The shape of the track as Astra draws it: rounded bars on a grid of ten pixels, fading at both
+/// ends. In white: the interface colors it.
+fn draw_waveform(levels: &[f32], width: f32, height: f32, scale: f32) -> Image {
+    let (across, down) = ((width * scale).round() as u32, (height * scale).round() as u32);
+    if levels.is_empty() || across == 0 || down == 0 {
+        return Image::default();
+    }
+    let bars = ((width / 10.0) as usize).max(8);
+    let slot = width / bars as f32;
+    let gap = (slot * 0.55).max(2.0);
+    let bar = (slot - gap).max(2.5);
+    let radius = (bar / 2.0).min(2.5);
+    let most = (height / 2.0 - 2.0).max(1.5);
     let peak = levels.iter().copied().fold(1e-4, f32::max);
-    let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
-    let row = width as usize;
+    let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(across, down);
     let data = pixels.make_mut_slice();
     for index in 0..bars {
-        let range = index * levels.len() / bars..((index + 1) * levels.len() / bars).max(index * levels.len() / bars + 1);
+        let first = index * levels.len() / bars;
+        let range = first..((index + 1) * levels.len() / bars).max(first + 1);
         let level = levels.get(range).unwrap_or(&[]).iter().copied().fold(0.0, f32::max) / peak;
-        let tall = ((level * height as f32) as u32).clamp(bar.min(height), height);
-        let (left, top) = (index as u32 * step, (height - tall) / 2);
-        for y in top..top + tall {
-            for x in left..(left + bar).min(width) {
-                data[y as usize * row + x as usize] = Rgba8Pixel { r: 255, g: 255, b: 255, a: 255 };
+        let half = (level * most).clamp(1.5, most);
+        let left = index as f32 * slot + (slot - bar) / 2.0;
+        let corner = radius.min(half);
+        let (top, bottom) = (height / 2.0 - half, height / 2.0 + half);
+        for y in (top * scale) as u32..((bottom * scale).ceil() as u32).min(down) {
+            for x in (left * scale) as u32..(((left + bar) * scale).ceil() as u32).min(across) {
+                let (px, py) = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+                // How far past the shape with rounded corners, to smooth its edge.
+                let dx = (left + corner - px).max(px - (left + bar - corner));
+                let dy = (top + corner - py).max(py - (bottom - corner));
+                let past = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - corner;
+                let cover = (0.5 - past * scale).clamp(0.0, 1.0);
+                let fade = (px / (width * 0.04)).min((width - px) / (width * 0.04)).clamp(0.0, 1.0);
+                let white = (255.0 * cover * fade) as u8;
+                if white > 0 {
+                    let pixel = &mut data[(y * across + x) as usize];
+                    if white > pixel.a {
+                        *pixel = Rgba8Pixel { r: white, g: white, b: white, a: white };
+                    }
+                }
             }
         }
     }
@@ -183,6 +212,9 @@ impl App {
             groups: GroupList::new(covers.clone(), library.clone()),
             queue_list: TrackList::new(covers.clone(), library.clone(), collection.clone()),
             collection,
+            bands: Rc::default(),
+            band: Cell::new(0),
+            curve_size: Cell::default(),
             found: RefCell::default(),
             window,
             mini: RefCell::default(),
@@ -196,7 +228,10 @@ impl App {
             covers,
             search: RefCell::default(),
             folders_toggled: RefCell::default(),
-            columns: Cell::new(1),
+            page_width: Cell::new(1.0),
+            hero_art: RefCell::default(),
+            stage_size: Cell::default(),
+            mini_size: Cell::default(),
             levels: RefCell::default(),
             waveform_size: Cell::default(),
             was_maximized: Cell::default(),
@@ -246,9 +281,15 @@ impl App {
         on!(self, shelf, on_play_next, |app, index| app.enqueue(app.tracks.concerned_tracks(index as usize), true));
         on!(self, shelf, on_enqueue, |app, index| app.enqueue(app.tracks.concerned_tracks(index as usize), false));
         on!(self, shelf, on_sort_groups, |app, sort| {
-            app.window.global::<Shelf>().set_group_sort(sort);
+            let shelf = app.window.global::<Shelf>();
+            // The same order again turns it around.
+            let turned = shelf.get_group_sort() == sort && !shelf.get_group_descending();
+            shelf.set_group_descending(turned);
+            shelf.set_group_sort(sort);
             app.refresh_library();
         });
+        on!(self, shelf, on_open_pinned, |app, index| app.open_pinned(index as usize));
+        on!(self, shelf, on_open_album_with, |app, track| app.open_group_with(Tab::Albums, track as u32));
         on!(self, shelf, on_toggle_column, |app, column| app.toggle_column(column));
         on!(self, shelf, on_queue_move, |app, from, to| app.move_in_queue(from as usize, to.max(0) as usize));
         on!(self, shelf, on_queue_play, |app, index| app.play_at(index as usize, 0.0, true));
@@ -268,11 +309,7 @@ impl App {
         }));
         on!(self, preferences, on_set_loudness_target, |app, target| app.change_gain(|s| s.loudness_target = target));
         on!(self, preferences, on_toggle_limiter, |app| {
-            {
-                let limiter = &mut app.settings.borrow_mut().limiter;
-                *limiter = !*limiter;
-            }
-            app.apply_sound();
+            app.change_sound(|s| s.limiter = !s.limiter);
             app.show_preferences();
         });
         on!(self, preferences, on_toggle_fade, |app| {
@@ -296,6 +333,13 @@ impl App {
             slint::CloseRequestResponse::HideWindow
         });
         self.connect_player(self.window.global::<Player>());
+        let player = self.window.global::<Player>();
+        on!(self, player, on_backdrop_size, |app, width, height| {
+            app.stage_size.set((width, height));
+            app.show_backdrops();
+        });
+        let status = self.window.global::<Status>();
+        on!(self, status, on_open_pipeline, |app| app.show_pipeline());
         self.connect_lists();
         self.connect_look();
         self.connect_stats();
@@ -400,18 +444,20 @@ impl App {
         let sorted = shelf.get_detail_sorted();
         shelf.set_detail_open(false);
         shelf.set_selected(0);
+        self.show_plain_columns();
+        self.show_pinned();
         if tab == Tab::Tracks {
             let ids = {
                 let collection = self.collection.borrow();
                 shelf::sorted_tracks(&library, &collection, &search, shelf.get_sort(), shelf.get_descending())
             };
-            shelf.set_summary(shelf::summary(&library, &ids).into());
+            shelf.set_summary(format!("{} track{}", ids.len(), if ids.len() == 1 { "" } else { "s" }).into());
             shelf.set_empty(ids.is_empty());
             self.groups.show(&library, Vec::new(), 1);
             self.tracks.show(&library, ids);
             return;
         }
-        let groups = if tab == Tab::Playlists {
+        let mut groups = if tab == Tab::Playlists {
             shelf::playlists(&library, &self.collection.borrow(), &search)
         } else if tab == Tab::Folders {
             let toggled = self.folders_toggled.borrow();
@@ -421,16 +467,23 @@ impl App {
         } else {
             shelf::groups(&library, tab, &search, shelf.get_group_sort())
         };
+        if tab == Tab::Playlists {
+            let held: usize = groups.iter().map(|group| group.tracks.len()).sum();
+            let many = |number: usize, name: &str| format!("{number} {name}{}", if number == 1 { "" } else { "s" });
+            shelf.set_playlists_about(format!("{} · {}", many(groups.len(), "collection"), many(held, "track")).into());
+        } else if tab != Tab::Folders && shelf.get_group_descending() {
+            groups.reverse();
+        }
         if tab == Tab::Folders {
             let roots = groups.iter().filter(|group| group.branch.as_ref().is_some_and(|branch| branch.depth == 0));
             let tracks: Vec<u32> = roots.flat_map(|group| group.tracks.iter().copied()).collect();
-            shelf.set_summary(shelf::summary(&library, &tracks).into());
+            shelf.set_summary(format!("{} track{}", tracks.len(), if tracks.len() == 1 { "" } else { "s" }).into());
         } else {
             self.show_group_summary(groups.len());
         }
         shelf.set_empty(groups.is_empty());
         self.tracks.show(&library, Vec::new());
-        let columns = if matches!(tab, Tab::Albums | Tab::Playlists) { self.columns.get() } else { 1 };
+        let columns = self.columns_for(tab);
         shelf.set_columns(columns as i32);
         let again = opened.and_then(|opened| match self.opened_list.get() {
             Some(list) => groups.iter().position(|group| group.list.is_some_and(|(found, _)| found == list)),
@@ -442,6 +495,18 @@ impl App {
             if sorted {
                 self.sort_detail();
             }
+        }
+    }
+
+    /// How many cards of a tab go side by side.
+    fn columns_for(&self, tab: Tab) -> usize {
+        let width = self.page_width.get();
+        let fit = |margin: f32, pitch: f32| (((width - margin) / pitch) as usize).max(1);
+        match tab {
+            Tab::Albums => fit(19.0, 172.0).max(2),
+            Tab::Genres | Tab::Years => fit(26.0, 239.0),
+            Tab::Playlists => fit(44.0, 292.0),
+            _ => 1,
         }
     }
 
@@ -524,14 +589,13 @@ impl App {
         self.refresh_library();
     }
 
-    fn set_width(&self, width: f32) {
-        let columns = ((width - 18.0) / 200.0).max(2.0) as usize;
-        self.columns.set(columns);
+    fn set_width(self: &Rc<Self>, width: f32) {
+        self.page_width.set(width);
         let shelf = self.window.global::<Shelf>();
-        if matches!(shelf.get_tab(), Tab::Albums | Tab::Playlists) {
-            shelf.set_columns(columns as i32);
-            self.groups.set_columns(columns);
-        }
+        let columns = self.columns_for(shelf.get_tab());
+        shelf.set_columns(columns as i32);
+        self.groups.set_columns(columns);
+        self.show_hero();
     }
 
     fn open_group(self: &Rc<Self>, index: usize) {
@@ -559,6 +623,8 @@ impl App {
         shelf.set_detail_kind(self.detail_kind());
         shelf.set_summary(shelf::summary(&library, &group.tracks).into());
         shelf.set_empty(group.tracks.is_empty());
+        self.show_detail_words(&group);
+        self.show_pinned();
         self.tracks.show(&library, group.tracks);
     }
 
@@ -592,6 +658,7 @@ impl App {
         shelf.set_selected(0);
         shelf.set_empty(false);
         self.opened_list.set(None);
+        self.show_plain_columns();
         self.show_group_summary(self.groups.groups.borrow().len());
         self.tracks.show(&self.library.borrow().clone(), Vec::new());
     }
@@ -668,6 +735,7 @@ impl App {
         self.show_queue();
         self.show_names();
         self.show_marks();
+        self.show_pinned();
     }
 
     // --- Queue -----------------------------------------------------------------------------
@@ -815,10 +883,10 @@ impl App {
         self.playback.loaded.set(true);
         self.set_playing(play);
         self.notice("");
-        let gain_db = self.gain_of(self.queue.borrow().current());
+        let gain = self.gain_of(self.queue.borrow().current());
         self.send(move |engine| {
             let started = engine
-                .call(Command::Load { path, gain_db })
+                .call(Command::Load { path, gain })
                 .and_then(|_| if seconds > 0.0 { engine.call(Command::Seek(seconds)) } else { Ok(Value::Null) })
                 .and_then(|_| engine.call(if play { Command::Play } else { Command::Snapshot }));
             on_ui(move |app| {
@@ -852,7 +920,7 @@ impl App {
         let queue = self.queue.borrow();
         let next = queue.following(false).map(|at| queue.tracks[at]);
         let path = next.map(|id| self.library.borrow().tracks()[id as usize].path.clone());
-        let gain_db = self.gain_of(next);
+        let gain = self.gain_of(next);
         if let Some(path) = path.clone().filter(|_| self.needs_measure(next)) {
             std::thread::spawn(move || {
                 let Ok(analysis) = source::analyze(&path) else { return };
@@ -869,37 +937,44 @@ impl App {
             }
             if let Some(path) = path {
                 // If it cannot be read, the error is shown when its turn comes.
-                engine.call(Command::Preload { path, gain_db }).ok();
+                engine.call(Command::Preload { path, gain }).ok();
             }
         });
     }
 
     // --- Loudness --------------------------------------------------------------------------
 
-    /// What evens out the loudness of a track, in decibels, with where it comes from.
-    fn gain_and_origin(&self, id: Option<u32>) -> (f32, &'static str) {
+    /// What evens out the loudness of a track, with where it comes from.
+    fn gain_and_origin(&self, id: Option<u32>) -> (Gain, &'static str) {
+        let same = |gain| Gain { stereo: gain, around: gain };
         let settings = self.settings.borrow();
         let library = self.library.borrow();
-        let Some(track) = id.and_then(|id| library.tracks().get(id as usize)) else { return (0.0, "") };
+        let Some(track) = id.and_then(|id| library.tracks().get(id as usize)) else { return (Gain::default(), "") };
         let tagged = match settings.normalization {
-            Normalization::Off => return (0.0, ""),
+            Normalization::Off => return (Gain::default(), ""),
             Normalization::Track => track.replaygain_track_gain_db,
             Normalization::Album => track.replaygain_album_gain_db.or(track.replaygain_track_gain_db),
         };
         // ReplayGain aims at -18 LUFS. The limits are those of Astra.
         if let Some(gain) = tagged {
-            return ((gain as f32 + settings.loudness_target + 18.0).clamp(-18.0, 6.0), "ReplayGain");
+            return (same((gain as f32 + settings.loudness_target + 18.0).clamp(-18.0, 6.0)), "ReplayGain");
         }
+        let needed = |lufs: f32, peak: f32| {
+            let room = 20.0 * (0.98 / peak.max(1e-3)).log10();
+            (settings.loudness_target - lufs).clamp(-18.0, 6.0).min(room.max(-18.0))
+        };
         match self.collection.borrow().loudness.get(&track.path) {
+            // Measured when more than two channels were always folded down.
+            Some(found) if found.around.is_none() && (3..=8).contains(&track.channels.unwrap_or(2)) => (Gain::default(), ""),
             Some(found) => {
-                let room = 20.0 * (0.98 / found.peak.max(1e-3)).log10();
-                ((settings.loudness_target - found.lufs).clamp(-18.0, 6.0).min(room.max(-18.0)), "measured")
+                let stereo = needed(found.lufs, found.peak);
+                (Gain { stereo, around: found.around.map_or(stereo, |(lufs, peak)| needed(lufs, peak)) }, "measured")
             }
-            None => (0.0, ""),
+            None => (Gain::default(), ""),
         }
     }
 
-    fn gain_of(&self, id: Option<u32>) -> f32 {
+    fn gain_of(&self, id: Option<u32>) -> Gain {
         self.gain_and_origin(id).0
     }
 
@@ -909,16 +984,19 @@ impl App {
 
     fn measured(&self, path: &str, analysis: &source::Analysis) {
         // Silence is noted too, not to be measured again each time.
-        let found = analysis.loudness.unwrap_or(source::Loudness { lufs: -70.0, peak: 0.0 });
+        let found = analysis.loudness.unwrap_or(source::Loudness { lufs: -70.0, peak: 0.0, around: Some((-70.0, 0.0)) });
         self.collection.borrow_mut().loudness.insert(path.to_string(), found);
         self.collection_changed.set(true);
     }
 
     fn apply_gain(&self) {
         let (gain, origin) = self.gain_and_origin(self.queue.borrow().current());
-        self.send(move |engine| drop(engine.call(Command::SetGain(gain))));
-        let text = if origin.is_empty() { String::new() } else { format!("Current track: {gain:+.1} dB ({origin})") };
-        self.window.global::<Preferences>().set_gain(text.into());
+        self.send(move |engine| {
+            let around = engine.call(Command::SetGain(gain)).is_ok_and(|state| state["outputChannels"].as_u64() > Some(2));
+            let heard = if around { gain.around } else { gain.stereo };
+            let text = if origin.is_empty() { String::new() } else { format!("Current track: {heard:+.1} dB ({origin})") };
+            on_ui(move |app| app.window.global::<Preferences>().set_gain(text.into()));
+        });
     }
 
     fn change_gain(&self, change: impl FnOnce(&mut Settings)) {
@@ -945,6 +1023,7 @@ impl App {
         let name = index.checked_sub(1).and_then(|index| self.devices.borrow().get(index).cloned());
         self.settings.borrow_mut().device = name.clone();
         self.changed.set(true);
+        self.show_preferences();
         self.send(move |engine| {
             if let Err(error) = engine.call(Command::SetDevice(name)) {
                 on_ui(move |app| app.playback_failed(&error));
@@ -967,6 +1046,8 @@ impl App {
         page.set_spatial_angle(settings.spatial_angle);
         page.set_fade(settings.fade);
         page.set_online_lyrics(settings.online_lyrics);
+        let output = settings.device.clone().unwrap_or_else(|| "System Default Output".into());
+        self.window.global::<Player>().set_output(output.into());
     }
 
     fn engine_event(self: &Rc<Self>, event: &Value) {
@@ -1137,12 +1218,12 @@ impl App {
             player.set_title(track.map(|t| t.title.as_str().into()).unwrap_or_default());
             player.set_artist(track.map(|t| t.artist.as_str().into()).unwrap_or_default());
             player.set_album(track.map(|t| t.album.as_str().into()).unwrap_or_default());
-            player.set_quality(track.map(|t| quality(t).into()).unwrap_or_default());
-            player.set_details(track.map(|t| {
-                let year = t.year.map(|year| year.to_string());
-                let known = [year, t.genre.clone(), Some(quality(t))].into_iter().flatten().filter(|part| !part.is_empty());
-                known.collect::<Vec<_>>().join(" · ").into()
-            }).unwrap_or_default());
+            let chips: Vec<SharedString> = track.map(|t| {
+                let depth = t.bit_depth.map(|b| format!("{b}-bit"));
+                let rate = t.sample_rate.map(|r| format!("{} kHz", f64::from(r) / 1000.0));
+                [Some(t.format.to_uppercase()), depth, rate].into_iter().flatten().map(Into::into).collect()
+            }).unwrap_or_default();
+            player.set_chips(ModelRc::new(VecModel::from(chips)));
             player.set_duration(track.map_or(0.0, |t| t.duration as f32));
         });
         self.show_up_next();
@@ -1153,8 +1234,9 @@ impl App {
         let (library, queue) = (self.library.borrow(), self.queue.borrow());
         let next = queue.following(true).filter(|at| *at != queue.at);
         let track = next.and_then(|at| library.tracks().get(queue.tracks[at] as usize));
-        let text: SharedString = track.map(|t| format!("{} – {}", t.title, t.artist).into()).unwrap_or_default();
-        self.window.global::<Player>().set_up_next(text);
+        let player = self.window.global::<Player>();
+        player.set_next_title(track.map(|t| t.title.as_str().into()).unwrap_or_default());
+        player.set_next_artist(track.map(|t| t.artist.as_str().into()).unwrap_or_default());
     }
 
     /// Everything that depends on which track is the current one.
@@ -1230,6 +1312,7 @@ impl App {
         } else {
             player.set_large_art(Image::default());
         }
+        self.show_backdrops();
     }
 
     fn toggle_fullscreen(self: &Rc<Self>) {
@@ -1244,15 +1327,8 @@ impl App {
     }
 
     fn show_waveform(&self) {
-        let levels = self.levels.borrow();
         let (width, height) = self.waveform_size.get();
-        let scale = self.window.window().scale_factor();
-        let (width, height) = ((width * scale) as u32, (height * scale) as u32);
-        let image = if levels.is_empty() || width == 0 || height == 0 {
-            Image::default()
-        } else {
-            draw_waveform(&levels, width, height, scale)
-        };
+        let image = draw_waveform(&self.levels.borrow(), width, height, self.window.window().scale_factor());
         self.window.global::<Player>().set_waveform(image);
     }
 
@@ -1311,6 +1387,14 @@ impl App {
             slint::CloseRequestResponse::HideWindow
         });
         self.connect_player(mini.global::<Player>());
+        let weak = Rc::downgrade(self);
+        mini.global::<Player>().on_backdrop_size(move |width, height| {
+            if let Some(app) = weak.upgrade() {
+                app.mini_size.set((width, height));
+                // It may be asked before the window is kept.
+                Timer::single_shot(Duration::ZERO, move || app.show_backdrops());
+            }
+        });
         if let Err(error) = mini.show() {
             return self.notice(&error.to_string());
         }
@@ -1318,6 +1402,7 @@ impl App {
 
         self.show_look();
         self.show_marks();
+        self.show_backdrops();
         let main = self.window.global::<Player>();
         self.show(|player| {
             player.set_mini_open(true);
@@ -1395,6 +1480,7 @@ impl App {
         self.refresh_library();
         self.show_folders();
         self.show_volume();
+        self.show_sound();
         self.apply_sound();
         self.apply_room();
         self.show_modes();

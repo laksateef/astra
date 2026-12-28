@@ -1,0 +1,233 @@
+// The menus of the rows and of the buttons, drawn like the rest of the page.
+import { ScrollView } from "std-widgets.slint";
+import { Theme, HintArea, Label, Mono, Button, IconButton, Stars } from "widgets.slint";
+import { Menus, MenuKind, Shelf, Sort, GroupSort, DetailKind, Sound, Player } from "state.slint";
+
+component Line inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> checkable;
+    in property <bool> checked;
+    /// Leaves the menu open.
+    in property <bool> stays;
+    callback chosen;
+    height: 34px;
+    border-radius: 7px;
+    border-width: touch.has-hover ? 1px : 0px;
+    border-color: Theme.accent.with-alpha(0.24);
+    background: touch.has-hover ? Theme.accent.with-alpha(0.12) : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.chosen(); }
+    if !root.checkable: Image { x: 11px; width: 14px; height: 14px; source: root.icon; colorize: Theme.accent; }
+    if root.checkable: Rectangle {
+        x: 10px;
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.checked ? Theme.accent : Theme.tint.with-alpha(0.2);
+        background: root.checked ? Theme.accent : transparent;
+        if root.checked: Image { width: 10px; height: 10px; source: @image-url("icons/check.svg"); colorize: Theme.light ? white : black; }
+    }
+    Label { x: 36px; width: parent.width - 46px; height: 100%; text: root.text; font-size: 12px; color: Theme.text.with-alpha(touch.has-hover ? 0.98 : 0.84); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if !root.stays { Menus.close(); }
+            root.chosen();
+        }
+    }
+}
+
+component Separator inherits Rectangle {
+    height: 9px;
+    Rectangle { x: 6px; width: parent.width - 12px; height: 1px; background: Theme.border; }
+}
+
+component Caption inherits VerticalLayout {
+    in property <string> title;
+    in property <string> about;
+    padding: 9px;
+    spacing: 4px;
+    Label { text: root.title; font-size: 13px; font-weight: 700; }
+    if root.about != "": Label { text: root.about; font-size: 10px; color: Theme.tertiary; }
+}
+
+component Playlists inherits VerticalLayout {
+    callback chosen(int);
+    Line { icon: @image-url("icons/back.svg"); text: "Back"; stays: true; chosen => { Menus.adding = false; } }
+    Separator { }
+    Line { icon: @image-url("icons/add.svg"); text: "New playlist…"; chosen => { root.chosen(-1); } }
+    if Shelf.playlists.length > 0: ScrollView {
+        height: min(Shelf.playlists.length * 34px, 238px);
+        VerticalLayout {
+            alignment: start;
+            for name[place] in Shelf.playlists: Line { icon: @image-url("icons/playlist.svg"); text: name; chosen => { root.chosen(place); } }
+        }
+    }
+}
+
+component TrackMenu inherits VerticalLayout {
+    in property <int> index: Menus.index;
+    HorizontalLayout {
+        height: 32px;
+        padding-left: 11px;
+        padding-right: 6px;
+        Label { horizontal-stretch: 1; text: "Rating"; font-size: 12px; color: Theme.secondary; }
+        Stars { y: 6px; rating: Menus.rating; rate(value) => { Shelf.rate(root.index, value); Menus.close(); } }
+    }
+    Separator { }
+    Line { icon: @image-url("icons/play.svg"); text: "Play"; chosen => { Shelf.play(root.index); } }
+    Line { icon: @image-url("icons/play-next.svg"); text: "Play Next"; chosen => { Shelf.play-next(root.index); } }
+    Line { icon: @image-url("icons/add-queue.svg"); text: "Add to Queue"; chosen => { Shelf.enqueue(root.index); } }
+    Line { icon: @image-url("icons/queue.svg"); text: "Add to Playlist…"; stays: true; chosen => { Menus.adding = true; } }
+    if Shelf.detail-open && Shelf.detail-kind == DetailKind.playlist: Line {
+        icon: @image-url("icons/close.svg");
+        text: "Remove from This Playlist";
+        chosen => { Shelf.take-from-playlist(root.index); }
+    }
+    Line {
+        icon: Menus.favorite ? @image-url("icons/heart-full.svg") : @image-url("icons/heart.svg");
+        text: Menus.favorite ? "Remove from Favorites" : "Add to Favorites";
+        chosen => { Shelf.favorite(root.index); }
+    }
+    Separator { }
+    Line { icon: @image-url("icons/disc.svg"); text: "Go to Album"; chosen => { Shelf.open-album(root.index); } }
+    Line { icon: @image-url("icons/person.svg"); text: "Go to Artist"; chosen => { Shelf.open-artist(root.index); } }
+    Line { icon: @image-url("icons/edit.svg"); text: "Edit Metadata"; chosen => { Shelf.edit-tags(root.index); } }
+    Line { icon: @image-url("icons/folder.svg"); text: "Show in Folder"; chosen => { Shelf.show-file(root.index); } }
+}
+
+component GroupChoices inherits VerticalLayout {
+    in property <int> index: Menus.index;
+    Line { icon: @image-url("icons/play.svg"); text: "Play"; chosen => { Shelf.group-play(root.index, false); } }
+    Line { icon: @image-url("icons/shuffle.svg"); text: "Shuffle"; chosen => { Shelf.group-play(root.index, true); } }
+    Line { icon: @image-url("icons/play-next.svg"); text: "Play Next"; chosen => { Shelf.group-enqueue(root.index, true); } }
+    Line { icon: @image-url("icons/add-queue.svg"); text: "Add to Queue"; chosen => { Shelf.group-enqueue(root.index, false); } }
+    Line { icon: @image-url("icons/queue.svg"); text: "Add to Playlist…"; stays: true; chosen => { Menus.adding = true; } }
+}
+
+component SortMenu inherits VerticalLayout {
+    Caption { title: "Sort"; about: "Choose the same again to reverse the order."; }
+    for option in [
+        { name: "Title", value: Sort.title },
+        { name: "Artist", value: Sort.artist },
+        { name: "Album", value: Sort.album },
+        { name: "Year", value: Sort.year },
+        { name: "Rating", value: Sort.rating },
+        { name: "Plays", value: Sort.plays },
+        { name: "Date added", value: Sort.added },
+        { name: "Codec", value: Sort.format },
+        { name: "Length", value: Sort.length },
+    ]: Line {
+        checkable: true;
+        checked: Shelf.sort == option.value;
+        text: option.name + (self.checked ? (Shelf.descending ? "  ↑" : "  ↓") : "");
+        stays: true;
+        chosen => { Shelf.sort-by(option.value); }
+    }
+}
+
+component GroupSortMenu inherits VerticalLayout {
+    Line { icon: @image-url("icons/play.svg"); text: "Play Everything"; chosen => { Shelf.play-all(false); } }
+    Line { icon: @image-url("icons/shuffle.svg"); text: "Shuffle Everything"; chosen => { Shelf.play-all(true); } }
+    Separator { }
+    for option in [
+        { name: "Name", value: GroupSort.name },
+        { name: "Artist", value: GroupSort.artist },
+        { name: "Year", value: GroupSort.year },
+        { name: "Recently added", value: GroupSort.added },
+        { name: "Most tracks", value: GroupSort.size },
+    ]: Line {
+        checkable: true;
+        checked: Shelf.group-sort == option.value;
+        text: option.name + (self.checked ? (Shelf.group-descending ? "  ↑" : "  ↓") : "");
+        stays: true;
+        chosen => { Shelf.sort-groups(option.value); }
+    }
+}
+
+component ColumnsMenu inherits VerticalLayout {
+    Caption { title: "Columns"; about: "Choose what the lists show."; }
+    Line { checkable: true; stays: true; text: "Year"; checked: Shelf.show-year; chosen => { Shelf.toggle-column(Sort.year); } }
+    Line { checkable: true; stays: true; text: "Rating"; checked: Shelf.show-rating; chosen => { Shelf.toggle-column(Sort.rating); } }
+    Line { checkable: true; stays: true; text: "Plays"; checked: Shelf.show-plays; chosen => { Shelf.toggle-column(Sort.plays); } }
+    Line { checkable: true; stays: true; text: "Date added"; checked: Shelf.show-added; chosen => { Shelf.toggle-column(Sort.added); } }
+}
+
+component PlaylistMenu inherits VerticalLayout {
+    if Shelf.detail-kind == DetailKind.rules: Line { icon: @image-url("icons/equalizer.svg"); text: "Edit Rules"; chosen => { Shelf.edit-rules(); } }
+    Line { icon: @image-url("icons/edit.svg"); text: "Rename"; chosen => { Shelf.rename-playlist(); } }
+    Line { icon: @image-url("icons/save.svg"); text: "Export"; chosen => { Shelf.export-playlist(); } }
+    Line { icon: @image-url("icons/close.svg"); text: "Delete"; chosen => { Shelf.delete-playlist(); } }
+}
+
+component PresetsMenu inherits ScrollView {
+    height: min(Sound.presets.length * 34px, 306px);
+    VerticalLayout {
+        alignment: start;
+        for name[index] in Sound.presets: Line {
+            checkable: true;
+            checked: Sound.preset == name;
+            text: name;
+            chosen => { Sound.choose-preset(index); }
+        }
+    }
+}
+
+component EqualizerMenu inherits VerticalLayout {
+    Line { icon: @image-url("icons/folder.svg"); text: "Import AutoEQ…"; chosen => { Sound.import(); } }
+    Line { icon: @image-url("icons/save.svg"); text: "Save as a Preset…"; chosen => { Sound.save-preset(); } }
+    if Sound.custom: Line { icon: @image-url("icons/close.svg"); text: "Delete This Preset"; chosen => { Sound.delete-preset(); } }
+}
+
+component BandMenu inherits VerticalLayout {
+    for option[kind] in [
+        { name: "Peak", icon: @image-url("icons/eq-peak.svg") },
+        { name: "Low Shelf", icon: @image-url("icons/eq-lowshelf.svg") },
+        { name: "High Shelf", icon: @image-url("icons/eq-highshelf.svg") },
+        { name: "High-pass", icon: @image-url("icons/eq-highpass.svg") },
+        { name: "Low-pass", icon: @image-url("icons/eq-lowpass.svg") },
+    ]: Line { icon: option.icon; text: option.name; chosen => { Sound.set-kind(kind); } }
+}
+
+export component MenuLayer inherits Rectangle {
+    TouchArea {
+        pointer-event(event) => { if event.kind == PointerEventKind.down { Menus.close(); } }
+        scroll-event => { Menus.close(); accept }
+    }
+    Rectangle {
+        width: Menus.kind == MenuKind.sort || Menus.kind == MenuKind.columns ? 270px : 220px;
+        height: content.preferred-height;
+        x: clamp(Menus.leftwards ? Menus.at.x - self.width : Menus.at.x, 6px, root.width - self.width - 6px);
+        y: clamp(Menus.at.y, 6px, max(6px, root.height - self.height - 6px));
+        border-radius: 9px;
+        border-width: 1px;
+        border-color: Theme.tint.with-alpha(0.16);
+        background: Theme.overlay;
+        // Over the area that closes on a click.
+        TouchArea { scroll-event => { accept } }
+        content := VerticalLayout {
+            padding: 6px;
+            if Menus.adding: Playlists {
+                chosen(place) => {
+                    if Menus.kind == MenuKind.group { Shelf.group-add-to-playlist(Menus.index, place); } else { Shelf.add-to-playlist(Menus.index, place); }
+                }
+            }
+            if !Menus.adding && Menus.kind == MenuKind.track: TrackMenu { }
+            if !Menus.adding && Menus.kind == MenuKind.group: GroupChoices { }
+            if Menus.kind == MenuKind.queue: Line { icon: @image-url("icons/play.svg"); text: "Play"; chosen => { Shelf.queue-play(Menus.index); } }
+            if Menus.kind == MenuKind.queue: Line { icon: @image-url("icons/close.svg"); text: "Remove from Queue"; chosen => { Shelf.queue-remove(Menus.index); } }
+            if Menus.kind == MenuKind.sort: SortMenu { }
+            if Menus.kind == MenuKind.group-sort: GroupSortMenu { }
+            if Menus.kind == MenuKind.columns: ColumnsMenu { }
+            if Menus.kind == MenuKind.playlist: PlaylistMenu { }
+            if Menus.kind == MenuKind.presets: PresetsMenu { }
+            if Menus.kind == MenuKind.equalizer: EqualizerMenu { }
+            if Menus.kind == MenuKind.band: BandMenu { }
+        }
+    }
+}

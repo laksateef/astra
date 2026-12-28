@@ -13,16 +13,27 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::dsp::{Dsp, DspConfig};
+use crate::layout;
 use crate::source::Source;
-use crate::spatial::Room;
+use crate::spatial::{self, Room};
 
 /// Fade when playback starts and pauses, in seconds.
 const FADE: f32 = 0.15;
 const TICK: Duration = Duration::from_millis(100);
+/// Between two looks at the speakers, while a track that has more than two channels plays.
+const LOOK: Duration = Duration::from_secs(2);
+
+/// What evens out the loudness of a track, in decibels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gain {
+    pub stereo: f32,
+    /// When each channel is heard from its own speaker.
+    pub around: f32,
+}
 
 pub enum Command {
-    Load { path: String, gain_db: f32 },
-    Preload { path: String, gain_db: f32 },
+    Load { path: String, gain: Gain },
+    Preload { path: String, gain: Gain },
     Promote { path: String },
     ClearNext,
     Play,
@@ -30,7 +41,7 @@ pub enum Command {
     Stop,
     Seek(f64),
     SetDsp(DspConfig),
-    SetGain(f32),
+    SetGain(Gain),
     /// By name, or the system's choice.
     SetDevice(Option<String>),
     SetFade(bool),
@@ -71,6 +82,8 @@ pub fn devices() -> Vec<String> {
 /// What the audio callback works on. Swapped as a whole on load and seek.
 struct Playhead {
     ring: Consumer<f32>,
+    /// Channels of the frames in the ring.
+    width: usize,
     dsp: Dsp,
 }
 
@@ -91,13 +104,17 @@ struct Output {
     wanted: Option<String>,
     _stream: cpal::Stream,
     rate: u32,
+    /// Channels that Astra fills: 2, 6 or 8.
+    width: usize,
+    /// None when only the sound server knows them.
+    speakers: Option<usize>,
     device: String,
     format: String,
 }
 
 struct Loaded {
     source: Source,
-    gain_db: f32,
+    gain: Gain,
     sequence: u64,
 }
 
@@ -106,7 +123,7 @@ struct Boundary {
     /// Value of `written` at which the next track starts.
     frame: u64,
     previous_path: String,
-    previous_gain_db: f32,
+    previous_gain: Gain,
     previous_sequence: u64,
     previous_duration: f64,
 }
@@ -141,6 +158,7 @@ struct Worker<E> {
     last_sequence: u64,
     wanted_device: Option<String>,
     room: Room,
+    looked: Instant,
 }
 
 impl<E: Fn(Value)> Worker<E> {
@@ -163,6 +181,7 @@ impl<E: Fn(Value)> Worker<E> {
             last_sequence: 0,
             wanted_device: None,
             room: Room::default(),
+            looked: Instant::now(),
         }
     }
 
@@ -196,30 +215,30 @@ impl<E: Fn(Value)> Worker<E> {
 
     fn handle(&mut self, command: Command) -> Reply {
         match command {
-            Command::Load { path, gain_db } => {
+            Command::Load { path, gain } => {
                 self.halt();
                 let source = self.open_source(&path)?;
-                self.open_output(source.source_rate)?;
-                self.start_track(source, gain_db, 0.0)?;
+                self.open_output(&source)?;
+                self.start_track(source, gain, 0.0)?;
                 Ok(self.load_result(self.current.as_ref()))
             }
-            Command::Preload { path, gain_db } => {
+            Command::Preload { path, gain } => {
                 self.next = None;
                 let mut source = self.open_source(&path)?;
                 if let Some(output) = &self.output {
-                    source.set_output_rate(output.rate)?;
+                    source.set_output(output.rate, output.width)?;
                 }
                 let sequence = self.new_sequence();
-                self.next = Some(Loaded { source, gain_db, sequence });
+                self.next = Some(Loaded { source, gain, sequence });
                 Ok(self.load_result(self.next.as_ref()))
             }
             Command::Promote { path } => {
                 self.undo_boundary()?;
                 let next = self.next.take().filter(|n| n.source.path == path).ok_or("No matching next track")?;
                 self.halt();
-                self.open_output(next.source.source_rate)?;
+                self.open_output(&next.source)?;
                 let sequence = next.sequence;
-                self.start_track(next.source, next.gain_db, 0.0)?;
+                self.start_track(next.source, next.gain, 0.0)?;
                 self.current.as_mut().unwrap().sequence = sequence;
                 Ok(self.load_result(self.current.as_ref()))
             }
@@ -275,12 +294,12 @@ impl<E: Fn(Value)> Worker<E> {
                 self.apply_dsp();
                 Ok(self.snapshot())
             }
-            Command::SetGain(gain_db) => {
+            Command::SetGain(gain) => {
                 match &mut self.boundary {
-                    Some(boundary) => boundary.previous_gain_db = gain_db,
+                    Some(boundary) => boundary.previous_gain = gain,
                     None => {
                         if let Some(current) = &mut self.current {
-                            current.gain_db = gain_db;
+                            current.gain = gain;
                         }
                     }
                 }
@@ -289,23 +308,7 @@ impl<E: Fn(Value)> Worker<E> {
             }
             Command::SetDevice(name) => {
                 self.wanted_device = name;
-                if self.current.is_some() {
-                    self.undo_boundary()?;
-                    let (state, position) = (self.state, self.position());
-                    let playing = self.current.take().unwrap();
-                    self.halt();
-                    self.open_output(playing.source.source_rate)?;
-                    self.start_track(playing.source, playing.gain_db, position)?;
-                    self.current.as_mut().unwrap().sequence = playing.sequence;
-                    if let Some(next) = &mut self.next {
-                        let rate = self.output.as_ref().unwrap().rate;
-                        next.source.set_output_rate(rate)?;
-                    }
-                    self.state = State::Paused;
-                    if state == State::Playing {
-                        return self.handle(Command::Play);
-                    }
-                }
+                self.reopen()?;
                 Ok(self.snapshot())
             }
             Command::SetRoom(room) => {
@@ -318,7 +321,11 @@ impl<E: Fn(Value)> Worker<E> {
                 let position = self.position();
                 if let Some(current) = &mut self.current {
                     current.source.set_room(room);
-                    self.seek(position)?;
+                    if current.source.channels > 2 {
+                        self.reopen()?;
+                    } else {
+                        self.seek(position)?;
+                    }
                 }
                 Ok(self.snapshot())
             }
@@ -341,11 +348,52 @@ impl<E: Fn(Value)> Worker<E> {
         self.last_sequence
     }
 
-    /// Opens the default device, at the track's own rate when the device accepts it.
-    fn open_output(&mut self, wanted_rate: u32) -> Result<(), String> {
+    /// Opens the output again for the current track, which goes on from where it was.
+    fn reopen(&mut self) -> Result<(), String> {
+        if self.current.is_none() {
+            return Ok(());
+        }
+        self.undo_boundary()?;
+        let (state, position) = (self.state, self.position());
+        let playing = self.current.take().unwrap();
+        self.halt();
+        self.open_output(&playing.source)?;
+        self.start_track(playing.source, playing.gain, position)?;
+        self.current.as_mut().unwrap().sequence = playing.sequence;
+        if let Some(next) = &mut self.next {
+            let output = self.output.as_ref().unwrap();
+            next.source.set_output(output.rate, output.width)?;
+        }
+        self.state = State::Paused;
+        if state == State::Playing {
+            self.handle(Command::Play)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the channels of a track may each have their own speaker.
+    fn may_surround(&self, source: &Source) -> bool {
+        source.channels > 2 && self.room.mode == spatial::Mode::Off
+    }
+
+    /// Channels to play a track with on the current output, which stays the same.
+    fn width_now(&self, source: &Source) -> usize {
+        match &self.output {
+            Some(output) if self.may_surround(source) => {
+                let speakers = output.speakers.or_else(layout::of_the_server);
+                layout::width(source.channels, speakers.unwrap_or(2))
+            }
+            _ => 2,
+        }
+    }
+
+    /// Opens the wanted device, at the track's own rate and with its channels when the device
+    /// accepts them.
+    fn open_output(&mut self, source: &Source) -> Result<(), String> {
+        let wanted_rate = source.source_rate;
         let failed = self.shared.failed.swap(false, Relaxed);
         let same = |output: &Output| output.rate == wanted_rate && output.wanted == self.wanted_device;
-        if !failed && self.output.as_ref().is_some_and(same) {
+        if !failed && self.output.as_ref().is_some_and(|output| same(output) && output.width == 2) && !self.may_surround(source) {
             return Ok(());
         }
         self.output = None;
@@ -356,13 +404,42 @@ impl<E: Fn(Value)> Worker<E> {
         let device = chosen.or_else(|| host.default_output_device()).ok_or("No audio output device")?;
         let default = device.default_output_config().map_err(|e| e.to_string())?;
         let ranges: Vec<_> = device.supported_output_configs().map_err(|e| e.to_string())?.collect();
-        let config = [SampleFormat::F32, SampleFormat::I32, SampleFormat::I16]
-            .into_iter()
-            .find_map(|format| {
-                ranges
-                    .iter()
-                    .filter(|range| range.channels() == 2 && range.sample_format() == format)
-                    .find_map(|range| range.try_with_sample_rate(cpal::SampleRate(wanted_rate)))
+        const FORMATS: [SampleFormat; 3] = [SampleFormat::F32, SampleFormat::I32, SampleFormat::I16];
+        // A real output has at most eight channels; more is the sign of a converter.
+        let most = ranges.iter().map(|range| usize::from(range.channels())).max().unwrap_or(2);
+        let served = device.name().is_ok_and(|name| ["default", "pipewire", "pulse"].contains(&name.as_str()));
+        let mut speakers = match most > layout::MOST {
+            true if served => None,
+            true => Some(2),
+            false => Some(most),
+        };
+        let mut width = 2;
+        if self.may_surround(source) {
+            width = layout::width(source.channels, speakers.or_else(layout::of_the_server).unwrap_or(2));
+        }
+        let around = FORMATS.into_iter().filter(|_| width > 2).find_map(|format| {
+            let fits = |range: &&cpal::SupportedStreamConfigRange| {
+                (width..=layout::MOST).contains(&usize::from(range.channels())) && range.sample_format() == format
+            };
+            // At another rate if it must be: every channel matters more.
+            let range = ranges.iter().filter(fits).min_by_key(|range| {
+                let rate = wanted_rate.clamp(range.min_sample_rate().0, range.max_sample_rate().0);
+                (range.channels(), rate.abs_diff(wanted_rate))
+            })?;
+            let rate = wanted_rate.clamp(range.min_sample_rate().0, range.max_sample_rate().0);
+            Some(range.with_sample_rate(cpal::SampleRate(rate)))
+        });
+        if around.is_none() && width > 2 {
+            (width, speakers) = (2, Some(2));
+        }
+        let config = around
+            .or_else(|| {
+                FORMATS.into_iter().find_map(|format| {
+                    ranges
+                        .iter()
+                        .filter(|range| range.channels() == 2 && range.sample_format() == format)
+                        .find_map(|range| range.try_with_sample_rate(cpal::SampleRate(wanted_rate)))
+                })
             })
             .unwrap_or(default);
         let stream = match config.sample_format() {
@@ -375,6 +452,8 @@ impl<E: Fn(Value)> Worker<E> {
             wanted: self.wanted_device.clone(),
             _stream: stream,
             rate: config.sample_rate().0,
+            width,
+            speakers,
             device: device.name().unwrap_or_else(|_| "Default output".into()),
             format: config.sample_format().to_string(),
         });
@@ -408,18 +487,21 @@ impl<E: Fn(Value)> Worker<E> {
                     let Ok(mut guard) = shared.playhead.try_lock() else { return };
                     let Some(playhead) = guard.as_mut() else { return };
                     let mut frames = 0;
+                    let mut held = [0f32; layout::MOST];
+                    let frame = &mut held[..playhead.width];
                     for out in data.chunks_exact_mut(channels) {
-                        if playhead.ring.slots() < 2 {
+                        if playhead.ring.slots() < frame.len() {
                             break;
                         }
-                        let frame = [playhead.ring.pop().unwrap_or(0.0), playhead.ring.pop().unwrap_or(0.0)];
+                        frame.iter_mut().for_each(|sample| *sample = playhead.ring.pop().unwrap_or(0.0));
                         level = (level + if paused { -step } else { step }).clamp(0.0, 1.0);
-                        let [left, right] = playhead.dsp.run(frame).map(|x| x * level);
+                        playhead.dsp.run(frame);
                         if let [mono] = out {
-                            *mono = T::from_sample((left + right) * 0.5);
+                            *mono = T::from_sample((frame[0] + frame[1]) * 0.5 * level);
                         } else {
-                            out[0] = T::from_sample(left);
-                            out[1] = T::from_sample(right);
+                            for (sample, place) in frame.iter().zip(layout::ORDER) {
+                                out[place] = T::from_sample(sample * level);
+                            }
                         }
                         frames += 1;
                     }
@@ -437,22 +519,22 @@ impl<E: Fn(Value)> Worker<E> {
     }
 
     /// Makes `source` the current track, positioned at `seconds`, with an empty ring.
-    fn start_track(&mut self, mut source: Source, gain_db: f32, seconds: f64) -> Result<(), String> {
-        let rate = self.output.as_ref().ok_or("No audio output")?.rate;
-        source.set_output_rate(rate)?;
+    fn start_track(&mut self, mut source: Source, gain: Gain, seconds: f64) -> Result<(), String> {
+        let output = self.output.as_ref().ok_or("No audio output")?;
+        source.set_output(output.rate, output.width)?;
         if seconds > 0.0 {
             source.seek(seconds)?;
         }
         let sequence = self.new_sequence();
-        self.current = Some(Loaded { source, gain_db, sequence });
+        self.current = Some(Loaded { source, gain, sequence });
         self.reset_ring(seconds);
         Ok(())
     }
 
     fn reset_ring(&mut self, seconds: f64) {
-        let rate = self.output.as_ref().map_or(48_000, |output| output.rate);
-        let (producer, consumer) = RingBuffer::new(rate as usize * 2);
-        let playhead = Playhead { ring: consumer, dsp: Dsp::new(rate, &self.config, self.heard_gain_db()) };
+        let (rate, width) = self.output.as_ref().map_or((48_000, 2), |output| (output.rate, output.width));
+        let (producer, consumer) = RingBuffer::new(rate as usize * width);
+        let playhead = Playhead { ring: consumer, width, dsp: Dsp::new(rate, width, &self.config, self.heard_gain_db()) };
         let mut guard = self.shared.playhead.lock().unwrap();
         *guard = Some(playhead);
         self.shared.played.store(0, Relaxed);
@@ -483,7 +565,7 @@ impl<E: Fn(Value)> Worker<E> {
         if let Some(next) = &mut next {
             next.source.seek(0.0)?;
         }
-        self.start_track(self.open_source(&boundary.previous_path)?, boundary.previous_gain_db, position)?;
+        self.start_track(self.open_source(&boundary.previous_path)?, boundary.previous_gain, position)?;
         self.current.as_mut().unwrap().sequence = boundary.previous_sequence;
         self.next = next;
         self.fill()
@@ -505,12 +587,17 @@ impl<E: Fn(Value)> Worker<E> {
         }
     }
 
+    fn surrounds(&self) -> bool {
+        self.output.as_ref().is_some_and(|output| output.width > 2)
+    }
+
     fn heard_gain_db(&self) -> f32 {
-        match (&self.boundary, &self.current) {
-            (Some(boundary), _) => boundary.previous_gain_db,
-            (None, Some(current)) => current.gain_db,
-            (None, None) => 0.0,
-        }
+        let gain = match (&self.boundary, &self.current) {
+            (Some(boundary), _) => boundary.previous_gain,
+            (None, Some(current)) => current.gain,
+            (None, None) => return 0.0,
+        };
+        if self.surrounds() { gain.around } else { gain.stereo }
     }
 
     fn apply_dsp(&self) {
@@ -521,6 +608,7 @@ impl<E: Fn(Value)> Worker<E> {
 
     /// Decodes until the ring is full or everything has been read.
     fn fill(&mut self) -> Result<(), String> {
+        let width = self.output.as_ref().map_or(2, |output| output.width);
         loop {
             let Some(ring) = &mut self.ring else { return Ok(()) };
             let count = ring.slots().min(self.pending.len());
@@ -532,7 +620,7 @@ impl<E: Fn(Value)> Worker<E> {
             }
             let Some(current) = &mut self.current else { return Ok(()) };
             if current.source.read(&mut self.pending)? {
-                self.written += (self.pending.len() / 2) as u64;
+                self.written += (self.pending.len() / width) as u64;
                 continue;
             }
             // Only one boundary at a time: a very short next track waits for its turn.
@@ -540,12 +628,17 @@ impl<E: Fn(Value)> Worker<E> {
                 return Ok(());
             }
             match self.next.take() {
+                // Other channels need another output: the track starts once this one is over.
+                Some(next) if self.width_now(&next.source) != width => {
+                    self.next = Some(next);
+                    self.exhausted = true;
+                }
                 Some(next) => {
                     let previous = self.current.replace(next).unwrap();
                     self.boundary = Some(Boundary {
                         frame: self.written,
                         previous_path: previous.source.path,
-                        previous_gain_db: previous.gain_db,
+                        previous_gain: previous.gain,
                         previous_sequence: previous.sequence,
                         previous_duration: previous.source.duration,
                     });
@@ -573,6 +666,17 @@ impl<E: Fn(Value)> Worker<E> {
             self.apply_dsp();
             let current = self.current.as_ref().unwrap();
             (self.emit)(json!({ "type": "gaplessTransition", "playbackSequence": current.sequence }));
+        }
+        if self.looked.elapsed() > LOOK && self.boundary.is_none() {
+            // The sound may have moved from headphones to speakers, or the other way.
+            self.looked = Instant::now();
+            let current = self.current.as_ref().filter(|current| self.may_surround(&current.source));
+            let output = self.output.as_ref().filter(|output| output.speakers.is_none());
+            if let (Some(current), Some(output)) = (current, output) {
+                if self.width_now(&current.source) != output.width {
+                    self.reopen()?;
+                }
+            }
         }
         self.fill()?;
         let Some(current) = &self.current else { return Ok(()) };
@@ -608,6 +712,7 @@ impl<E: Fn(Value)> Worker<E> {
             "sampleRate": current.map(|c| c.source.source_rate),
             "channels": current.map(|c| c.source.channels),
             "resampling": current.is_some_and(|c| c.source.resampling()),
+            "outputChannels": self.output.as_ref().map(|o| o.width),
             "outputRate": self.output.as_ref().map(|o| o.rate),
             "outputFormat": self.output.as_ref().map(|o| &o.format),
             "deviceLabel": self.output.as_ref().map(|o| &o.device),
