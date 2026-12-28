@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Installs a download inside a container of a distribution, then checks that Astra light opens its window and stays open.
+# Installs a download inside a container of a distribution, then checks that Astra lite opens its window and stays open.
 # try.sh FOLDER FORMAT     (deb, rpm, arch, appimage or tar)
 set -euxo pipefail
 folder=$1 format=$2
 export DEBIAN_FRONTEND=noninteractive XDG_RUNTIME_DIR=/tmp/session APPIMAGE_EXTRACT_AND_RUN=1
 mkdir -p "$XDG_RUNTIME_DIR"
-program=astra-light
+program=astra-lite
 case $format in
     deb) apt-get update -q && apt-get install -yq xvfb xauth x11-utils "$folder"/*.deb ;;
     rpm)
@@ -26,12 +26,12 @@ case $format in
             chmod +x "$program"
         else
             tar -xzf "$folder"/*.tar.gz -C /opt
-            program=$(ls /opt/astra-light-*/astra-light)
+            program=$(ls /opt/astra-lite-*/astra-lite)
         fi ;;
 esac
 entry=$HOME/.local/share/applications/io.github.laksateef.astra.desktop
-if [[ $program == astra-light ]]; then
-    test -s /usr/share/licenses/astra-light/LICENSE
+if [[ $program == astra-lite ]]; then
+    test -s /usr/share/licenses/astra-lite/LICENSE
     # One from an earlier copy, which must not hide the one of the package.
     mkdir -p "$(dirname "$entry")" && touch "$entry"
 fi
@@ -44,11 +44,11 @@ astra=$!
 sleep 8
 kill -0 $astra
 xwininfo -root -tree | tee /tmp/windows
-grep -q '"Astra' /tmp/windows
+grep -q '"Astra lite"' /tmp/windows
 # A second one hands over to the first and stops.
 timeout 10 "$program"
 kill -0 $astra
-if [[ $program == astra-light ]]; then
+if [[ $program == astra-lite ]]; then
     test ! -e "$entry"
 else
     grep "^Exec=$program %F" "$entry"

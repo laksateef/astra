@@ -16,7 +16,7 @@ import { openTrayIcon } from "./tray-icon.mjs";
 
 // ---- To adapt to each project -------------------------------------------
 /** Name shown on the icon and in the notification. */
-const APP_NAME = "Astra light";
+const APP_NAME = "Astra lite";
 /** The build command, then its arguments. */
 const COMMAND = ["cargo", "build", "--release", "--manifest-path", "rust/Cargo.toml", "-p", "astra-native"];
 /** true when the command runs cargo (Rust, Tauri): the ring then follows the

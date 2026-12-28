@@ -92,12 +92,12 @@ jobs:
       - name: Package
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/app/Cargo.toml)
-          folder="astra-light-$version"
+          folder="astra-lite-$version"
           mkdir -p dist "$folder"
-          cp rust/target/release/astra-native.exe "$folder/astra-light.exe"
+          cp rust/target/release/astra-native.exe "$folder/astra-lite.exe"
           rust/packaging/notices.sh "$folder/licenses" "$version"
           mv "$folder/licenses/LISEZMOI-README.txt" "$folder"
-          7z a "dist/astra-light-$version-windows-x86_64.zip" "$folder"
+          7z a "dist/astra-lite-$version-windows-x86_64.zip" "$folder"
 
       - name: Try
         shell: pwsh
@@ -150,4 +150,4 @@ jobs:
             exit
           fi
           (cd dist && sha256sum * > SHA256SUMS.txt)
-          gh release create "v$version" dist/* --target "$GITHUB_SHA" --title "Astra light $version" --notes-file notes.md
+          gh release create "v$version" dist/* --target "$GITHUB_SHA" --title "Astra lite $version" --notes-file notes.md

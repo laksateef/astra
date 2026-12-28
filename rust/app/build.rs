@@ -5,6 +5,6 @@ fn main() {
     slint_build::compile_with_config("ui/app.slint", config).expect("interface");
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "windows") {
         println!("cargo:rerun-if-changed=ui/icons/astra.ico");
-        winresource::WindowsResource::new().set_icon("ui/icons/astra.ico").set("ProductName", "Astra light").compile().expect("icon");
+        winresource::WindowsResource::new().set_icon("ui/icons/astra.ico").set("ProductName", "Astra lite").compile().expect("icon");
     }
 }

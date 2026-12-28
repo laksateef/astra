@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the Linux downloads out of a compiled Astra light: archive, AppImage, .deb, .rpm and Arch package.
+# Makes the Linux downloads out of a compiled Astra lite: archive, AppImage, .deb, .rpm and Arch package.
 # linux.sh PROGRAM FOLDER     (needs curl and Go)
 set -euo pipefail
 program=$(realpath "$1")
@@ -17,16 +17,16 @@ VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml)
 STAGE=$(mktemp -d)
 export VERSION STAGE
 trap 'rm -rf "$STAGE"' EXIT
-install -m755 "$program" "$STAGE/astra-light"
+install -m755 "$program" "$STAGE/astra-lite"
 packaging/notices.sh "$STAGE/notices" "$VERSION"
 
 echo "== archive"
-folder="$STAGE/astra-light-$VERSION"
+folder="$STAGE/astra-lite-$VERSION"
 mkdir "$folder"
-cp "$STAGE/astra-light" "$folder"
+cp "$STAGE/astra-lite" "$folder"
 cp -r "$STAGE/notices" "$folder/licenses"
 mv "$folder/licenses/LISEZMOI-README.txt" "$folder"
-tar -C "$STAGE" --owner=0 --group=0 -czf "$out/astra-light-$VERSION-linux-x86_64.tar.gz" "astra-light-$VERSION"
+tar -C "$STAGE" --owner=0 --group=0 -czf "$out/astra-lite-$VERSION-linux-x86_64.tar.gz" "astra-lite-$VERSION"
 
 echo "== packages"
 for format in deb rpm archlinux; do
@@ -43,20 +43,20 @@ fetch "https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME/runt
 chmod +x "$STAGE/appimagetool"
 id=io.github.laksateef.astra
 dir="$STAGE/AppDir"
-install -Dm755 "$STAGE/astra-light" "$dir/usr/bin/astra-light"
+install -Dm755 "$STAGE/astra-lite" "$dir/usr/bin/astra-lite"
 install -Dm644 "packaging/$id.desktop" "$dir/usr/share/applications/$id.desktop"
 install -Dm644 app/ui/icons/astra.png "$dir/usr/share/icons/hicolor/256x256/apps/$id.png"
 mkdir -p "$dir/usr/share/licenses"
-cp -r "$STAGE/notices" "$dir/usr/share/licenses/astra-light"
-cat > "$dir/usr/share/licenses/astra-light/APPIMAGE.txt" <<END
+cp -r "$STAGE/notices" "$dir/usr/share/licenses/astra-lite"
+cat > "$dir/usr/share/licenses/astra-lite/APPIMAGE.txt" <<END
 This file starts with the runtime of AppImage, version $RUNTIME, under the MIT license.
 It has built-in copies of libfuse (LGPL 2.1), squashfuse (BSD 2-Clause), zstd (BSD), zlib (zlib) and musl (MIT).
 Source and build instructions: https://github.com/AppImage/type2-runtime/tree/$RUNTIME
 END
-ln -s usr/bin/astra-light "$dir/AppRun"
+ln -s usr/bin/astra-lite "$dir/AppRun"
 ln -s "usr/share/applications/$id.desktop" "$dir/$id.desktop"
 ln -s "usr/share/icons/hicolor/256x256/apps/$id.png" "$dir/$id.png"
 ln -s "$id.png" "$dir/.DirIcon"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$STAGE/appimagetool" --no-appstream --runtime-file "$STAGE/runtime" \
-    "$dir" "$out/astra-light-$VERSION-x86_64.AppImage"
+    "$dir" "$out/astra-lite-$VERSION-x86_64.AppImage"
 ls -l "$out"

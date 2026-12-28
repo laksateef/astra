@@ -106,7 +106,7 @@ impl Filling {
 
 async fn serve(ask: impl Fn(Request) + Clone + 'static, updates: Receiver<Update>) -> zbus::Result<()> {
     let player = Player::builder("astra")
-        .identity("Astra")
+        .identity("Astra lite")
         .desktop_entry(crate::launcher::ID)
         .can_play(true)
         .can_pause(true)

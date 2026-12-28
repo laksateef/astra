@@ -35,7 +35,7 @@ fn quoted(path: &str) -> String {
 
 fn entry(program: &str, icon: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Astra\nComment=Music player\nExec={} %F\nIcon={}\n\
+        "[Desktop Entry]\nType=Application\nName=Astra lite\nComment=Music player\nExec={} %F\nIcon={}\n\
          Categories=AudioVideo;Audio;Player;\nStartupWMClass={ID}\nStartupNotify=true\nMimeType={TYPES}\nTerminal=false\n",
         quoted(program),
         icon.replace('\\', "\\\\"),
@@ -100,13 +100,13 @@ mod tests {
     #[test]
     fn starts_the_appimage_itself() {
         let find = |running: &str| program(running.into(), Some("/tmp/.mount_a".into()), Some("/home/a/Astra.AppImage".into()));
-        assert_eq!(find("/tmp/.mount_a/usr/bin/astra-light"), Path::new("/home/a/Astra.AppImage"));
-        assert_eq!(find("/usr/bin/astra-light"), Path::new("/usr/bin/astra-light"));
+        assert_eq!(find("/tmp/.mount_a/usr/bin/astra-lite"), Path::new("/home/a/Astra.AppImage"));
+        assert_eq!(find("/usr/bin/astra-lite"), Path::new("/usr/bin/astra-lite"));
     }
 
     #[test]
     fn the_packaged_entry_is_the_same() {
         let packaged = include_str!("../../packaging/io.github.laksateef.astra.desktop");
-        assert_eq!(packaged, entry("astra-light", ID));
+        assert_eq!(packaged, entry("astra-lite", ID));
     }
 }

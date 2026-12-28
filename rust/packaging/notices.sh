@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gathers in a folder the notices that go with every compiled Astra light.
+# Gathers in a folder the notices that go with every compiled Astra lite.
 # notices.sh FOLDER VERSION
 set -euo pipefail
 folder=$1 version=$2

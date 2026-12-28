@@ -77,7 +77,7 @@ pub fn of_the_server() -> Option<usize> {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let found = futures_lite::future::block_on(async {
-            let client = pulseaudio::Client::from_env(c"Astra").ok()?;
+            let client = pulseaudio::Client::from_env(c"Astra lite").ok()?;
             let name = client.server_info().await.ok()?.default_sink_name?;
             let map = client.sink_info_by_name(name).await.ok()?.channel_map;
             let places: Vec<_> = map.into_iter().collect();

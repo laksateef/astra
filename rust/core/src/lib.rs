@@ -1,4 +1,4 @@
-//! The part of Astra light that does not depend on how it is displayed. Used by the
+//! The part of Astra lite that does not depend on how it is displayed. Used by the
 //! application (rust/app).
 
 pub mod collection;

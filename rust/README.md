@@ -1,6 +1,6 @@
-# Astra light natif
+# Astra lite natif
 
-Astra light entièrement en Rust, sans Electron ni vue web.
+Astra lite entièrement en Rust, sans Electron ni vue web.
 
 - `core/` : lecture au fil de l'eau, égaliseur, limiteur, 5.1 et 7.1 (`layout.rs`), audio spatial (`spatial.rs`), Opus, WMA, APE et WavPack, bibliothèque, favoris et listes de lecture
   (`collection.rs`), écriture des tags, paroles, mesure de la mémoire.
@@ -54,7 +54,7 @@ publiée si elle ne l'est pas déjà et si tous les essais passent.
 le refaire avec `python3 licenses.py`. Un programme compilé se distribue avec ce fichier, `../LICENSE`, `../NOTICE.md`
 et les licences des polices (`app/fonts/OFL-*.txt`).
 
-## Pas encore repris d'Astra light
+## Pas encore repris d'Astra lite
 
 - Stéréo étendue à toutes les enceintes, essai et ordre des enceintes, compensation de délai
 - Position libre de chaque enceinte et profils SOFA de l'audio spatial

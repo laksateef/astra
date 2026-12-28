@@ -41,8 +41,8 @@ component TitleBar inherits Rectangle {
         padding-right: root.maximized ? 0px : 12px;
         spacing: 8px;
         Image { y: 10px; width: 14px; height: 14px; source: @image-url("icons/logo.svg"); colorize: #2ee6b6; }  // turquoise de l'icône
-        Mono { text: "ASTRA"; font-size: 10px; color: Theme.tint.with-alpha(0.5); letter-spacing: 1.4px; }
-        Mono { text: "v" + Preferences.version + " · light"; font-size: 9px; color: Theme.tint.with-alpha(0.38); }
+        Mono { text: "ASTRA LITE"; font-size: 10px; color: Theme.tint.with-alpha(0.5); letter-spacing: 1.4px; }
+        Mono { text: "v" + Preferences.version; font-size: 9px; color: Theme.tint.with-alpha(0.38); }
         Label {
             horizontal-stretch: 1;
             min-width: 0px;
@@ -314,7 +314,7 @@ component PipelineTab inherits Rectangle {
 }
 
 export component MainWindow inherits Window {
-    title: "Astra";
+    title: "Astra lite";
     icon: @image-url("icons/astra.png");
     no-frame: true;
     // Along the edges of the screen, it would only take the clicks meant for the buttons.
@@ -381,7 +381,7 @@ export component MainWindow inherits Window {
 }
 
 export component MiniWindow inherits Window {
-    title: "Astra Mini Player";
+    title: "Astra lite Mini Player";
     icon: @image-url("icons/astra.png");
     no-frame: true;
     always-on-top: Frame.pinned;
@@ -413,7 +413,7 @@ export component MiniWindow inherits Window {
     Rectangle { x: 0; y: 0; height: 41px; background: Theme.light ? #ffffff80 : #040508d1; }
     Rectangle { x: 0; y: 41px; height: 1px; background: Theme.tint.with-alpha(0.08); }
     Image { x: 13px; y: 13px; width: 14px; height: 14px; source: @image-url("icons/grip.svg"); colorize: Theme.tint.with-alpha(0.36); }
-    Mono { x: 37px; y: 13px; height: 14px; text: "ASTRA MINI"; font-size: 9px; letter-spacing: 1.2px; color: Theme.accent; }
+    Mono { x: 37px; y: 13px; height: 14px; text: "ASTRA LITE MINI"; font-size: 9px; letter-spacing: 1.2px; color: Theme.accent; }
     RingButton { x: root.width - 68px; y: 7px; width: 27px; height: 27px; icon-size: 13px; icon: @image-url("icons/pin.svg"); label: "Keep above other windows"; active: Frame.pinned; clicked => { Frame.toggle-pin(); } }
     RingButton { x: root.width - 36px; y: 7px; width: 27px; height: 27px; icon-size: 11px; icon: @image-url("icons/close.svg"); label: "Close mini player"; clicked => { Player.toggle-mini(); } }
 
@@ -452,7 +452,7 @@ export component MiniWindow inherits Window {
 
 /// Only the lyrics, to keep beside other windows.
 export component LyricsWindow inherits Window {
-    title: "Astra Lyrics";
+    title: "Astra lite Lyrics";
     icon: @image-url("icons/astra.png");
     preferred-width: 520px;
     preferred-height: 640px;

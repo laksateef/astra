@@ -1,4 +1,4 @@
-//! "Listening to Astra" on the Discord profile (Rich Presence), through the socket that the
+//! "Listening to Astra lite" on the Discord profile (Rich Presence), through the socket that the
 //! Discord application opens on this computer. Nothing is sent while it is turned off.
 
 use std::collections::HashMap;
@@ -15,7 +15,7 @@ use crate::settings::{Discord as Options, DiscordInfo, DiscordLinks, DiscordStat
 /// The application registered by the author of Astra, which carries its name and its icon.
 const CLIENT_ID: &str = "1471059486100815915";
 const ICON: &str = "astra-logo";
-const HOME: &str = "https://github.com/laksateef/astra-light";
+const HOME: &str = "https://github.com/laksateef/astra-lite";
 
 const HANDSHAKE: u32 = 0;
 const FRAME: u32 = 1;
@@ -150,7 +150,7 @@ impl State {
         let options = &self.options;
         let artist = field(&song.artist);
         let mut activity = json!({
-            "name": "Astra",
+            "name": "Astra lite",
             // "Listening to".
             "type": 2,
             "details": title,
@@ -194,7 +194,7 @@ impl State {
         // The icon over a cover; without one, the large picture already is the icon.
         if options.icon && cover.is_some() {
             assets["small_image"] = ICON.into();
-            assets["small_text"] = "Astra".into();
+            assets["small_text"] = "Astra lite".into();
             assets["small_url"] = HOME.into();
         }
         activity["assets"] = assets;

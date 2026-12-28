@@ -55,7 +55,7 @@ pub fn http_get(url: &str) -> Result<Value, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .http_status_as_error(false)
-        .user_agent(concat!("AstraLight/", env!("CARGO_PKG_VERSION"), " (https://github.com/laksateef/astra-light)"))
+        .user_agent(concat!("AstraLite/", env!("CARGO_PKG_VERSION"), " (https://github.com/laksateef/astra-lite)"))
         .tls_config(
             ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build(),
         )

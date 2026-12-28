@@ -1,5 +1,10 @@
 > **Projet vibe codé** : écrit par une IA (Claude), dirigée par laksateef.
 
+## Nouveautés de la 0.2.1
+
+- **Astra light s'appelle maintenant Astra lite.** Les fichiers, les paquets et la commande deviennent `astra-lite`, et les fenêtres et le menu affichent « Astra lite » ;
+  le paquet remplace l'ancien `astra-light`. Ta bibliothèque et tes réglages ne bougent pas.
+
 ## Nouveautés de la 0.2.0
 
 - **Interface refaite** pour ressembler à l'Astra d'origine
@@ -28,8 +33,8 @@ Tous sont pour les processeurs Intel et AMD 64 bits.
 
 > [!WARNING]
 > **Windows : jamais essayé sur un vrai PC.** La version 0.1.0 a été essayée dans une machine virtuelle Windows 11 : démarrage,
-> ajout de musique et son. La 0.2.0 n'a passé que l'essai automatique, sur une machine Windows Server dans le cloud : elle démarre,
-> ouvre sa fenêtre et accepte un dossier de musique. Sa nouvelle interface, le 5.1 et Discord n'ont pas été essayés sous Windows.
+> ajout de musique et son. Les versions 0.2.0 et 0.2.1 n'ont passé que l'essai automatique, sur une machine Windows Server dans le cloud : elles démarrent,
+> ouvrent leur fenêtre et acceptent un dossier de musique. La nouvelle interface, le 5.1 et Discord n'ont pas été essayés sous Windows.
 
 Sous Windows, il manque les touches multimédias et la mesure de la mémoire.
 Le programme n'est pas signé : Windows peut afficher un avertissement au premier lancement.
@@ -37,6 +42,9 @@ Le programme n'est pas signé : Windows peut afficher un avertissement au premie
 ---
 
 > **Vibe coded project**: written by an AI (Claude), directed by laksateef.
+
+**New in 0.2.1**: Astra light is now called Astra lite. Files, packages and the command are now `astra-lite`; the package
+replaces the old `astra-light`. Your library and settings stay where they are.
 
 **New in 0.2.0**: interface redone to look like the original Astra, 5.1 and 7.1 on every speaker, the equalizer is back, the playing track
 on Discord (Settings > Integrations, off by default), covers in the queue. Fixed: the close button on Linux (Wayland), 5.1 AAC files,
@@ -49,13 +57,13 @@ the `.AppImage` or `.tar.gz` for any other recent Linux, and the `.zip` for Wind
 
 > [!WARNING]
 > **Windows: never tried on a real PC.** Version 0.1.0 was tried in a Windows 11 virtual machine: starting, adding music and sound.
-> Version 0.2.0 only went through the automatic trial, on a Windows Server machine in the cloud: it starts, opens its window
-> and accepts a music folder. Its new interface, 5.1 and Discord have not been tried on Windows.
+> Versions 0.2.0 and 0.2.1 only went through the automatic trial, on a Windows Server machine in the cloud: they start, open their window
+> and accept a music folder. The new interface, 5.1 and Discord have not been tried on Windows.
 
 On Windows there are no media keys and no memory meter. The program is not signed, so Windows may show a warning.
 
 ---
 
 Version modifiée et non officielle d'[Astra](https://github.com/Boof2015/astra), © Boof2015 et ses contributeurs. Unofficial, modified version of Astra.
-GPL-3.0, sans aucune garantie / with no warranty. Code source / source code : [v@VERSION@](https://github.com/laksateef/astra-light/tree/v@VERSION@).
+GPL-3.0, sans aucune garantie / with no warranty. Code source / source code : [v@VERSION@](https://github.com/laksateef/astra-lite/tree/v@VERSION@).
 Les licences sont dans chaque fichier / the licenses are inside every file.
