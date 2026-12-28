@@ -542,7 +542,8 @@ mod tests {
         std::fs::remove_dir_all(&data).unwrap();
 
         let show = |search: &str, open: &[&str]| -> Vec<(String, usize, usize)> {
-            let lines = folder_tree(&library, search, &|path| open.contains(&path));
+            // Windows puts its own separator between the folders.
+            let lines = folder_tree(&library, search, &|path| open.contains(&path.replace('\\', "/").as_str()));
             lines.into_iter().map(|line| (line.title, line.branch.unwrap().depth, line.tracks.len())).collect()
         };
         let line = |name: &str, depth, tracks| (name.to_string(), depth, tracks);
