@@ -164,6 +164,7 @@ impl Model for TrackList {
         let collection = self.collection.borrow();
         let plays = collection.plays.get(&track.path).map_or(0, |plays| plays.count);
         Some(TrackRow {
+            number: track.track_number.map(|n| n.to_string().into()).unwrap_or_default(),
             year: track.year.map(|year| year.to_string().into()).unwrap_or_default(),
             plays: if plays > 0 { plays.to_string().into() } else { Default::default() },
             added: local_time(track.added_at).format("%Y-%m-%d").to_string().into(),
@@ -440,7 +441,7 @@ impl Folder {
         lines.push(Group {
             title: name.into(),
             subtitle: String::new(),
-            detail: count(tracks.len(), "track"),
+            detail: tracks.len().to_string(),
             artwork: None,
             tracks,
             list: None,
@@ -506,8 +507,13 @@ pub fn groups(library: &Library, tab: Tab, search: &str, sort: GroupSort) -> Vec
                 Tab::Albums => (first.album.clone(), first.album_artist.clone().unwrap_or_else(|| first.artist.clone())),
                 _ => (name, count(albums(), "album")),
             };
-            let year = first.year.filter(|_| tab == Tab::Albums).map(|y| format!("{y} · ")).unwrap_or_default();
-            Group { title, subtitle, detail: format!("{year}{}", count(ids.len(), "track")), artwork, tracks: ids, list: None, branch: None }
+            let held = count(ids.len(), "track");
+            let detail = match tab {
+                Tab::Albums => first.year.map_or(held.clone(), |year| format!("{held} · {year}")),
+                Tab::Years => format!("{} · {held}", count(albums(), "album")),
+                _ => format!("{held} · {}", count(albums(), "album")),
+            };
+            Group { title, subtitle, detail, artwork, tracks: ids, list: None, branch: None }
         })
         .collect();
     let newest = |group: &Group| group.tracks.iter().filter_map(|id| tracks[*id as usize].year).max();

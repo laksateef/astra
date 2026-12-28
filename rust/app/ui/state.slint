@@ -1,6 +1,8 @@
 // What Rust shows and what the interface asks of it. Rust fills the properties (src/app.rs).
 
 export struct TrackRow {
+    // Its place in the album.
+    number: string,
     title: string,
     artist: string,
     album: string,
@@ -33,6 +35,8 @@ export struct GroupRow { groups: [Group] }
 
 export struct LyricLine { text: string, at: float }
 
+export struct Band { name: string, gain: float, kind: int, width: string }
+
 /// Shared by all windows.
 export global Player {
     in property <bool> has-track;
@@ -40,10 +44,11 @@ export global Player {
     in property <string> title;
     in property <string> artist;
     in property <string> album;
-    in property <string> quality;
     in property <image> art;
     /// Only filled in full screen.
     in property <image> large-art;
+    /// The cover blurred behind the full screen and behind the mini player, at their size.
+    in property <image> backdrop;
     in property <image> waveform;
     in property <float> position;
     in property <float> duration;
@@ -56,9 +61,12 @@ export global Player {
     in property <int> repeat;
     in property <bool> favorite;
     in property <float> rating;
-    in property <string> up-next;
-    /// Year, genre and format, for full screen.
-    in property <string> details;
+    in property <string> next-title;
+    in property <string> next-artist;
+    /// Format, depth and sample rate, for full screen.
+    in property <[string]> chips;
+    /// Where the sound goes.
+    in property <string> output;
     in property <bool> mini-open;
     in property <bool> lyrics-open;
     in property <bool> fullscreen;
@@ -79,9 +87,10 @@ export global Player {
     callback toggle-lyrics-window();
     callback toggle-fullscreen();
     callback waveform-size(length, length);
+    callback backdrop-size(length, length);
 }
 
-export enum Page { library, lyrics, stats, settings }
+export enum Page { library, equalizer, stats, settings }
 
 export enum Tab { tracks, albums, artists, genres, years, folders, playlists }
 
@@ -98,6 +107,7 @@ export global Shelf {
     in property <Sort> sort: Sort.artist;
     in property <bool> descending;
     in property <GroupSort> group-sort;
+    in property <bool> group-descending;
     in property <[TrackRow]> tracks;
     in property <[GroupRow]> groups;
     in property <int> columns: 1;
@@ -114,6 +124,16 @@ export global Shelf {
     in property <bool> detail-sorted;
     in property <DetailKind> detail-kind;
     in property <Group> detail;
+    /// Album, artist…, and what is known of it in one line.
+    in property <string> detail-name;
+    in property <string> detail-about;
+    in property <image> detail-backdrop;
+    /// Of an opened artist.
+    in property <[Group]> albums;
+    /// The columns of the open list.
+    in property <bool> show-number;
+    in property <bool> show-artist: true;
+    in property <bool> show-album: true;
 
     in property <bool> show-year;
     in property <bool> show-rating;
@@ -127,9 +147,17 @@ export global Shelf {
     in-out property <bool> queue-open;
     in-out property <bool> info-open;
     in property <[string]> playlists;
+    /// The lists of the side bar.
+    in property <[Group]> pinned;
+    /// The one of them that is open, or -1.
+    in property <int> pinned-open: -1;
+    in property <string> playlists-about;
 
     callback open-tab(Tab);
     callback open-favorites();
+    callback open-pinned(int);
+    /// The album of a track of the library.
+    callback open-album-with(int);
     callback sort-by(Sort);
     callback sort-groups(GroupSort);
     callback toggle-column(Sort);
@@ -176,6 +204,8 @@ export global Shelf {
 }
 
 export global Words {
+    /// The panel above the playback bar.
+    in-out property <bool> open;
     in property <[LyricLine]> lines;
     in property <string> plain;
     in property <int> current: -1;
@@ -205,6 +235,42 @@ export global Shortcuts {
     callback reset(int);
 }
 
+export global Sound {
+    in property <bool> enabled;
+    in property <float> preamp;
+    in property <[Band]> bands;
+    in property <[string]> presets;
+    in property <string> preset;
+    /// The current preset is one the listener saved.
+    in property <bool> custom;
+    in property <image> curve;
+    /// The same, small, for the playback bar.
+    in property <image> small-curve;
+    in-out property <bool> preview;
+    /// The band being adjusted, and what it is.
+    in property <int> selected;
+    in property <int> kind;
+    in property <string> frequency;
+    in property <float> frequency-place;
+    in property <string> width;
+    in property <float> width-place;
+    callback toggle();
+    callback curve-size(length, length);
+    callback select(int);
+    callback set-kind(int);
+    callback set-frequency(/* 0 to 1, 20 Hz to 20 kHz */ float);
+    callback set-width(float);
+    callback add-band();
+    callback remove-band();
+    callback reset();
+    callback import();
+    callback set-preamp(float);
+    callback set-band(int, float);
+    callback choose-preset(int);
+    callback save-preset();
+    callback delete-preset();
+}
+
 export struct Fact { name: string, value: string }
 
 export struct Swatch { name: string, tint: color, active: bool }
@@ -225,7 +291,10 @@ export global Preferences {
     in property <int> spatial;
     in property <float> spatial-angle: 30;
 
-    in property <[string]> themes;
+    in property <[Fact]> themes;
+    /// As #rrggbb.
+    in property <string> accent;
+    callback set-accent(string);
     in property <int> theme;
     in property <[Swatch]> accents;
     in property <bool> accent-from-cover;
@@ -266,11 +335,15 @@ export global Stats {
 
 export global Info {
     in property <[Fact]> facts;
+    /// About the file itself.
+    in property <[Fact]> technical;
+    in property <string> path;
+    in-out property <bool> lyrics;
     callback show-file();
     callback edit-tags();
 }
 
-export enum DialogKind { none, name, confirm, tags, rules }
+export enum DialogKind { none, name, confirm, tags, rules, playlist }
 
 export struct Rule { field: int, operator: int, operators: [string], value: string, valued: bool }
 
@@ -318,6 +391,34 @@ export global Status {
     in property <string> cpu: "–";
     in property <string> memory: "–";
     in property <string> notice;
+    /// What the sound goes through, from the file to the speakers.
+    in property <[Fact]> pipeline;
+    in-out property <bool> pipeline-open;
+    callback open-pipeline();
+}
+
+export enum MenuKind { none, track, queue, group, sort, group-sort, columns, playlist, presets, equalizer, band }
+
+/// The menu in front of the page, one at a time (menus.slint).
+export global Menus {
+    in-out property <MenuKind> kind;
+    /// Its playlists, instead of its first choices.
+    in-out property <bool> adding;
+    /// The row, the group or the band it is about.
+    in-out property <int> index;
+    in-out property <bool> favorite;
+    in-out property <float> rating;
+    /// The corner it hangs from: the right one when it opens towards the left.
+    in-out property <Point> at;
+    in-out property <bool> leftwards;
+    public function open(kind: MenuKind, index: int, at: Point, leftwards: bool) {
+        self.adding = false;
+        self.index = index;
+        self.at = at;
+        self.leftwards = leftwards;
+        self.kind = kind;
+    }
+    public function close() { self.kind = MenuKind.none; }
 }
 
 export global Frame {

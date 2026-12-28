@@ -52,6 +52,8 @@ de processeur (mesuré sous Linux, KDE Wayland, le 26 décembre 2026).
 - FLAC, MP3, AAC, M4A, OGG, Opus, WAV, AIFF, WMA, APE et WavPack
 - Enchaînement des morceaux sans blanc
 - Volume égalisé par morceau ou par album (ReplayGain ou mesure du fichier) et limiteur
+- Égaliseur jusqu'à 20 bandes, avec préréglages et import AutoEQ
+- Son 5.1 et 7.1 sur toutes les enceintes quand la sortie audio les a, réduit en stéréo sinon
 - Audio spatial au casque
 
 **Bibliothèque**
@@ -121,7 +123,6 @@ garde donc le programme au même endroit ensuite.
 ## Limites actuelles
 
 - Windows : jamais essayé sur un vrai PC (voir [Installation](#installation)), sans touches multimédias ni mesure de la mémoire. macOS n'a pas été essayé
-- Le son 5.1 est réduit en stéréo ou placé autour du casque
 - Pas de lecture depuis Jellyfin, Subsonic ou Navidrome
 - Pas de Dolby Atmos ni d'IAMF
 

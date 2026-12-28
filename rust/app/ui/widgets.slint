@@ -1,7 +1,9 @@
 // The look of Astra: colors, fonts and the few controls every page uses.
 import "../fonts/Inter-Regular.ttf";
 import "../fonts/Inter-SemiBold.ttf";
+import "../fonts/Inter-Bold.ttf";
 import "../fonts/JetBrainsMono-Regular.ttf";
+import "../fonts/JetBrainsMono-SemiBold.ttf";
 
 /// Set by Rust (src/theme.rs); these are the colors of the default theme.
 export global Theme {
@@ -10,12 +12,21 @@ export global Theme {
     in property <color> background: #000000;
     in property <color> panel: #0a0a0a;
     in property <color> chrome: #050505;
-    in property <color> border: #ffffff1a;
+    in property <color> border: #ffffff14;
     in property <color> text: #fffffff2;
     in property <color> secondary: #ffffff99;
-    in property <color> tertiary: #ffffff70;
+    in property <color> tertiary: #ffffff66;
     /// What lightens a dark surface, or darkens a light one.
     in property <color> tint: white;
+    /// What is written on a surface colored by the accent, and on a button of that color.
+    out property <color> accent-text: root.light ? root.accent : root.accent.mix(white, 0.35);
+    out property <color> on-primary: root.light ? root.accent : root.accent.mix(white, 0.15);
+    /// Behind the headers of albums and the equalizer.
+    out property <color> stage: root.light ? root.panel : #0a0e14;
+    /// Buttons and fields laid on another surface.
+    out property <color> control: root.light ? #ffffff80 : #0000004d;
+    /// Windows and menus in front of the others.
+    out property <color> overlay: root.light ? root.chrome : #050505;
     out property <string> mono: "JetBrains Mono";
 }
 
@@ -25,15 +36,18 @@ export global Hint {
     in-out property <Point> at;
     in-out property <length> wide;
     in-out property <length> high;
+    /// Says it on the right of the button, for those of the side bar.
+    in-out property <bool> beside;
     in-out property <bool> waiting;
     in-out property <bool> shown;
     /// Which button spoke last: the one being left may answer after the next one.
     in-out property <int> turn;
-    public function aim(text: string, at: Point, wide: length, high: length) -> int {
+    public function aim(text: string, at: Point, wide: length, high: length, beside: bool) -> int {
         self.text = text;
         self.at = at;
         self.wide = wide;
         self.high = high;
+        self.beside = beside;
         self.shown = false;
         self.waiting = text != "";
         self.turn += 1;
@@ -47,11 +61,12 @@ export global Hint {
 /// The clickable part of a button, which explains it when the pointer stays there.
 export component HintArea inherits TouchArea {
     in property <string> hint;
+    in property <bool> beside;
     property <int> turn;
     mouse-cursor: pointer;
     changed has-hover => {
         if self.has-hover {
-            self.turn = Hint.aim(self.hint, self.absolute-position, self.width, self.height);
+            self.turn = Hint.aim(self.hint, self.absolute-position, self.width, self.height, self.beside);
         } else {
             Hint.leave(self.turn);
         }
@@ -80,19 +95,21 @@ export component HintLayer inherits Rectangle {
     if Hint.shown && Hint.text != "": Rectangle {
         property <length> below: Hint.at.y + Hint.high + 6px;
         width: min(caption.preferred-width + 18px, root.width - 12px);
-        height: 26px;
-        x: clamp(Hint.at.x + (Hint.wide - self.width) / 2, 6px, root.width - self.width - 6px);
-        y: self.below + self.height + 4px <= root.height ? self.below : max(Hint.at.y - self.height - 6px, 2px);
+        height: 23px;
+        x: Hint.beside ? Hint.at.x + Hint.wide + 9px : clamp(Hint.at.x + (Hint.wide - self.width) / 2, 6px, root.width - self.width - 6px);
+        y: Hint.beside ? Hint.at.y + (Hint.high - self.height) / 2 : self.below + self.height + 4px <= root.height ? self.below : max(Hint.at.y - self.height - 6px, 2px);
         border-radius: 6px;
         border-width: 1px;
-        border-color: Theme.border;
-        background: Theme.light ? white : #1c1c1c;
+        border-color: Theme.tint.with-alpha(0.12);
+        background: Theme.overlay;
         caption := Text {
             x: 9px;
             width: parent.width - 18px;
             text: Hint.text;
             color: Theme.text;
-            font-size: 12px;
+            font-family: Theme.mono;
+            font-size: 10px;
+            letter-spacing: 0.4px;
             overflow: elide;
             vertical-alignment: center;
         }
@@ -119,30 +136,134 @@ export component IconButton inherits Rectangle {
     in property <string> label;
     /// Instead of the label when the pointer stays on the button.
     in property <string> hint;
+    in property <bool> beside;
     in property <bool> active;
     in property <bool> enabled: true;
+    /// With a line around it, as in the headers.
+    in property <bool> framed;
     in property <length> icon-size: 18px;
+    in property <color> ink: Theme.secondary;
+    in property <color> active-fill: transparent;
+    out property <bool> hovered: touch.has-hover;
     callback clicked;
 
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    background: touch.pressed && root.enabled ? Theme.tint.with-alpha(0.14) : touch.has-hover && root.enabled ? Theme.tint.with-alpha(0.08) : transparent;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    border-width: root.framed ? 1px : 0px;
+    border-color: root.active ? Theme.accent.with-alpha(0.48) : Theme.border;
+    background: root.active && (root.framed || root.active-fill != transparent) ? (root.framed ? Theme.accent.with-alpha(0.1) : root.active-fill)
+        : touch.pressed && root.enabled ? Theme.tint.with-alpha(0.1) : touch.has-hover && root.enabled ? Theme.tint.with-alpha(0.05) : transparent;
     opacity: root.enabled ? 1 : 0.35;
 
     Image {
         source: root.icon;
         width: root.icon-size;
         height: root.icon-size;
-        colorize: root.active ? Theme.accent : touch.has-hover && root.enabled ? Theme.text : Theme.secondary;
+        colorize: root.active ? Theme.accent : touch.has-hover && root.enabled ? Theme.text : root.ink;
     }
     touch := HintArea {
+        beside: root.beside;
         hint: root.hint == "" ? root.label : root.hint;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { if root.enabled { root.clicked(); } }
+    }
+}
+
+/// A button named in small capitals, with a picture before the name.
+export component ActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 16px;
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> primary;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    /// Laid on a picture.
+    in property <bool> raised;
+    property <bool> pictured: root.icon.width > 0;
+    out property <length> natural: caption.preferred-width + (root.pictured ? root.icon-size + (root.raised ? 7px : 6px) : 0px) + (root.raised ? 30px : 22px);
+    callback clicked;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    height: 32px;
+    width: root.natural;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.primary ? Theme.accent.with-alpha(root.raised ? 0.68 : 0.55) : root.active ? Theme.accent.with-alpha(0.38)
+        : Theme.tint.with-alpha(root.raised ? 0.13 : 0.08);
+    background: root.primary ? Theme.accent.with-alpha(touch.has-hover ? 0.24 : root.raised ? 0.17 : 0.13)
+        : root.active ? Theme.accent.with-alpha(0.12)
+        : touch.has-hover && root.enabled ? Theme.tint.with-alpha(0.07) : root.raised ? Theme.control : transparent;
+    opacity: root.enabled ? 1 : 0.4;
+    if root.pictured: Image {
+        x: root.raised ? 15px : 11px;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.icon;
+        colorize: caption.color;
+    }
+    caption := Text {
+        x: parent.width - self.width - (root.raised ? 15px : 11px);
+        text: root.text;
+        font-family: Theme.mono;
+        font-size: 10px;
+        letter-spacing: 0.6px;
+        color: root.primary ? Theme.on-primary : root.active ? Theme.accent-text : touch.has-hover && root.enabled ? Theme.text : Theme.secondary;
+        vertical-alignment: center;
+    }
+    touch := HintArea {
+        hint: root.hint;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if root.enabled { root.clicked(); } }
+    }
+}
+
+/// A few choices side by side, the current one lit.
+export component Segments inherits Rectangle {
+    in property <[string]> names;
+    in property <[string]> hints;
+    in property <int> current;
+    /// After the name of the current one.
+    in property <string> mark;
+    callback chosen(int);
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.panel;
+    HorizontalLayout {
+        padding: 3px;
+        for name[index] in root.names: Rectangle {
+            horizontal-stretch: 1;
+            min-width: 30px;
+            preferred-width: 0px;
+            border-radius: 6px;
+            border-width: index == root.current ? 1px : 0px;
+            border-color: Theme.accent.with-alpha(0.38);
+            background: index == root.current ? Theme.accent.with-alpha(0.12) : transparent;
+            accessible-role: button;
+            accessible-label: name;
+            accessible-action-default => { root.chosen(index); }
+            Text {
+                text: name + (index == root.current ? root.mark : "");
+                font-family: Theme.mono;
+                font-size: 10px;
+                letter-spacing: 0.6px;
+                color: index == root.current ? Theme.accent-text : segment.has-hover ? Theme.text : Theme.secondary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            segment := HintArea {
+                hint: index < root.hints.length ? root.hints[index] : "";
+                clicked => { root.chosen(index); }
+            }
+        }
     }
 }
 
@@ -151,21 +272,24 @@ export component PlayButton inherits Rectangle {
     out property <bool> hovered: touch.has-hover;
     in property <bool> playing;
     in property <string> hint: "Play";
-    in property <color> fill: Theme.tint;
+    in property <color> fill: Theme.light ? #111111 : #f5f5f5;
     in property <bool> enabled: true;
     callback clicked;
 
     accessible-role: button;
     accessible-label: root.playing ? "Pause" : "Play";
     accessible-action-default => { root.clicked(); }
-    border-radius: self.width / 2;
-    background: touch.has-hover && root.enabled ? root.fill.brighter(20%) : root.fill;
+    in property <length> icon-size: root.width * 0.35;
+    in property <bool> square;
+    in property <color> ink: Theme.light ? white : #070707;
+    border-radius: root.square ? 8px : self.width / 2;
+    background: touch.has-hover && root.enabled ? root.fill.brighter(12%) : root.fill;
     opacity: root.enabled ? 1 : 0.35;
     Image {
         source: root.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
-        width: root.width * 0.45;
+        width: root.icon-size;
         height: self.width;
-        colorize: Theme.light ? white : #050505;
+        colorize: root.ink;
     }
     touch := HintArea {
         hint: root.playing ? "Pause" : root.hint;
@@ -180,6 +304,8 @@ export component Button inherits Rectangle {
     in property <string> hint;
     in property <bool> active;
     in property <bool> enabled: true;
+    /// Written like code: values, keys, states.
+    in property <bool> mono;
     callback clicked;
 
     accessible-role: button;
@@ -190,13 +316,14 @@ export component Button inherits Rectangle {
     horizontal-stretch: 0;
     border-radius: 7px;
     border-width: 1px;
-    border-color: root.active ? Theme.accent.with-alpha(0.5) : Theme.border;
-    background: root.active ? Theme.accent.with-alpha(0.14) : touch.has-hover && root.enabled ? Theme.tint.with-alpha(0.07) : Theme.tint.with-alpha(0.03);
+    border-color: root.active ? Theme.accent.with-alpha(0.38) : Theme.tint.with-alpha(0.1);
+    background: root.active ? Theme.accent.with-alpha(touch.has-hover ? 0.18 : 0.12) : touch.has-hover && root.enabled ? Theme.tint.with-alpha(0.07) : Theme.control;
     opacity: root.enabled ? 1 : 0.4;
     caption := Text {
         text: root.text;
-        font-size: 12px;
-        color: root.active ? Theme.accent : Theme.text;
+        font-family: root.mono ? Theme.mono : "Inter";
+        font-size: root.mono ? 11px : 12px;
+        color: root.active ? (root.mono ? Theme.accent : Theme.on-primary) : Theme.text.with-alpha(root.mono ? 0.72 : 0.9);
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -212,23 +339,22 @@ export component Tab inherits Rectangle {
     /// What the button does, shown when the pointer stays on it.
     in property <string> hint;
     in property <bool> active;
-    /// Without the room around the name.
-    in property <bool> tight;
     callback clicked;
 
     accessible-role: tab;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
-    height: 28px;
-    width: caption.preferred-width + (root.tight ? 10px : 22px);
-    border-radius: 6px;
+    height: 25px;
+    width: caption.preferred-width + 22px;
+    border-radius: 4px;
     border-width: root.active ? 1px : 0px;
-    border-color: Theme.accent.with-alpha(0.35);
-    background: root.active ? Theme.accent.with-alpha(0.12) : touch.has-hover ? Theme.tint.with-alpha(0.05) : transparent;
+    border-color: Theme.tint.with-alpha(0.12);
+    background: root.active ? Theme.tint.with-alpha(0.05) : transparent;
     caption := Mono {
         text: root.text;
-        letter-spacing: 0.8px;
-        color: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.tertiary;
+        font-size: 10px;
+        letter-spacing: 0.6px;
+        color: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.tint.with-alpha(0.46);
         horizontal-alignment: center;
     }
     touch := HintArea {
@@ -237,15 +363,20 @@ export component Tab inherits Rectangle {
     }
 }
 
-/// A slider from 0 to 1.
+/// A slider from 0 to 1. Vertical ones grow upwards.
 export component Slider inherits Rectangle {
     in property <float> value;
     in property <string> label;
+    in property <bool> vertical;
     in property <bool> enabled: true;
+    /// Where the colored part starts: 0.5 for a gain that can be negative.
+    in property <float> origin: 0;
+    in property <color> fill: Theme.light ? Theme.accent : Theme.tint.with-alpha(0.88);
     callback moved(float);
 
-    property <length> span: root.width - 12px;
-    property <length> handle: 6px + root.value * root.span;
+    property <length> span: (root.vertical ? root.height : root.width) - 12px;
+    property <length> handle: 6px + (root.vertical ? 1 - root.value : root.value) * root.span;
+    property <length> start: 6px + (root.vertical ? 1 - root.origin : root.origin) * root.span;
 
     accessible-role: slider;
     accessible-label: root.label;
@@ -255,37 +386,39 @@ export component Slider inherits Rectangle {
     opacity: root.enabled ? 1 : 0.4;
 
     function set(at: length) {
-        root.moved(clamp((at - 6px) / root.span, 0, 1));
+        root.moved(clamp((root.vertical ? 1 - (at - 6px) / root.span : (at - 6px) / root.span), 0, 1));
     }
 
     Rectangle {
-        width: root.span;
-        height: 3px;
+        width: root.vertical ? 3px : root.width - 12px;
+        height: root.vertical ? root.height - 12px : 3px;
         border-radius: 1.5px;
-        background: Theme.tint.with-alpha(0.17);
+        background: Theme.tint.with-alpha(0.12);
     }
     Rectangle {
-        x: 6px;
-        width: root.handle - 6px;
-        height: 3px;
+        x: root.vertical ? (root.width - self.width) / 2 : min(root.start, root.handle);
+        y: root.vertical ? min(root.start, root.handle) : (root.height - self.height) / 2;
+        width: root.vertical ? 3px : abs((root.handle - root.start) / 1px) * 1px;
+        height: root.vertical ? abs((root.handle - root.start) / 1px) * 1px : 3px;
         border-radius: 1.5px;
-        background: Theme.accent;
+        background: root.fill;
     }
     Rectangle {
-        x: root.handle - self.width / 2;
+        x: root.vertical ? (root.width - self.width) / 2 : root.handle - self.width / 2;
+        y: root.vertical ? root.handle - self.height / 2 : (root.height - self.height) / 2;
         width: 11px;
         height: 11px;
         border-radius: 5.5px;
         background: Theme.tint;
-        visible: touch.has-hover || touch.pressed;
+        visible: touch.has-hover || touch.pressed || root.vertical;
     }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        moved => { root.set(self.mouse-x); }
+        moved => { root.set(root.vertical ? self.mouse-y : self.mouse-x); }
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
-                root.set(self.mouse-x);
+                root.set(root.vertical ? self.mouse-y : self.mouse-x);
             }
         }
         scroll-event(event) => {
@@ -337,13 +470,13 @@ export component SearchField inherits Rectangle {
     callback leave();
     public function take-focus() { input.focus(); }
 
-    height: 34px;
-    border-radius: 8px;
+    height: 32px;
+    border-radius: 6px;
     border-width: 1px;
     border-color: input.has-focus ? Theme.accent.with-alpha(0.6) : Theme.border;
-    background: Theme.tint.with-alpha(0.03);
+    background: Theme.panel;
     HorizontalLayout {
-        padding-left: 10px;
+        padding-left: 11px;
         padding-right: 8px;
         spacing: 8px;
         Image {
@@ -388,7 +521,7 @@ export component SearchField inherits Rectangle {
 export component Cover inherits Rectangle {
     in property <image> art;
     border-radius: 6px;
-    background: root.art.width > 0 ? transparent : Theme.tint.with-alpha(0.04);
+    background: root.art.width > 0 ? transparent : Theme.tint.with-alpha(0.035);
     if root.art.width > 0: Image {
         width: 100%;
         height: 100%;
@@ -399,7 +532,7 @@ export component Cover inherits Rectangle {
         width: root.width * 0.4;
         height: self.width;
         source: @image-url("icons/note.svg");
-        colorize: Theme.tint.with-alpha(0.31);
+        colorize: Theme.tint.with-alpha(0.25);
     }
 }
 
@@ -447,7 +580,8 @@ export component Stars inherits Rectangle {
 export component Heart inherits Rectangle {
     in property <bool> active;
     in property <bool> hinted: true;
-    in property <length> size: 15px;
+    in property <length> size: 14px;
+    in property <color> ink: Theme.tertiary;
     callback clicked;
     width: 26px;
     height: 26px;
@@ -458,7 +592,7 @@ export component Heart inherits Rectangle {
         width: root.size;
         height: root.size;
         source: root.active ? @image-url("icons/heart-full.svg") : @image-url("icons/heart.svg");
-        colorize: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.tertiary;
+        colorize: root.active ? Theme.accent : touch.has-hover ? Theme.text : root.ink;
     }
     touch := HintArea {
         hint: root.accessible-label;
@@ -477,8 +611,8 @@ export component Field inherits Rectangle {
     min-width: 60px;
     border-radius: 7px;
     border-width: 1px;
-    border-color: input.has-focus ? Theme.accent.with-alpha(0.6) : Theme.border;
-    background: Theme.tint.with-alpha(0.03);
+    border-color: input.has-focus ? Theme.accent.with-alpha(0.62) : Theme.tint.with-alpha(0.1);
+    background: Theme.light ? white : #00000073;
     clip: true;
     input := TextInput {
         x: 10px;
@@ -493,4 +627,64 @@ export component Field inherits Rectangle {
         edited => { root.edited(self.text); }
     }
     if input.text == "": Label { x: 10px; width: parent.width - 20px; text: root.placeholder; color: Theme.tertiary; }
+}
+
+/// A switch that slides.
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <string> label;
+    callback clicked;
+    width: 40px;
+    height: 20px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: root.on ? Theme.accent.with-alpha(0.5) : Theme.border;
+    background: root.on ? Theme.accent.with-alpha(0.3) : Theme.panel;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: root.on ? 22px : 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.on ? Theme.accent : Theme.light ? #111111 : white;
+        animate x { duration: 150ms; easing: ease-out; }
+    }
+    HintArea { hint: root.label; clicked => { root.clicked(); } }
+}
+
+/// Opens a list of choices under it.
+export component Choice inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> active;
+    callback clicked;
+    height: 30px;
+    min-width: 90px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent.with-alpha(0.48) : Theme.border;
+    background: root.active ? Theme.accent.with-alpha(0.1) : touch.has-hover ? Theme.tint.with-alpha(0.05) : Theme.panel;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 7px;
+        spacing: 6px;
+        Label { horizontal-stretch: 1; text: root.text; font-size: 12px; }
+        Image { y: 9px; width: 12px; height: 12px; source: @image-url("icons/chevron-down.svg"); colorize: Theme.secondary; }
+    }
+    touch := HintArea { hint: root.hint; clicked => { root.clicked(); } }
+}
+
+/// A round button with a line around it.
+export component RingButton inherits IconButton {
+    border-radius: self.width / 2;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent.with-alpha(0.54) : Theme.tint.with-alpha(0.16);
+    background: root.active ? Theme.accent.with-alpha(0.14) : Theme.tint.with-alpha(root.hovered ? 0.14 : 0.06);
+    ink: Theme.tint.with-alpha(0.8);
 }
