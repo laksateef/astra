@@ -21,21 +21,23 @@ Written in Rust, with no embedded browser. No account, no ads, no telemetry.
 
 ![The albums of the library and the queue](assets/captures/albums.png)
 
-Astra light is a trimmed-down version of [Astra](https://github.com/Boof2015/astra), rebuilt as a native application.
-Give it a music folder and it takes care of the rest.
+Astra light is a trimmed-down version of [Astra](https://github.com/Boof2015/astra), rebuilt as a native application with
+an interface close to the original. Give it a music folder and it takes care of the rest.
 
 > [!NOTE]
 > **This project is vibe coded.** The light version and the Rust version were written by an AI (Claude), directed by
 > [laksateef](https://github.com/laksateef). The code taken from Astra comes from its original author.
 
-**About 65 MB of memory while playing**, with a library of 13,000 tracks, and around 1% of one processor core
-(measured on Linux, KDE Wayland, on December 26, 2026).
+**About 65 MB of memory**, with a library of 13,000 tracks: measured with version 0.2.0 open and nothing playing,
+on Linux (KDE Wayland), on December 28, 2026.
 
 ## Preview
 
-| Full screen and synced lyrics | Track list |
+| Full screen | Synced lyrics |
 |:---:|:---:|
-| ![Full screen with the cover, the waveform and the lyrics](assets/captures/plein-ecran.png) | ![Track list with ratings and favorites](assets/captures/morceaux.png) |
+| ![Full screen with the cover and the waveform](assets/captures/plein-ecran.png) | ![Synced lyrics in full screen](assets/captures/paroles.png) |
+| **Tracks and queue** | **Equalizer** |
+| ![Track list with ratings and favorites, and the queue](assets/captures/morceaux.png) | ![Equalizer with its curve and bands](assets/captures/egaliseur.png) |
 
 <details>
 <summary>Listening stats</summary>
@@ -44,7 +46,7 @@ Give it a music folder and it takes care of the rest.
 
 </details>
 
-<sub>The albums and artists in the screenshots are made up.</sub>
+<sub>Screenshots of version 0.2.0. The albums and artists are made up.</sub>
 
 ## Features
 
@@ -65,6 +67,7 @@ Give it a music folder and it takes care of the rest.
 
 **Interface**
 - The waveform of the track as the seek bar
+- Covers in the lists and the queue, which you can hide
 - Full screen, mini player and synced lyrics, in the window or in their own
 - Seven themes, with an accent color you choose or one taken from the cover
 - Customizable keyboard shortcuts
@@ -127,6 +130,7 @@ so keep the program in the same place afterwards.
 
 ## Current limits
 
+- 5.1 tried on Linux with a Creative Sound Blaster AE-5 Plus and Logitech Z5500 speakers; 7.1 and Discord only tried with simulations
 - Windows: never tried on a real PC (see [Installation](#installation)), without media keys or the memory meter. macOS has not been tried
 - No playback from Jellyfin, Subsonic or Navidrome
 - No Dolby Atmos or IAMF

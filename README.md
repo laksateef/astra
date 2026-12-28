@@ -21,21 +21,23 @@
 
 ![Les albums de la bibliothèque et la file d'attente](assets/captures/albums.png)
 
-Astra light est une version allégée d'[Astra](https://github.com/Boof2015/astra), refaite en natif.
-Tu lui donnes un dossier de musique, il s'occupe du reste.
+Astra light est une version allégée d'[Astra](https://github.com/Boof2015/astra), refaite en natif avec une interface
+proche de l'originale. Tu lui donnes un dossier de musique, il s'occupe du reste.
 
 > [!NOTE]
 > **Projet vibe codé.** La version allégée et la version Rust ont été écrites par une IA (Claude), dirigée par
 > [laksateef](https://github.com/laksateef). Le code repris d'Astra vient de son auteur d'origine.
 
-**Environ 65 Mo de mémoire en lecture**, avec une bibliothèque de 13 000 morceaux, et autour de 1 % d'un cœur
-de processeur (mesuré sous Linux, KDE Wayland, le 26 décembre 2026).
+**Environ 65 Mo de mémoire**, avec une bibliothèque de 13 000 morceaux : c'est la mesure de la 0.2.0 ouverte, sans lecture,
+sous Linux (KDE Wayland), le 28 décembre 2026.
 
 ## Aperçu
 
-| Plein écran et paroles synchronisées | Liste des morceaux |
+| Plein écran | Paroles synchronisées |
 |:---:|:---:|
-| ![Plein écran avec la pochette, la forme d'onde et les paroles](assets/captures/plein-ecran.png) | ![Liste des morceaux avec notes et favoris](assets/captures/morceaux.png) |
+| ![Plein écran avec la pochette et la forme d'onde](assets/captures/plein-ecran.png) | ![Paroles synchronisées en plein écran](assets/captures/paroles.png) |
+| **Morceaux et file d'attente** | **Égaliseur** |
+| ![Liste des morceaux avec notes et favoris, et file d'attente](assets/captures/morceaux.png) | ![Égaliseur avec sa courbe et ses bandes](assets/captures/egaliseur.png) |
 
 <details>
 <summary>Statistiques d'écoute</summary>
@@ -44,7 +46,7 @@ de processeur (mesuré sous Linux, KDE Wayland, le 26 décembre 2026).
 
 </details>
 
-<sub>Les albums et les artistes des captures sont inventés.</sub>
+<sub>Captures de la version 0.2.0. Les albums et les artistes sont inventés.</sub>
 
 ## Fonctions
 
@@ -65,6 +67,7 @@ de processeur (mesuré sous Linux, KDE Wayland, le 26 décembre 2026).
 
 **Interface**
 - Forme d'onde du morceau à la place de la barre de lecture
+- Pochettes dans les listes et la file d'attente, que tu peux masquer
 - Plein écran, mini-lecteur et paroles synchronisées, dans la fenêtre ou à part
 - Sept thèmes, avec une couleur au choix ou tirée de la pochette
 - Raccourcis clavier modifiables
@@ -129,6 +132,7 @@ garde donc le programme au même endroit ensuite.
 
 ## Limites actuelles
 
+- 5.1 essayé sous Linux avec une Creative Sound Blaster AE-5 Plus et des enceintes Logitech Z5500 ; 7.1 et Discord essayés seulement avec des simulations
 - Windows : jamais essayé sur un vrai PC (voir [Installation](#installation)), sans touches multimédias ni mesure de la mémoire. macOS n'a pas été essayé
 - Pas de lecture depuis Jellyfin, Subsonic ou Navidrome
 - Pas de Dolby Atmos ni d'IAMF
