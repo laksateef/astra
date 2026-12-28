@@ -12,6 +12,7 @@ Written in Rust, with no embedded browser. No account, no ads, no telemetry.
 
 ![Rust](https://img.shields.io/badge/Rust-native-38bdf8?logo=rust&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-Wayland%20and%20X11-38bdf8?logo=linux&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-10%20and%2011-38bdf8)
 ![GPL-3.0 license](https://img.shields.io/badge/license-GPL--3.0-38bdf8)
 
 [Features](#features) · [Installation](#installation) · [Limits](#current-limits) · [Origin](#origin)
@@ -74,7 +75,23 @@ Online lyrics lookup (XLRCDB and LRCLIB) is off by default. Without it, Astra li
 
 ## Installation
 
-There is no ready-made package yet: you need to build it, with [Rust](https://rustup.rs) and a few libraries.
+Download the file for your system from the **[latest release](https://github.com/laksateef/astra-light/releases/latest)**
+(64-bit Intel and AMD processors):
+
+| System | File | Installation |
+|---|---|---|
+| Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `.deb` | `sudo apt install ./astra-light_*.deb` |
+| Fedora | `.rpm` | `sudo dnf install ./astra-light-*.rpm` |
+| openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./astra-light-*.rpm` |
+| Arch, CachyOS, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U astra-light-*.pkg.tar.zst` |
+| Any other recent Linux | `.AppImage` | `chmod +x astra-light-*.AppImage`, then double-click |
+| Windows 10 and 11 | `.zip` | extract the folder, then start `astra-light.exe` |
+
+The Windows program is not signed: Windows may show a warning on first launch.
+
+### Build it yourself
+
+You need [Rust](https://rustup.rs) and a few libraries.
 
 ```bash
 # Arch, CachyOS
@@ -96,7 +113,7 @@ so keep the program in the same place afterwards.
 
 ## Current limits
 
-- Only tested on Linux; Windows and macOS have not been tried
+- Windows: very new version, without media keys or the memory meter. macOS has not been tried
 - 5.1 sound is mixed down to stereo or placed around the headphones
 - No playback from Jellyfin, Subsonic or Navidrome
 - No Dolby Atmos or IAMF

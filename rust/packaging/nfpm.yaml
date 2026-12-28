@@ -1,0 +1,67 @@
+# The .deb, .rpm and Arch packages, made by linux.sh with https://nfpm.goreleaser.com
+name: astra-light
+arch: amd64
+version: ${VERSION}
+release: "1"
+section: sound
+maintainer: laksateef <laksateef@users.noreply.github.com>
+homepage: https://github.com/laksateef/astra-light
+license: GPL-3.0-only
+description: |
+  Light music player for local files
+  Unofficial, modified version of Astra. Vibe coded: written by an AI (Claude),
+  directed by laksateef.
+
+contents:
+  - src: ${STAGE}/astra-light
+    expand: true
+    dst: /usr/bin/astra-light
+    file_info: { mode: 0755 }
+  - src: packaging/io.github.laksateef.astra.desktop
+    dst: /usr/share/applications/io.github.laksateef.astra.desktop
+    file_info: { mode: 0644 }
+  - src: app/ui/icons/astra.png
+    dst: /usr/share/icons/hicolor/256x256/apps/io.github.laksateef.astra.png
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/notices/
+    expand: true
+    dst: /usr/share/licenses/astra-light/
+    type: tree
+  - src: ../NOTICE.md
+    dst: /usr/share/doc/astra-light/copyright
+    file_info: { mode: 0644 }
+    packager: deb
+
+# Some libraries are only loaded once the window opens, so the program does not list them.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.28)
+      - libgcc-s1
+      - libasound2 | libasound2t64
+      - libfontconfig1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libwayland-client0
+      - libx11-6
+      - libx11-xcb1
+      - libxcursor1
+      - libxi6
+    recommends: [xdg-utils, xdg-desktop-portal]
+  rpm:
+    # Names of libraries rather than of packages, which change from Fedora to openSUSE.
+    depends:
+      - libc.so.6(GLIBC_2.28)(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libasound.so.2()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libX11.so.6()(64bit)
+      - libX11-xcb.so.1()(64bit)
+      - libXcursor.so.1()(64bit)
+      - libXi.so.6()(64bit)
+    recommends: [xdg-utils, xdg-desktop-portal]
+  archlinux:
+    depends: [glibc, gcc-libs, alsa-lib, fontconfig, libxkbcommon, libxkbcommon-x11, wayland, libx11, libxcursor, libxi, hicolor-icon-theme]

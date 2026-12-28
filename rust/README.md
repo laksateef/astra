@@ -33,13 +33,20 @@ Au lancement, Astra écrit son entrée de menu dans `~/.local/share/applications
 sous Wayland, la barre des tâches y prend l'icône.
 Cette entrée annonce aussi les fichiers audio qu'Astra sait ouvrir, pour en faire le lecteur par défaut.
 Un fichier ouvert depuis le bureau est joué tout de suite, même hors de la bibliothèque, puis la file continue.
-Si Astra est déjà ouvert, c'est lui qui le joue (`src/instance.rs`).
+Si Astra est déjà ouvert, c'est lui qui le joue (`src/instance.rs`). Sous Windows, l'appel passe par un port local, protégé par un secret dans le dossier de la bibliothèque.
 
 Favoris, notes, compteurs et listes sont dans `collection.json`, l'historique d'écoute dans
 `history.jsonl`, à côté de la bibliothèque.
 
 L'audio spatial utilise `core/assets/hrtf.bin`, tiré des mesures SADIE II par `core/assets/make_hrtf.py`
 (voir `resources/hrtf/ATTRIBUTION.md`).
+
+## Publier une version
+
+`packaging/linux.sh` fait l'archive, l'AppImage et les paquets `.deb`, `.rpm` et Arch à partir d'un programme compilé.
+`.github/workflows/packages.yml` les fait avec le `.zip` Windows, les installe dans les principales distributions et vérifie que la fenêtre s'ouvre.
+Pour publier : changer `version` dans `app/Cargo.toml` (et `Cargo.lock`, avec `cargo check`). Une fois sur `dev`, la version est
+publiée si elle ne l'est pas déjà et si tous les essais passent.
 
 ## Licences
 
@@ -57,7 +64,7 @@ et les licences des polices (`app/fonts/OFL-*.txt`).
 - Traductions, lectures des kanjis et noms des voix dans les paroles XLRC
 - Raccourcis globaux et boutons de souris, graphe de la bibliothèque, contrôle d'intégrité
 - Annulation des modifications de tags : elles sont écrites directement dans les fichiers
-- Windows et macOS : non testés
+- Windows : touches multimédias, mesure de la mémoire et association des fichiers audio. macOS : non testé
 
 ## Mesures du 26 décembre 2026
 

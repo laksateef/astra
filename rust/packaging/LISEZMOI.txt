@@ -1,0 +1,24 @@
+Astra light @VERSION@
+https://github.com/laksateef/astra-light
+
+FRANÇAIS
+
+Projet vibe codé : la version allégée et la version Rust ont été écrites par une IA (Claude), dirigée par laksateef.
+Version modifiée et non officielle d'Astra (https://github.com/Boof2015/astra), © Boof2015 et ses contributeurs.
+Merci de ne pas signaler les problèmes de cette version à l'auteur d'Astra.
+
+Logiciel libre sous licence GNU GPL version 3 (LICENSE), sans aucune garantie.
+Code source de cette version : https://github.com/laksateef/astra-light/tree/v@VERSION@
+Mentions complètes : NOTICE.md. Licences des composants : THIRD_PARTY_LICENSES.txt.
+Polices : OFL-Inter.txt et OFL-JetBrainsMono.txt. Mesures de l'audio spatial : ATTRIBUTION.md et LICENSE.SADIE-II.txt.
+
+ENGLISH
+
+Vibe coded project: the light version and the Rust version were written by an AI (Claude), directed by laksateef.
+Modified, unofficial version of Astra (https://github.com/Boof2015/astra), © Boof2015 and contributors.
+Please do not report problems of this version to the author of Astra.
+
+Free software under the GNU GPL version 3 (LICENSE), with absolutely no warranty.
+Source code of this version: https://github.com/laksateef/astra-light/tree/v@VERSION@
+Full notices: NOTICE.md. Licenses of the components: THIRD_PARTY_LICENSES.txt.
+Fonts: OFL-Inter.txt and OFL-JetBrainsMono.txt. Spatial audio measurements: ATTRIBUTION.md and LICENSE.SADIE-II.txt.

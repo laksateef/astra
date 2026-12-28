@@ -1466,11 +1466,12 @@ impl App {
     }
 
     /// Brings the window to the front. `token` is the right to do so, given by the desktop.
-    #[cfg(target_os = "linux")]
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
     pub fn come_forward(&self, token: Option<&str>) {
         self.window.window().with_winit_window(|window| {
             window.set_minimized(false);
             window.focus_window();
+            #[cfg(target_os = "linux")]
             if let Some(Err(error)) = token.map(|token| crate::instance::activate(window, token)) {
                 eprintln!("[window] {error}");
             }
