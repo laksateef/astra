@@ -8,7 +8,7 @@
 - Modifications : © 2026 laksateef et les contributeurs d'Astra light, sous la même licence.
 - Point de départ : le commit `947ec5b` d'Astra, du 4 octobre 2026.
 - Modifications faites à partir du 26 décembre 2026 : retrait de fonctions (visualiseurs, Parallax, télécommande, scrobbling,
-  Discord et d'autres), prototype Tauri, nouvelle version native en Rust (`rust/`),
+  Discord et d'autres ; la présence Discord a été remise ensuite), prototype Tauri, nouvelle version native en Rust (`rust/`),
   puis retrait du code Electron et Tauri.
   Le détail daté de chaque changement est dans l'historique Git.
 
@@ -26,7 +26,7 @@ source correspondant à tout programme compilé.
 - Original work: Astra, © Boof2015 and contributors, under the GNU GPL version 3.
 - Modifications: © 2026 laksateef and the Astra light contributors, under the same license.
 - Starting point: commit `947ec5b` of Astra, dated October 4, 2026.
-- Modified from December 26, 2026 onwards: features removed (visualizers, Parallax, phone remote, scrobbling, Discord and others),
+- Modified from December 26, 2026 onwards: features removed (visualizers, Parallax, phone remote, scrobbling, Discord and others; Discord presence was brought back later),
   a Tauri prototype, a new native version in Rust (`rust/`),
   then the Electron and Tauri code removed.
   The dated details of every change are in the Git history.

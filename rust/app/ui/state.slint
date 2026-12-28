@@ -280,6 +280,21 @@ export global Preferences {
     in property <bool> online-lyrics;
     in property <string> version;
 
+    in property <bool> discord;
+    in property <bool> discord-cover;
+    in property <bool> discord-icon: true;
+    in property <int> discord-status;
+    in property <int> discord-info;
+    in property <int> discord-links;
+    in property <int> discord-pause;
+    callback toggle-discord();
+    callback toggle-discord-cover();
+    callback toggle-discord-icon();
+    callback choose-discord-status(int);
+    callback choose-discord-info(int);
+    callback choose-discord-links(int);
+    callback choose-discord-pause(int);
+
     in property <[string]> devices;
     in property <int> device;
     in property <int> normalization;

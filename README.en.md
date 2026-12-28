@@ -73,7 +73,11 @@ Give it a music folder and it takes care of the rest.
 - Media keys and desktop controls (MPRIS)
 - Can be your default audio player
 
-Online lyrics lookup (XLRCDB and LRCLIB) is off by default. Without it, Astra light connects to nothing.
+**Discord**
+- The track you are listening to on your profile (Rich Presence), with its cover if you want
+
+Online lyrics lookup (XLRCDB and LRCLIB), Discord presence and its cover art search (iTunes, MusicBrainz) are off by
+default. Without them, Astra light connects to nothing.
 
 ## Installation
 

@@ -3,6 +3,7 @@
 mod app;
 mod art;
 mod backdrop;
+mod discord;
 mod frame;
 mod instance;
 #[cfg(target_os = "linux")]
