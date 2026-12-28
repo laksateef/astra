@@ -35,7 +35,7 @@ fn quoted(path: &str) -> String {
 
 fn entry(program: &str, icon: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Astra\nComment=Music player\nExec={} %F\nIcon={}\n\
+        "[Desktop Entry]\nType=Application\nName=Astra lite\nComment=Music player\nExec={} %F\nIcon={}\n\
          Categories=AudioVideo;Audio;Player;\nStartupWMClass={ID}\nStartupNotify=true\nMimeType={TYPES}\nTerminal=false\n",
         quoted(program),
         icon.replace('\\', "\\\\"),

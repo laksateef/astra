@@ -2,7 +2,7 @@
 
 ## Nouveautés de la 0.2.1
 
-- **Astra light s'appelle maintenant Astra lite.** Les fichiers, les paquets et la commande deviennent `astra-lite` ;
+- **Astra light s'appelle maintenant Astra lite.** Les fichiers, les paquets et la commande deviennent `astra-lite`, et les fenêtres et le menu affichent « Astra lite » ;
   le paquet remplace l'ancien `astra-light`. Ta bibliothèque et tes réglages ne bougent pas.
 
 ## Nouveautés de la 0.2.0

@@ -6,7 +6,7 @@ $null = $first.Handle
 Start-Sleep 10
 $first.Refresh()
 if ($first.HasExited) { throw "Astra lite stopped, code $($first.ExitCode)" }
-if ($first.MainWindowTitle -ne "Astra") { throw "No window: '$($first.MainWindowTitle)'" }
+if ($first.MainWindowTitle -ne "Astra lite") { throw "No window: '$($first.MainWindowTitle)'" }
 
 # A second one hands over its files to the first and stops.
 $second = Start-Process $program -ArgumentList "`"$env:SystemRoot\Media`"" -PassThru -RedirectStandardError second.log

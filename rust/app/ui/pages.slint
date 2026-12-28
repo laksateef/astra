@@ -1156,8 +1156,8 @@ export component SettingsPage inherits Rectangle {
                     Switch { label: "Discord cover art"; on: Preferences.discord-cover; clicked => { Preferences.toggle-discord-cover(); } }
                 }
                 if Preferences.discord && Preferences.discord-cover: Setting {
-                    name: "Astra Icon on the Cover";
-                    Switch { label: "Astra icon on the cover"; on: Preferences.discord-icon; clicked => { Preferences.toggle-discord-icon(); } }
+                    name: "Astra lite Icon on the Cover";
+                    Switch { label: "Astra lite icon on the cover"; on: Preferences.discord-icon; clicked => { Preferences.toggle-discord-icon(); } }
                 }
                 if Preferences.discord: Setting {
                     name: "Status Line";

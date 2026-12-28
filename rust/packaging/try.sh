@@ -44,7 +44,7 @@ astra=$!
 sleep 8
 kill -0 $astra
 xwininfo -root -tree | tee /tmp/windows
-grep -q '"Astra' /tmp/windows
+grep -q '"Astra lite"' /tmp/windows
 # A second one hands over to the first and stops.
 timeout 10 "$program"
 kill -0 $astra

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Astra
+Name=Astra lite
 Comment=Music player
 Exec=astra-lite %F
 Icon=io.github.laksateef.astra
