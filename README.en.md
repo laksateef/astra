@@ -115,6 +115,9 @@ cargo build --release -p astra-native
 target/release/astra-native ~/Music
 ```
 
+On Linux with KDE, `npm ci` then `npm run compile` (at the repository root, Node 20 or newer) runs the same build
+with a ring that fills up next to the clock, then shows a notification at the end.
+
 The folder you give is added to the library. On first launch, Astra light also adds itself to the application menu,
 so keep the program in the same place afterwards.
 
